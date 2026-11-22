@@ -773,8 +773,9 @@ extension MessageCollectionView.Coordinator {
             // 用上次实测落盘值直接播种（重进会话不再估算→修正）。
             // [2026-11-21] item 学习只服务用户气泡/头/尾；正文块高度必须由测量服务决定，
             // 否则旧学到的值（含「无可见文本块」的 40pt）会抢先播种，直接变成屏上空白。
-            if !contentKey.hasPrefix("b:"),
-               let learned = ItemHeightMemory.shared.height(forKey: contentKey, width: cvWidth) {
+            // [P3b] 终态正文块也纳入「实测优先」的播种：item 记忆里只存 PLAF 实测值（record 唯一入口），
+            // 且写入前已过首屏对账 ⇒ 读取安全；随后 P3a 的对账仍会纠偏。
+            if let learned = ItemHeightMemory.shared.height(forKey: contentKey, width: cvWidth) {
                 layout.setPrecalcHeight(learned, provenance: "item.memo", at: i)
                 return
             }
