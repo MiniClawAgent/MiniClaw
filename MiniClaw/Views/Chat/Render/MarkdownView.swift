@@ -2126,7 +2126,7 @@ struct MarkdownView: UIViewRepresentable {
 
         /// 流式渲染/测量统一节流窗（TopFlow定 2026-09-10：250ms → 150ms）。
         /// 全库节流判定与追赶排期必须引用本常量，禁止散落字面量。
-        static let streamThrottleWindow: CFTimeInterval = 0.15
+        static let streamThrottleWindow: CFTimeInterval = 0   // [P5c] 快照复用已停用：单一调度器（StreamPipeline）+ 最新内容直渲
         var lastRenderedWidth: CGFloat = -1
         /// [FadeLeak] 尾部透明残留扫描的节流时间戳（early-return 分支，2s/次）。
         var lastFadeResidueScanAt: CFTimeInterval = 0
