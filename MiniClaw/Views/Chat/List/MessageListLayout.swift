@@ -409,7 +409,11 @@ public final class MessageListLayout: UICollectionViewLayout {
                     // ⚠️ 解析内容键末段与 `contentKey(for:)` 的格式**成对耦合**，改格式须同步改此处。
                     let parts = key?.split(separator: ":") ?? []
                     h = (Int(parts.last ?? "0") ?? 0) > 0 ? 118 : 48
-                case nil:   h = estimatedItemHeight
+                case nil:
+                    // [P3e 2026-11-23] 删除 `estimatedItemHeight=200` 兜底：未知行先给 0，
+                    // 由 P3d 的首屏对账（reconciledKeys 放行一次）用真实测量纠正。
+                    // 200 是历史最大误差源（用户气泡真值 118 ⇒ 整块差 82pt）。
+                    h = 0
                 }
             }
             attrs.frame = CGRect(x: 0,y: y,width: width,height: h)
