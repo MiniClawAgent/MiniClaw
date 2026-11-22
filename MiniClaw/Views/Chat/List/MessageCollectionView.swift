@@ -1384,10 +1384,9 @@ public struct MessageCollectionView: UIViewControllerRepresentable {
         // [2026-11-16 03:30] 键盘展开时 home indicator 已被键盘盖住，安全区**不应**再计入：
         // 多算 34pt 正是"内容与输入栏之间那道空档"的来源（截图 03:28）。
         let safeContribution = coord.keyboardHeight > 0 ? 0 : bottomSafe
-        let bottomPadVal: CGFloat = inputBarHeight
-            + floatingBarHeight
-            + 8
-            + safeContribution
+        // [P4b 2026-11-23] 底部留白改由容器 padding 负责（ChatView `.padding(.bottom, inputBarHeight)`），
+        // 这里归零，避免双重留白。
+        let bottomPadVal: CGFloat = 0
         let baseChanged = abs(coord.baseBottomInset-bottomPadVal)>0.5
         if baseChanged {
             // [2026-11-21] 只在 inset 真变化时打点：原先每次 update（~4.7 次/秒）都打，
