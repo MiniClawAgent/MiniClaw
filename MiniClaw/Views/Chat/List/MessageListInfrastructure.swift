@@ -955,11 +955,12 @@ class SelfSizingCell: UICollectionViewCell {
     override func preferredLayoutAttributesFitting(
         _ layoutAttributes: UICollectionViewLayoutAttributes
     ) -> UICollectionViewLayoutAttributes {
-        // [2026-11-21 阶段 3] 计划高度模式：终态正文块不再自适应，直接返回布局给的高度。
-        if MessageListLayout.plannedHeightsOnlyEnabled,
-           let key = contentKey, key.hasPrefix("b:"), !isStreamingForPlanner {
-            return layoutAttributes
-        }
+        // [P3d 2026-11-23] 删除 planned 早退：终态正文块**必须**经过真实测量，
+        // 否则 `preferredLayoutAttributesFitting` 永远返回原计划高度 ⇒ delta≡0 ⇒
+        // 「首屏对账」拿不到真值（P3a 实测 delta 全 0 的原因）。
+        // 纠偏后由布局侧 `shouldInvalidateLayout` 的首屏放行 + `invalidationContext`
+        // 提交实测高度，完成 I2「终态首屏必对账」。
+        // 性能护栏：对账按内容键只做一次（MessageListLayout.reconciledKeys），滚动期仍冻结。
         // [2026-09-12 去重判据收紧] 缓存命中**只按宽度匹配**判定，取消原先的 50ms 时间窗。
         //
         // 判据：宽度仍匹配的缓存高度**不会因为「旧」而失效**。所有真正的失效都是**显式**的 ——
