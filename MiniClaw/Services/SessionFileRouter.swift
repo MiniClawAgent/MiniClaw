@@ -24,7 +24,8 @@ final class SessionFileRouter: Sendable {
     static let shared = SessionFileRouter()
 
     /// 会话专属逻辑子目录（对应 guest 内 /var/MiniClaw/<name>）。
-    /// subagent：该会话的子代理数据（每会话独立 subagent_store.json）。
+    /// subagent：该会话的子代理数据目录（历史兼容保留；当前子代理数据实际存 SQLite
+    /// `session_blobs(kind=subagent_store)`，且自阶段 4 起同步镜像进 `conversations`）。
     static let sessionSubdirs = ["workspace", "attachments", "browser", "offloads", "subagent"]
 
     /// 宿主物理根：Documents/MiniClaw-Sessions

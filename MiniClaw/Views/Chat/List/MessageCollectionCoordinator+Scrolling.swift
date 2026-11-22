@@ -979,6 +979,7 @@ extension MessageCollectionView.Coordinator {
         ///      填内容 ⇒ 也是空白。
         /// 只读、1Hz、只在拖动/惯性期工作；无异常不打印。
         /// （extension 不能放实例存储属性，故用 static 节流锚点。）
+        #if DEBUG
         private static var blankProbeLastAt: CFTimeInterval = 0
         private func blankHoleProbeIfNeeded(_ sv: UIScrollView) {
             // [2026-11-15] 诊断关闭时**直接不采样**：此函数在 Release 里也编译，
@@ -1017,6 +1018,8 @@ extension MessageCollectionView.Coordinator {
             }
         }
 
+        #endif
+
         /// [2026-11-16] 该属性的存储声明在 Coordinator 类体（MessageCollectionView.swift）；
         /// 扩展里不能放存储属性。这里只做维护：**仅在用户交互期间**更新。
         public func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -1026,7 +1029,9 @@ extension MessageCollectionView.Coordinator {
             // [Decel] Detect dropped frames during the deceleration phase
             // (cheap: early-returns unless decelerating + frame gapH exceeded).
             logDecelFrameIfSlow(scrollView)
+            #if DEBUG
             blankHoleProbeIfNeeded(scrollView)
+            #endif
             #if DEBUG
             // Per-frame offset/contentSize sample —
             ScrollMetricsRecorder.shared.record(
@@ -1133,6 +1138,7 @@ extension MessageCollectionView.Coordinator {
                 "[SettleAnchor] deferredΣ=\(String(format: "%+.1f", aboveSum)) pendingΣ=\(String(format: "%+.1f", settleAbove)) applied=\(abs(settleAbove) > 0.5 ? 1 : 0) offset \(String(format: "%.1f", savedOffset))→\(String(format: "%.1f", cv.contentOffset.y))",
                 category: "ChatList.Settle")
             flushingNow = false
+
 
             if scrollMode == .userBrowsing {
                 // [P1-4] 原先直接写回 `savedOffset`，把上面算好的 `aboveSum`/`settleAbove`

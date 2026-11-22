@@ -4,37 +4,37 @@ import AVFoundation
 import NaturalLanguage
 import UserNotifications
 
-// 注：apple-healthkit 的真实现已迁至 HealthKitTools.swift（此处占位实现已删除）。
+// 注：apple_healthkit 的真实现已迁至 HealthKitTools.swift（此处占位实现已删除）。
 
-// MARK: - 7. apple-homekit (HomeKit)
+// MARK: - 7. apple_homekit (HomeKit)
 
-// 注：apple-homekit 的真实现已迁至 HomeKitTools.swift（此处占位实现已删除）。
+// 注：apple_homekit 的真实现已迁至 HomeKitTools.swift（此处占位实现已删除）。
 
-// MARK: - 8. apple-location (CoreLocation)
+// MARK: - 8. apple_location (CoreLocation)
 
-// 注：apple-location 的真实现已迁至 LocationTools.swift（此处占位实现已删除）。
+// 注：apple_location 的真实现已迁至 LocationTools.swift（此处占位实现已删除）。
 
-// MARK: - 9. apple-maps (MapKit)
+// MARK: - 9. apple_maps (MapKit)
 
-// 注：apple-maps 的真实现已迁至 MapsTools.swift（此处占位实现已删除）。
+// 注：apple_maps 的真实现已迁至 MapsTools.swift（此处占位实现已删除）。
 
-// MARK: - 10. apple-media (MediaPlayer)
+// MARK: - 10. apple_media (MediaPlayer)
 
-// 注：apple-media 的真实现已迁至 MusicTools.swift（此处占位实现已删除）。
+// 注：apple_media 的真实现已迁至 MusicTools.swift（此处占位实现已删除）。
 
 // MARK: - 11. apple-nfc (CoreNFC)
 
 // 注：apple-nfc 已整体移除（v1 用不上，且会额外索取 NFC 读取权限）。
 // 权限描述 `NFCReaderUsageDescription` 与本地化表的 nfc 相关 key 一并摘除。
 
-// MARK: - 12. apple-nlp (NaturalLanguage)
+// MARK: - 12. apple_nlp (NaturalLanguage)
 
 struct AppleNLPTool: AgentTool {
-    let name = "apple-nlp"
+    let name = "apple_nlp"
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "apple-nlp",
+            name: "apple_nlp",
             description: String(localized: "nlp_tool_desc"),
             parameters: JSONSchema(
                 type: "object",

@@ -12,11 +12,11 @@ import Foundation
 // - 同名 id 重复导入跳过（不覆盖内置/已有插件，防误删语义与手动导入一致）。
 
 struct PluginTool: AgentTool {
-    let name = "miniclaw-plugin"
+    let name = "miniclaw_plugin"
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "miniclaw-plugin",
+            name: "miniclaw_plugin",
             description: String(localized: "miniclaw_plugin_tool_desc"),
             parameters: JSONSchema(
                 type: "object",
@@ -62,7 +62,7 @@ struct PluginTool: AgentTool {
     private func list() async -> ToolResult {
         var lines: [String] = [String(localized: "plugin_tool_list_header")]
         // [P2-8] 快照只用取一次：工具在后台 Task 里跑，裸读 @Published 设置会和主线程写并发。
-        let settingsSnapshot = await SettingsStore.shared.snapshot()
+        let settingsSnapshot = SettingsStore.shared.snapshot()
         for dir in FileSystemManager.shared.allPluginDirectories() {
             guard let data = try? Data(contentsOf: dir.appendingPathComponent("plugin.json")),
                   let m = try? JSONDecoder().decode(PluginManifest.self, from: data)
@@ -87,7 +87,7 @@ struct PluginTool: AgentTool {
         }
 
         // 确认开关（通用设置 → 默认行为，默认开）：弹窗请求用户批准。
-        let snapshotForPlugin = await SettingsStore.shared.snapshot()
+        let snapshotForPlugin = SettingsStore.shared.snapshot()
         if snapshotForPlugin.defaults.aiPluginInstallRequiresConfirmation {
             let title = await MainActor.run {
                 currentSessionID.flatMap { SessionManager.shared.session(id: $0)?.title }

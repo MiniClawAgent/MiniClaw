@@ -54,11 +54,11 @@ MiniClaw 是一个 iOS 原生的 AI Agent 客户端：它不只是聊天，还�
 ### 工具
 | 类别 | 工具 |
 |---|---|
-| 文件 | `file-read` `file-write` `file-edit` `list-dir` `read-document` |
-| 执行 | `shell-execute`（iSH / Alpine，支持后台轮询） |
-| 联网 | `web-search`（插件，可接多种搜索源）、`browser`（导航/点击/读取/截图） |
-| 系统 | `apple-calendar` `apple-reminders` `apple-contacts` `apple-maps` `apple-healthkit` `apple-homekit` `apple-notification` `apple-speak` `apple-speech` `apple-vision` `apple-image` `apple-photos` `apple-media` `apple-location` `apple-clipboard` `apple-nlp` `apple-device` `apple-open` |
-| 其它 | `memory-get` `memory-write` `skill-load` `ask-user` `dispatch-subagent` `close-subagent` `miniclaw-plugin` `miniclaw-config` `sessions-cli` `remote-host` |
+| 文件 | `file_read` `file_write` `file_edit` `list_dir` `read_document` |
+| 执行 | `shell_execute`（iSH / Alpine，支持后台轮询） |
+| 联网 | `web_search`（插件，可接多种搜索源）、`browser`（导航/点击/读取/截图） |
+| 系统 | `apple_calendar` `apple_reminders` `apple_contacts` `apple_maps` `apple_healthkit` `apple_homekit` `apple_notification` `apple_speak` `apple_speech` `apple_vision` `apple_image` `apple_photos` `apple_media` `apple_location` `apple_clipboard` `apple_nlp` `apple_device` `apple_open` |
+| 其它 | `memory_get` `memory_write` `skill_load` `ask_user` `dispatch_subagent` `close_subagent` `miniclaw_plugin` `miniclaw_config` `sessions_cli` `remote_host` |
 
 ### 扩展
 - **MCP**：Streamable HTTP / SSE / STDIO，工具自动发现 + 落盘缓存
@@ -130,7 +130,7 @@ Shell 能力来自 [iSH](https://github.com/ish-app/ish)（Alpine Linux 用户�
 - 本项目使用自行编译的 arm64 版本（含 `sessionFsContext` 定制，用于把 `/var/MiniClaw` 映射进 Shell）
 - 构建前需自备静态库与 rootfs，放置位置见 `MiniClaw/Services/iSH/`
 
-> 如果你只想跑通聊天与插件部分，可以先不接 Shell；`shell-execute` 会返回不可用，其余工具不受影响。
+> 如果你只想跑通聊天与插件部分，可以先不接 Shell；`shell_execute` 会返回不可用，其余工具不受影响。
 
 ---
 

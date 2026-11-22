@@ -24,7 +24,7 @@ private enum PhotoPayload: Sendable {
     case failed
 }
 
-// MARK: - apple-photos (PhotoKit)
+// MARK: - apple_photos (PhotoKit)
 
 /// 相册工具。
 ///
@@ -34,7 +34,7 @@ private enum PhotoPayload: Sendable {
 /// 照片」时，AI 需要有能力自己翻。
 ///
 /// ## 关键设计：`get` 导出为沙盒内 JPEG
-/// PhotoKit 的 `PHAsset` 只是一个句柄，AI（以及 `apple-vision` / `apple-image` 等工具）
+/// PhotoKit 的 `PHAsset` 只是一个句柄，AI（以及 `apple_vision` / `apple_image` 等工具）
 /// 读不了。`get` 把目标照片落盘到 `attachmentsDir/photos/`，返回路径，后续交给既有工具处理。
 /// HEIC/HEIF 会转成 JPEG——多数图像管线对 JPEG 的支持最稳。
 ///
@@ -43,7 +43,7 @@ private enum PhotoPayload: Sendable {
 ///   视频会明确告知，而不是静默返回一张封面图冒充。
 /// - **删除照片**：破坏性且不可撤销，与「敏感操作需用户确认」的取向冲突。
 struct ApplePhotosTool: AgentTool {
-    let name = "apple-photos"
+    let name = "apple_photos"
     /// 当前会话 ID：`get` 导出的图片落在本会话的隔离命名空间
     /// `/var/MiniClaw/attachments/photos/`，与其他会话互不污染。
     let currentSessionID: UUID?
@@ -53,7 +53,7 @@ struct ApplePhotosTool: AgentTool {
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "apple-photos",
+            name: "apple_photos",
             description: String(localized: "photos_tool_desc"),
             parameters: JSONSchema(
                 type: "object",
@@ -145,7 +145,7 @@ extension ApplePhotosTool {
             try payload.write(to: file)
             let kb = payload.count / 1024
             // 回给模型的是 guest 路径，不是 file.path——宿主绝对路径绝不出圈，
-            // apple-image / apple-vision 直接拿这个字符串就能读。
+            // apple_image / apple_vision 直接拿这个字符串就能读。
             return ToolResult(success: true,
                               text: String(localized: "photos_exported") + "/var/MiniClaw/attachments/photos/\(name)" + "\n"
                                   + String(localized: "size_label") + "\(kb)" + String(localized: "unit_kb") + "\n"

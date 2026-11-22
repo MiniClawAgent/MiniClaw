@@ -24,6 +24,7 @@ enum MiniClawChatAdapter {
         kitMessage.wasStopped = message.wasStopped ?? false
         kitMessage.wasInterrupted = message.wasInterrupted ?? false
         kitMessage.taskElapsedSeconds = message.taskElapsedSeconds
+        kitMessage.outputSpeedTPS = message.outputSpeedTPS
         // 2026-08-12 治本:附件桥接——宿主消息 attachments 是会话相对路径
         // ("attachments/<name>"),映射为 Kit 的 AttachmentMeta(path: "/var/miniclaw/<rel>");
         // Kit 的 miniClawURL 据此派生 miniclaw:// URL,UserAttachmentList 才能渲染出
@@ -36,11 +37,28 @@ enum MiniClawChatAdapter {
         return kitMessage
     }
 
+    /// [2026-11-21] 附件大小缓存：桥接层每次 refresh 都会重建附件元数据，而附件落盘后大小不变。
+    /// 原先每个附件每次都做主线程同步 stat（带图会话最高 ~200 次 syscall/秒，审计 P3）。
+    private static let attachmentSizeCache: NSCache<NSString, NSNumber> = {
+        let c = NSCache<NSString, NSNumber>()
+        c.countLimit = 256
+        return c
+    }()
+
     /// 附件实际字节数(读会话目录文件;失败回退 0)。
     private static func attachmentSize(_ rel: String) -> Int {
+        let key = rel as NSString
+        if let cached = attachmentSizeCache.object(forKey: key) { return cached.intValue }
         let url = SessionFileRouter.sessionsHostBase.appendingPathComponent(rel)
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = attrs[.size] as? Int else { return 0 }
+        let size: Int
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+           let s = attrs[.size] as? Int {
+            size = s
+        } else {
+            size = 0
+        }
+        // 0 也缓存：文件缺失时避免每帧重复 stat。
+        attachmentSizeCache.setObject(NSNumber(value: size), forKey: key)
         return size
     }
 
@@ -71,28 +89,28 @@ enum MiniClawChatAdapter {
     /// 换的行，动它反而错。
     /// 返回的 offset 是分隔符**起点**（= 上一轮正文终点；分隔符本身归属下一轮的文本片段）。
     static func snapToRoundBoundary(_ pos: Int, in content: String, tolerance: Int = 6) -> Int {
-        guard pos > 0, pos < content.count else { return pos }
+        snapToRoundBoundary(pos, chars: Array(content), tolerance: tolerance)
+    }
+
+    /// 字符数组版本（`planTimeline` 复用）：Swift `String.index(_:offsetBy:)` 是 O(n)，
+    /// 每个事件都走一遍会退化成 O(事件数 × 全文字数)——4k 字回复末尾每 100ms 数十万字符步进（审计 P2）。
+    /// 先一次性 `Array(content)`，之后所有定位都是 O(1)。
+    private static func snapToRoundBoundary(_ pos: Int, chars: [Character], tolerance: Int = 6) -> Int {
+        guard pos > 0, pos < chars.count else { return pos }
         var best = pos
         var bestDist = tolerance + 1
-        // 候选 ① **正文末尾**：流式进行中「当前轮」之后**还没有分隔符**，末位就是本轮正文终点。
-        //（真机 18:24 实证：`pos=18/20`，此刻唯一的 `\n\n` 在 9、距离 9 > 容差 ⇒ 只认分隔符
-        // 会漏吸附，工具卡照旧插进本轮句尾 —— 这正是"吸附了却依然劈句"的原因。）
-        if content.count - pos <= tolerance {
-            best = content.count
-            bestDist = content.count - pos
+        // 候选 ① 正文末尾：流式进行中「当前轮」之后还没有分隔符，末位就是本轮正文终点。
+        if chars.count - pos <= tolerance {
+            best = chars.count
+            bestDist = chars.count - pos
         }
-        // 候选 ② 每个 `\n\n` 的**起点**（= 上一轮正文终点；分隔符本身归属下一轮文本片段）。
+        // 候选 ② 每个 "\n\n" 的起点（= 上一轮正文终点；分隔符本身归属下一轮文本片段）。
         let lo = max(2, pos - tolerance)
-        let hi = min(content.count - 2, pos + tolerance)
+        let hi = min(chars.count - 2, pos + tolerance)
         if lo <= hi {
-            for offset in lo...hi {
-                let a = content.index(content.startIndex, offsetBy: offset)
-                let b = content.index(a, offsetBy: 1)
-                guard b < content.endIndex else { continue }
-                if content[a] == "\n", content[b] == "\n" {
-                    let d = abs(offset - pos)
-                    if d < bestDist { bestDist = d; best = offset }
-                }
+            for offset in lo...hi where chars[offset] == "\n" && chars[offset + 1] == "\n" {
+                let d = abs(offset - pos)
+                if d < bestDist { bestDist = d; best = offset }
             }
         }
         return best
@@ -143,44 +161,37 @@ enum MiniClawChatAdapter {
         }
 
         var steps: [TimelineStep] = []
+        // 一次性转字符数组：后续所有定位 O(1)，避免每个事件重复 `index(offsetBy:)` 的 O(n)（审计 P2）。
+        let chars = Array(content)
         var cursor = 0
         for e in sorted {
-            let pos = snapToRoundBoundary(min(max(e.position, 0), content.count), in: content)
+            let pos = snapToRoundBoundary(min(max(e.position, 0), chars.count), chars: chars)
             // [诊断哨兵] 吸附后仍落在句子中间 = position 偏离轮边界超出容差（正常应为零命中）。
-            if pos > 0, pos < content.count {
-                let before = content[content.index(content.startIndex, offsetBy: pos - 1)]
-                let after = content[content.index(content.startIndex, offsetBy: pos)]
-                if before != "\n", after != "\n" {
-                    let cut = content.index(content.startIndex, offsetBy: pos)
-                    let head = content[content.index(content.startIndex, offsetBy: max(0, pos - 8))..<cut]
-                    let tail = content[cut..<content.index(content.startIndex, offsetBy: min(content.count, pos + 8))]
+            if pos > 0, pos < chars.count {
+                if chars[pos - 1] != "\n", chars[pos] != "\n" {
+                    let head = String(chars[max(0, pos - 8)..<pos])
+                    let tail = String(chars[pos..<min(chars.count, pos + 8)])
                     AppLogger.shared.warn(
-                        "[SplitProbe] 正文被劈开（吸附后仍在句内）pos=\(pos)/\(content.count) order=\(e.order) id=\(identifier) ctx=「\(head)|\(tail)」",
+                        "[SplitProbe] 正文被劈开（吸附后仍在句内）pos=\(pos)/\(chars.count) order=\(e.order) id=\(identifier) ctx=「\(head)|\(tail)」",
                         category: "Timeline", subsystem: "Bridge")
                 }
             }
             if pos > cursor {
                 steps.append(TimelineStep(
-                    content: .text(startOffset: cursor, text: substring(content, cursor, pos)),
+                    content: .text(startOffset: cursor, text: String(chars[cursor..<pos])),
                     order: e.order - 0.5))
             }
             steps.append(TimelineStep(content: .event(index: e.index), order: e.order))
             cursor = max(cursor, pos)
         }
-        if cursor < content.count {
+        if cursor < chars.count {
             steps.append(TimelineStep(
-                content: .text(startOffset: cursor, text: substring(content, cursor, content.count)),
+                content: .text(startOffset: cursor, text: String(chars[cursor..<chars.count])),
                 order: (sorted.map(\.order).max() ?? 0) + 0.5))
         }
         return steps
     }
 
-    /// content 的 `[from, to)` 子串。
-    private static func substring(_ content: String, _ from: Int, _ to: Int) -> String {
-        let a = content.index(content.startIndex, offsetBy: from)
-        let b = content.index(content.startIndex, offsetBy: to)
-        return String(content[a..<b])
-    }
 
     private static func buildBlocks(_ message: ChatMessage) -> [AssistantBlock] {
         // 收集事件(思考段 + 工具调用)。排序与正文切分由 `planTimeline` 统一处理。
@@ -207,8 +218,8 @@ enum MiniClawChatAdapter {
         }
 
         for event in message.toolCalls {
-            // [ask-user] 历史重建：入参里的问题 + 结果里的答案 → 卡片载荷。
-            if event.name == "ask-user" {
+            // [ask_user] 历史重建：入参里的问题 + 结果里的答案 → 卡片载荷。
+            if event.name == "ask_user" {
                 if let payload = Self.questionPayloadJSON(arguments: event.arguments, result: event.resultText) {
                     let block = AssistantBlock(id: event.id,
                                                kind: .question(callId: event.callID ?? event.id.uuidString),
@@ -413,7 +424,7 @@ enum MiniClawChatAdapter {
     /// 工具名 + 参数 → Kit 块类型(10 种 kind 映射),关联值填入真实操作名/路径/命令,
     /// 让工具卡显示真实操作名称(而非笼统的 "Browser action"/"Shell command")。
     /// 纯函数（无状态依赖）→ nonisolated：服务层（ToolExecution）也可调用。
-    /// 把 ask-user 的入参与结果合并成卡片载荷 JSON（历史回放用）。
+    /// 把 ask_user 的入参与结果合并成卡片载荷 JSON（历史回放用）。
     nonisolated static func questionPayloadJSON(arguments: String, result: String) -> String? {
         struct RawArgs: Decodable { let questions: [UserQuestion] }
         struct RawResult: Decodable {
@@ -440,6 +451,8 @@ enum MiniClawChatAdapter {
     }
 
     nonisolated static func toolKind(_ name: String, arguments: String = "") -> AssistantBlockKind {
+        // [2026-11-21] 历史消息里可能还是旧的连字符写法，先规范化再匹配。
+        let name = ToolRouter.canonical(name)
         // 从参数 JSON 提取关键字段(command/path/action/url 等),用于关联值展示。
         var argDict: [String: Any] = [:]
         if let data = arguments.data(using: .utf8),
@@ -453,27 +466,27 @@ enum MiniClawChatAdapter {
             return ""
         }
         switch name {
-        case "ask-user":
+        case "ask_user":
             // 流式期也要认：否则它会落到 default，显示成 "Shell command"（真机 01:54 复现）。
             return .question(callId: "")
-        case "dispatch-subagent":
+        case "dispatch_subagent":
             return .subagentTool(action: pick("focus", "task"))
-        case "close-subagent":
+        case "close_subagent":
             return .subagentTool(action: pick("subagent_id", "subagentID", "id"))
-        case "shell-execute":
+        case "shell_execute":
             return .shellTool(command: pick("command", "cmd", "code", "script", "expression"))
-        case "file-read":
+        case "file_read":
             return .fileReadTool(path: pick("path", "file", "file_path", "filename"))
-        case "file-write":
+        case "file_write":
             return .fileWriteTool(path: pick("path", "file", "file_path", "filename"))
-        case "file-edit":
+        case "file_edit":
             return .fileEditTool(path: pick("path", "file", "file_path", "filename"))
-        case "browser", "miniclaw-browser-use":
+        case "browser", "miniclaw_browser_use":
             let action = pick("action", "query", "search", "url", "link", "href")
             return .browserTool(action: action)
-        case "apple-image":
+        case "apple_image":
             return .readImageTool(path: pick("path", "file", "file_path", "filename"))
-        case "memory-write", "memory-get":
+        case "memory_write", "memory_get":
             return .memoryTool(action: pick("action", "key", "topic", "subject"))
         default:
             return .shellTool(command: pick("command", "cmd"))

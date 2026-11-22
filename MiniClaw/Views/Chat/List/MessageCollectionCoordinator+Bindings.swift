@@ -115,7 +115,19 @@ extension MessageCollectionView.Coordinator {
             seedHeights(.indices(idxs), rows: prevSnapshotIds, messages: vm.messages, width: cv.bounds.width)
             layout.invalidateLayout()
             AppLogger.shared.info("[Heights] stream-end remeasure rows=\(idxs.count) reason=\(reason)", category: "ChatList.Heights")
-            applySnapshot(messages: vm.messages, caller: "remeasure(\(reason))")
+            // [2026-11-21 审计 P7] 这里原先再调一次 `applySnapshot`：会二次全表播种 + 全表 diffable apply
+            // + 同步 layoutIfNeeded，是流式收尾那一下可感知顿挫的主要来源。此路径**行集合没变**，
+            // 只是高度重测 ⇒ 只重配受影响的可见行即可，避免第二次全表刷新。
+            let affected = idxs.compactMap { $0 >= 0 && $0 < prevSnapshotIds.count ? prevSnapshotIds[$0] : nil }
+            if !affected.isEmpty {
+                var snap = dataSource.snapshot()
+                let existing = Set(snap.itemIdentifiers)
+                let items = affected.filter { existing.contains($0) }
+                if !items.isEmpty {
+                    snap.reconfigureItems(items)
+                    dataSource.apply(snap, animatingDifferences: false)
+                }
+            }
         }
 
         func doFlushStreamingLayout() {

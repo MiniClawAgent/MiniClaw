@@ -193,15 +193,15 @@ struct ToolCapsuleView: View {
     private var toolClip: String {
         let toolName: String
         switch block.kind {
-        case .shellTool: toolName = "shell-execute"
-        case .fileReadTool: toolName = "file-read"
-        case .fileWriteTool: toolName = "file-write"
-        case .fileEditTool: toolName = "file-edit"
+        case .shellTool: toolName = "shell_execute"
+        case .fileReadTool: toolName = "file_read"
+        case .fileWriteTool: toolName = "file_write"
+        case .fileEditTool: toolName = "file_edit"
         case .browserTool: toolName = "browser_use"
         case .readImageTool: toolName = "read_image"
         case .memoryTool: toolName = "memory"
         case .subagentTool: toolName = "subagent"
-        case .question: toolName = "ask-user"
+        case .question: toolName = "ask_user"
         case .text, .thinking, .info: toolName = "unknown"
         case .file: toolName = "file"
         }
@@ -975,6 +975,9 @@ struct ShimmerOverlay: View {
     }
 
     var body: some View {
+        // [2026-11-21 审计 P11] 渐变 stops 只依赖 colorScheme，与时间无关：
+        // 提到 TimelineView 外面算一次，避免每帧（30fps）重建 14 个 Gradient.Stop。
+        let stops = stableStops
         GeometryReader { geo in
             let diag = geo.size.width+geo.size.height
             // 2026-09-05 修复：repeatForever 动画在 Collection cell 离屏时被系统
@@ -988,7 +991,7 @@ struct ShimmerOverlay: View {
                 Rectangle()
                     .fill(
                         LinearGradient(
-                            stops: stableStops,
+                            stops: stops,
                             startPoint: UnitPoint(x: 0,y: 1),
                             endPoint: UnitPoint(x: 1,y: 0)
                         )

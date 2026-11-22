@@ -218,7 +218,8 @@ struct RemoteMCPTool: AgentTool, @unchecked Sendable {
         let key = serverDefinitionKey(server)
         let tool = sanitize(toolName, maxLength: 22)
         let hash = stableHash("\(key):\(toolName)")
-        return "mcp--\(serverName)-\(key.prefix(8))--\(tool)-\(hash)"
+        // [2026-11-21 命名统一·下划线] 生成端直接产出 snake_case，保证 schema 名 == 注册名。
+        return "mcp_\(serverName)_\(key.prefix(8))_\(tool)_\(hash)"
     }
 
     /// 服务器**定义**的稳定键（8 位十六进制 FNV-1a）。
@@ -242,18 +243,20 @@ struct RemoteMCPTool: AgentTool, @unchecked Sendable {
     }
 
     private static func sanitize(_ value: String, maxLength: Int) -> String {
+        // [2026-11-21] sanitize 只产出 [A-Za-z0-9_]：连字符也折成下划线，
+        // 避免「生成名带 - / 注册名被 canonical 折成 _」的两套写法。
         var result = String(value.unicodeScalars.map { scalar -> Character in
-            if CharacterSet.alphanumerics.contains(scalar) || scalar == "_" || scalar == "-" {
+            if CharacterSet.alphanumerics.contains(scalar) || scalar == "_" {
                 return Character(String(scalar))
             }
             return "_"
         })
         while result.contains("__") { result = result.replacingOccurrences(of: "__", with: "_") }
-        result = result.trimmingCharacters(in: CharacterSet(charactersIn: "_-"))
+        result = result.trimmingCharacters(in: CharacterSet(charactersIn: "_"))
         if result.isEmpty { result = "server" }
         if let first = result.unicodeScalars.first,
-           !CharacterSet.letters.contains(first), first != "-" {
-            result = "-" + result
+           !CharacterSet.letters.contains(first), first != "_" {
+            result = "_" + result
         }
         return String(result.prefix(maxLength))
     }

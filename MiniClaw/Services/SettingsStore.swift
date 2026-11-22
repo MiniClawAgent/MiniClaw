@@ -16,12 +16,36 @@ struct AuditEntry: Codable, Identifiable {
 // MARK: - 统一配置存储（对齐 spec 9.1：Swift 原生配置存储 + 审计日志，1000 条可回滚）
 
 /// 管理除 providers 外的 13 个配置域，每次变更写入审计日志（环形 1000 条），支持回滚。
-/// 注：访问应在主线程进行（文件 IO 为同步调用）。
+///
+/// 线程模型（2026-11-21 治本，审计 D2）：`settings` 改为**锁保护的快照属性**，不再直接暴露
+/// `@Published` 存储。读取任何线程都安全（返回副本，写时复制只增加引用计数）；写入走同一把锁
+/// 并发送 `objectWillChange`。历史上后台工具线程裸读 `@Published` 存储会与主线程写入竞争
+/// 引用类型字段的 COW 计数 → 悬垂对象 → 随机 EXC_BAD_ACCESS（2026-08-13 真机事故）。
+/// 写入仍应在主线程（设置页/引擎主线程回调）。
 final class SettingsStore: ObservableObject {
     nonisolated(unsafe) static let shared = SettingsStore()
 
-    /// 当前配置（内存态，落盘见 save）
-    @Published var settings: AppSettings
+    private let stateLock = NSLock()
+    private var storage: AppSettings
+
+    /// 手动实现 ObservableObject 发布：`settings` 变为计算属性后不再有 @Published 包装。
+    let objectWillChange = ObservableObjectPublisher()
+
+    /// 当前配置（线程安全副本，落盘见 save）。
+    var settings: AppSettings {
+        get {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            return storage
+        }
+        set {
+            // 先发变更通知再换值（与 @Published 的 willSet 语义一致），锁外发送避免重入。
+            objectWillChange.send()
+            stateLock.lock()
+            storage = newValue
+            stateLock.unlock()
+        }
+    }
 
     private let fileURL: URL
     private let auditURL: URL
@@ -32,10 +56,8 @@ final class SettingsStore: ObservableObject {
     /// 数组等引用类型字段的写时复制计数竞争可产生悬垂对象（2026-08-13 真机
     /// EXC_BAD_ACCESS：offloadIfLarge → writeFile 崩溃，根因即后台线程裸读 envvars）。
     /// 标记 @MainActor：调用方 await 时自动 hop 到主线程执行，避免闭包捕获 self。
-    @MainActor
-    func snapshot() -> AppSettings {
-        settings
-    }
+    /// 兼容入口：与直接读 `settings` 等价——读取本身就是加锁副本，任何线程都可调用。
+    func snapshot() -> AppSettings { settings }
 
     /// 落盘串行队列（线程治理 2026-08-09）：编码+写盘移后台，主线程只做内存态变更。
     private let ioQueue = DispatchQueue(label: "settings-store-io")
@@ -47,8 +69,12 @@ final class SettingsStore: ObservableObject {
             .appendingPathComponent("MiniClaw/config", isDirectory: true)
         self.fileURL = configDir.appendingPathComponent("settings.json")
         self.auditURL = configDir.appendingPathComponent("settings_audit.json")
-        self.settings = SettingsStore.loadSettings(from: fileURL)
+        self.storage = SettingsStore.loadSettings(from: fileURL)
         self.auditLog = SettingsStore.loadAudit(from: auditURL)
+        // [2026-11-21 审计 D5] 旧版本把机密环境变量明文存在 settings.json：启动时搬进 Keychain。
+        migrateSecretEnvVarsIfNeeded()
+        // 历史审计条目里同样的明文快照也要就地脱敏（审计文件曾是"密钥历史版本库"）。
+        sanitizeEnvvarAuditEntries()
     }
 
     // MARK: - 读写配置
@@ -63,6 +89,9 @@ final class SettingsStore: ObservableObject {
 
     /// 原子写入当前配置到 settings.json
     func save() {
+        // [2026-11-21 审计 D5] 落盘前的最后一道闸：任何路径写进 settings 的机密明文都先搬进
+        // Keychain 并清空，保证 settings.json 里永远没有密钥（迁移/同步导入也覆盖）。
+        absorbPlaintextSecrets()
         // 线程治理（2026-08-09）：settings 值快照后编码+原子写盘移 ioQueue，
         // 高频设置变更不再阻塞主线程（写盘为毫秒级 IO）。
         let snapshot = settings
@@ -103,13 +132,14 @@ final class SettingsStore: ObservableObject {
     /// 更新某个配置域，并记录 before/after 快照到审计日志
     func update<T: Codable>(domain: SettingsDomain, summary: String, mutate: (inout T) -> Void) {
         guard let current = getDomain(T.self, domain: domain) else { return }
-        let before = try? JSONEncoder().encode(current)
+        // [2026-11-21 审计 D5] envvars 审计快照脱敏：否则审计文件等于"密钥历史版本库"。
+        let before = auditSafeData(current, domain: domain)
 
         var newValue = current
         mutate(&newValue)
         setDomain(newValue, domain: domain)
 
-        let after = try? JSONEncoder().encode(newValue)
+        let after = auditSafeData(newValue, domain: domain)
         save()
 
         let entry = AuditEntry(
@@ -179,6 +209,78 @@ final class SettingsStore: ObservableObject {
         return true
     }
 
+    // MARK: - 机密环境变量（审计 D5）
+
+    /// settings 里若还留着机密明文（旧数据 / 同步导入 / 直接赋值），搬进 Keychain 并清空。
+    /// 只扫描 envvars（数量个位数），每次 save 调用的成本可忽略。
+    private func absorbPlaintextSecrets() {
+        var vars = settings.envvars
+        var changed = false
+        for i in vars.indices where vars[i].isSecret && !vars[i].value.isEmpty {
+            // 审计回滚/配置读取回来的掩码不是真值，不能当成新密钥写进 Keychain。
+            if vars[i].value == "***" {
+                vars[i].value = ""
+                changed = true
+                continue
+            }
+            EnvVarSecrets.set(vars[i].value, for: vars[i].id)
+            vars[i].value = ""
+            changed = true
+        }
+        if changed { settings.envvars = vars }
+    }
+
+    /// 首次迁移：把旧版本明文机密搬进 Keychain（并在落盘时清空）。
+    private func migrateSecretEnvVarsIfNeeded() {
+        let vars = settings.envvars
+        guard vars.contains(where: { $0.isSecret && !$0.value.isEmpty }) else { return }
+        absorbPlaintextSecrets()
+        save()
+        AppLogger.shared.info("已把机密环境变量迁移进 Keychain（明文从 settings.json 移除）",
+                              category: "Settings", subsystem: "Keychain")
+    }
+
+    /// 历史审计脱敏：把已落盘的 envvars before/after 中的机密明文替换为 `***`。
+    private func sanitizeEnvvarAuditEntries() {
+        var changed = false
+        for i in auditLog.indices where auditLog[i].domain == SettingsDomain.envvars.rawValue {
+            if let before = auditLog[i].before, let masked = maskedEnvvarAudit(before) {
+                auditLog[i].before = masked
+                changed = true
+            }
+            if let after = auditLog[i].after, let masked = maskedEnvvarAudit(after) {
+                auditLog[i].after = masked
+                changed = true
+            }
+        }
+        if changed { persistAudit() }
+    }
+
+    /// 返回脱敏后的 JSON；本来就没有明文机密时返回 nil（避免无谓重写）。
+    private func maskedEnvvarAudit(_ data: Data) -> Data? {
+        guard var vars = try? JSONDecoder().decode([EnvVariable].self, from: data) else { return nil }
+        var changed = false
+        for i in vars.indices where vars[i].isSecret && !vars[i].value.isEmpty {
+            vars[i].value = "***"
+            changed = true
+        }
+        guard changed else { return nil }
+        return try? JSONEncoder().encode(vars)
+    }
+
+    /// 审计快照脱敏：envvars 域的机密值不落审计文件（保留 key/id/isSecret 以便回滚结构）。
+    private func auditSafeData<T: Codable>(_ value: T, domain: SettingsDomain) -> Data? {
+        if domain == .envvars, let vars = value as? [EnvVariable] {
+            let masked = vars.map { v -> EnvVariable in
+                var c = v
+                if c.isSecret { c.value = c.value.isEmpty ? "" : "***" }
+                return c
+            }
+            return try? JSONEncoder().encode(masked)
+        }
+        return try? JSONEncoder().encode(value)
+    }
+
     // MARK: - 域读写辅助
 
     private func getDomain<T: Codable>(_ type: T.Type, domain: SettingsDomain) -> T? {
@@ -205,7 +307,13 @@ final class SettingsStore: ObservableObject {
     private func setDomain<T: Codable>(_ value: T, domain: SettingsDomain) {
         switch domain {
         case .groups:      if let v = value as? [ModelGroup] { settings.groups = v }
-        case .envvars:     if let v = value as? [EnvVariable] { settings.envvars = v }
+        case .envvars:
+            if let v = value as? [EnvVariable] {
+                settings.envvars = v
+                // 机密值立即搬进 Keychain，并清理已删除变量残留的钥匙串项。
+                absorbPlaintextSecrets()
+                EnvVarSecrets.retain(ids: Set(settings.envvars.map(\.id)))
+            }
         case .soul:        if let v = value as? SoulConfig { settings.soul = v }
         case .session:     if let v = value as? SessionSettings { settings.session = v }
         case .chat:        if let v = value as? ChatSettings { settings.chat = v }
@@ -250,7 +358,13 @@ final class SettingsStore: ObservableObject {
         let decoder = JSONDecoder()
         switch d {
         case .groups:      if let v = try? decoder.decode([ModelGroup].self, from: data) { settings.groups = v; return true }
-        case .envvars:     if let v = try? decoder.decode([EnvVariable].self, from: data) { settings.envvars = v; return true }
+        case .envvars:
+            if var v = try? decoder.decode([EnvVariable].self, from: data) {
+                // 审计里机密值已脱敏成 ""/"***"：回滚只恢复 key/isSecret，真实值仍以 Keychain 为准。
+                for i in v.indices where v[i].isSecret { v[i].value = "" }
+                settings.envvars = v
+                return true
+            }
         case .soul:        if let v = try? decoder.decode(SoulConfig.self, from: data) { settings.soul = v; return true }
         case .session:     if let v = try? decoder.decode(SessionSettings.self, from: data) { settings.session = v; return true }
         case .chat:        if let v = try? decoder.decode(ChatSettings.self, from: data) { settings.chat = v; return true }

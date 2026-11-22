@@ -106,6 +106,15 @@ struct MiniClawApp: App {
                         }
                         // 回前台：OAuth 服务商 令牌 过期自动续期（内存回填，不落盘）。
                         Task { await AppState.shared.refreshOAuthTokensIfNeeded() }
+                        // [2026-11-21 审计 D10] 启动/回前台的低优先级维护：只有空闲页占比过高才 VACUUM
+                        // （整库重建，不能每次启动都做）。延迟 3s，避开首屏与加载。
+                        Task.detached(priority: .background) {
+                            try? await Task.sleep(for: .seconds(3))
+                            SQLiteStore.shared.vacuumIfFragmented()
+                            #if DEBUG
+                            Task { @MainActor in MainThreadStallProbe.mark("vacuumDone") }
+                            #endif
+                        }
                         // 回前台（用户点 PiP 进入 / 从桌面进入）：判断任务完成状态——
                         // 已完成 → 彻底关闭 PiP（清登记表，退后台不再弹）；未完成 → 保持。
                         Task { @MainActor in
@@ -114,6 +123,11 @@ struct MiniClawApp: App {
                     case .inactive: desc = "Inactive"
                     case .background:
                         desc = "Background"
+                        // [2026-11-21 审计 D10] 退后台做一次 WAL checkpoint：避免 -wal 无限增长，
+                        // 也让「复制单个 db 文件」的备份方式继续成立。
+                        Task.detached(priority: .utility) {
+                            SQLiteStore.shared.checkpoint()
+                        }
                         // 退后台：任务仍在运行（回前台被系统收起后）→ 重新弹出 PiP。
                         // 任务已结束(runningTasks 空)时 ensure 自动跳过。
                         Task { @MainActor in
@@ -245,6 +259,15 @@ struct MiniClawApp: App {
 /// （冷启动场景下会话尚未存在）并保存 completionHandler，
 /// 否则系统无法把完成事件交给 App，后台下载会丢失。
 final class MiniClawAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        #if DEBUG
+        // [阶段 3 · V6] 诊断开关打开时统计冷启动 3s 内主线程最大停顿（默认零开销）。
+        MainActor.assumeIsolated { MainThreadStallProbe.startIfNeeded() }
+        #endif
+        return true
+    }
+
     func application(_ application: UIApplication,
                      handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {

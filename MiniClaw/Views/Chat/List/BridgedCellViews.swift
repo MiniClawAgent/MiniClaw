@@ -175,31 +175,29 @@ struct BridgedAssistantFooter: View {
     @ObservedObject var bridge: CellStateBridge
     var maxWidth: CGFloat
 
-    /// 回复中指示器（TopFlow 2026-09-06 调整）：绿色圆内黄色呼吸点 +「回复中」。
-    /// 外圈 12pt 与其余状态行的 caption SF Symbol（已完成/已停止圆图标）视觉等大；
-    /// 呼吸点用透明度呼吸（0.2 ↔ 1）。
-    @State private var replyBreathing = false
+    /// 回复中指示器（2026-11-20 调整）：匀速旋转的缺口环形 +「回复中」。
+    /// 图标占位仍是 12pt，与其余状态行的 caption SF Symbol（已完成/已停止圆图标）视觉等大；
+    /// 环形留约 28% 缺口（0.72 trim），线性旋转（0° → 360°）循环。
+    @State private var replySpinning = false
     private var replyingIndicator: some View {
         HStack(spacing: 5) {
-            ZStack {
-                Circle()
-                    .fill(Color.green)
-                    .frame(width: 12, height: 12)
-                Circle()
-                    .fill(Color.yellow)
-                    .frame(width: 5, height: 5)
-                    .opacity(replyBreathing ? 1 : 0.2)
-            }
+            Circle()
+                .trim(from: 0, to: 0.72)
+                .stroke(Color.green, style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
+                .frame(width: 10.5, height: 10.5)
+                .rotationEffect(.degrees(replySpinning ? 360 : 0))
+                .frame(width: 12, height: 12)
+                .onAppear {
+                    replySpinning = false
+                    withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) {
+                        replySpinning = true
+                    }
+                }
             Text(String(localized: "replying"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         .padding(.top, 2)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
-                replyBreathing = true
-            }
-        }
     }
 
     /// 终态状态行（已完成/已停止/已中断 + 耗时后缀）。
@@ -214,6 +212,12 @@ struct BridgedAssistantFooter: View {
                 .foregroundStyle(.secondary)
             if let et = message.taskElapsedSeconds, et >= 1 {
                 Text(" · \(Self.elapsedText(et))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            // [2026-11-20] 本轮速度快照：终态写入一次，之后不再变动。
+            if let tps = message.outputSpeedTPS, tps > 0 {
+                Text(" · \(Int(tps.rounded()))tok/s")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

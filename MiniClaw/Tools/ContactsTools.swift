@@ -21,7 +21,7 @@ private struct ContactDraft: Sendable {
     var email: String?
 }
 
-// MARK: - apple-contacts (Contacts)
+// MARK: - apple_contacts (Contacts)
 
 /// 通讯录工具。
 ///
@@ -29,21 +29,21 @@ private struct ContactDraft: Sendable {
 /// 「给张总发条消息」「查一下李工电话」这类请求，模型拿不到通讯录就只能反问用户。
 /// iOS 上发消息/打电话本身没有后台可用的公开 API（`MFMessageComposeViewController`
 /// 必须前台弹窗），所以本工具只覆盖**通讯录数据的读与写**，触达动作交给
-/// `apple-open`（`sms:` / `tel:` scheme）在前台完成——两者配合才能跑通整条链路。
+/// `apple_open`（`sms:` / `tel:` scheme）在前台完成——两者配合才能跑通整条链路。
 ///
 /// ## 明确不做的
 /// - **备注字段**：`CNContactNoteKey` 需要 `com.apple.developer.contacts.notes`
 ///   授权 entitlement，没有它读取会失败。v1 不申请该权限，故字段整体不出现。
 /// - **分组 / 容器**：`CNGroup` / `CNContainer` 语义偏冷门，且跨账号行为不一致。
 struct AppleContactsTool: AgentTool {
-    let name = "apple-contacts"
+    let name = "apple_contacts"
     /// 会真实改动用户通讯录，重试前必须经用户确认。
     let resumePolicy: ResumePolicy = .requiresUserConfirmation
 
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "apple-contacts",
+            name: "apple_contacts",
             description: String(localized: "contacts_tool_desc"),
             parameters: JSONSchema(
                 type: "object",

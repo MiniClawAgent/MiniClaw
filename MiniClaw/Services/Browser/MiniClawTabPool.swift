@@ -544,7 +544,7 @@ public final class MiniClawTabPool: ObservableObject {
     }
 
     ///
-    /// grace window. This is the `miniclaw-browser-use` CLI path: a human/script
+    /// grace window. This is the `miniclaw_browser_use` CLI path: a human/script
     ///
     public func execute(
         action input: MiniClawActionInput,

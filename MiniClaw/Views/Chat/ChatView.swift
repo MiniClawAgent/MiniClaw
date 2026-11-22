@@ -54,7 +54,7 @@ struct ChatView: View {
     /// 后续 词元 / 工具事件不再抢回滚动控制，直到用户主动发送消息或重新进入会话。
     @State private var shouldAutoFollow: Bool = true
     @FocusState private var isInputFocused: Bool
-    /// ask-user：提问以授权弹窗呈现，会话里只留工具指示器。
+    /// ask_user：提问以授权弹窗呈现，会话里只留工具指示器。
     @ObservedObject private var askUserBroker = AskUserBroker.shared
     /// 悬浮层总高度(2026-08-11 重写):onGeometryChange 测整个 chatOverlay 真实内容高度
     /// (排队消息 + 子代理头像 + 附件提示 + 输入栏),不含键盘。键盘展开/收起不改该值,
@@ -220,8 +220,18 @@ struct ChatView: View {
                 // 清空会话时同步清除 /compact 预约：否则残留标志会让清空后的首轮对话
                 // 误触发一次强制压缩尝试（2026-09-08）。
                 appState.pendingManualCompact.remove(session.id)
+                // [2026-11-21] 清空会话必须同时清排队队列：否则 runtime 移除导致
+                // isResponding true→false，onChange 会调 processNextPendingMessage，
+                // 把刚清空的会话"长回来"并自动开跑（审计 L6）。
+                appState.pendingUserMessages[session.id] = nil
+                PendingMessageStore.shared.save([], for: session.id)
                 SessionManager.shared.removeAllMessages(from: session)
                 AgentTaskStore.shared.clear(sessionID: session.id)
+                // [2026-11-22 阶段 4 · R5] /clear 必须同时清子代理：
+                // 否则消息清空后胶囊条仍在、提示词仍列旧短码，且子代理内容与主线不一致。
+                SubagentStore.shared.clearSession(session.id)
+                SubagentRuntimeRegistry.shared.clear(sessionID: session.id)
+                SQLiteStore.shared.deleteSubagentMirror(parentID: session.id)
                 session.status = .completed
                 session.updatedAt = Date()
                 SessionManager.shared.persist(session)
@@ -519,7 +529,7 @@ struct ChatView: View {
     /// 把用户选中的附件迁入当前会话的 `attachments/` 目录，返回会话相对路径（"attachments/<name>"）。
     /// - 直接沿用选图/选文件时**已生成的文件名**（自带 UUID 前缀、保证不重名），把共享
     ///   `attachments/` 里的副本**移动**进会话目录，**不再二次重命名**。
-    ///   这样 hint 注入的名字、磁盘落盘的名字、工具（apple-vision / apple-image / read-document）
+    ///   这样 hint 注入的名字、磁盘落盘的名字、工具（apple_vision / apple_image / read_document）
     ///   解析的名字三方完全一致，避免「路径对、文件名对不上」导致工具调用失败。
     /// - 会话目录由 SessionFileRouter 管理，删除会话时整个目录树（含 attachments）一并清理；
     /// - 移动失败回退为「复制 + 沿用原名」，仍失败则回退为该附件的原始绝对路径（向后兼容旧数据展示）。
@@ -982,7 +992,7 @@ struct ChatView: View {
         .overlay(alignment: .bottom) {
             chatOverlay
         }
-        // [2026-11-16 23:00] ask-user 改为授权式弹窗（不挤压会话高度）。
+        // [2026-11-16 23:00] ask_user 改为授权式弹窗（不挤压会话高度）。
         .overlay {
             if let active = askUserBroker.active, active.sessionID == session.id {
                 AskUserDialog(callId: active.callId, request: active.request)
@@ -1521,7 +1531,7 @@ struct ChatView: View {
         }
     }
 
-    /// 统一关闭入口（确认弹窗确认后调用）：与 智能体侧 close-subagent 同一条
+    /// 统一关闭入口（确认弹窗确认后调用）：与 智能体侧 close_subagent 同一条
     /// SubagentLifecycle.close 路径（取消运行中引擎 → 移除复用记录 → 移除卡片与对话 →
     /// 释放浏览器上下文）。
     private func closeSubagent(_ sub: SubagentCard) {
@@ -1629,7 +1639,7 @@ struct ChatView: View {
               let firstEndpoint = routingPlan.endpoints.first else { return }
 
         // 按首选端点的输入模态能力过滤附件：不支持的模态不进请求体，并提示用户。
-        // 被模型原生模态拒收的附件（含图片——图片改由 apple-vision 工具兜底读取）
+        // 被模型原生模态拒收的附件（含图片——图片改由 apple_vision 工具兜底读取）
         // 统一在输入栏上方弹一条提示，用户可点按关闭。
         let (allowedAttachments, droppedNames, droppedPaths) = AgentRunService.filterAttachments(attachments, endpoint: firstEndpoint)
         // [Attach 诊断 2026-09-12] 记下附件模态判定的**全部现场**：端点能力 + 每个附件的扩展名
@@ -1642,8 +1652,8 @@ struct ChatView: View {
 
         // 对于因模型不支持而被丢弃的附件，在用户消息中注入路径提示，
         // 让 智能体自行通过工具读取（模仿端侧「让 智能体自己找工具读文件」的模式）：
-        // - 图片 → apple-vision 工具（Apple Vision 端侧分析）
-        // - 其它文件 → read-document 工具（txt/md/json/pdf 等）
+        // - 图片 → apple_vision 工具（Apple Vision 端侧分析）
+        // - 其它文件 → read_document 工具（txt/md/json/pdf 等）
         // 路径统一用 /var/MiniClaw/... 形式，与文件工具的 resolveAgentPath 约定一致，
         // 否则工具会因路径前缀不对而读取失败。
         var enrichedInput = userInput
@@ -1701,6 +1711,9 @@ struct ChatView: View {
         // 尚未刷入 streamingContent，直接落盘会丢回复最后一段。
         runtime.commitStreamBuffer()
         runtime.commitReasoningBuffer()
+        // [2026-11-21] 停止也是终态：与完成/中断一致，先冻结本轮边界，
+        // 工具卡的位置才不会被写成半截正文偏移（审计 L1）。
+        runtime.freezeRoundBoundary()
 
         let stoppedAt = Date()
         // 只标记当前仍未返回结果的工具；此前已完成/失败的工具保留原状态。
@@ -1731,6 +1744,14 @@ struct ChatView: View {
         runtime.isResponding = false
         session.status = .completed
         session.updatedAt = stoppedAt
+        // [2026-11-21] 停止是唯一原先不落盘的终态：此后若 App 被杀，库里会留下
+        // isStreaming=true 的空气泡 + status=.running，重进时要么空气泡要么自动续跑。
+        // 只同步写「会话状态 + 这条气泡」这一行（审计 D1/D8），不整会话重写。
+        if let bubbleID = runtime.streamingMessageID {
+            SessionManager.shared.persistTerminal(session: session, assistantMessageID: bubbleID)
+        } else {
+            SessionManager.shared.persistSynchronously(session)
+        }
         appState.chatRuntimes[session.id] = nil
         // 关键：置空本运行时的 streamingMessageID。强行发送排队消息时旧引擎的
         // 在途网络请求可能在「新运行时已安装」之后才回调 onComplete/onError/onInterrupted，

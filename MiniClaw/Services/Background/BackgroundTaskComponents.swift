@@ -132,7 +132,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
 ///
 /// （「模糊定位后台保活」已于 2026-09-07 移除：显著位置变化要在后台唤醒 App 必须
 ///  依赖 UIBackgroundModes=location，而该后台模式早已删除，实际前台有效、后台唤不醒，
-///  白占一个敏感权限。定位能力只保留前台的 apple-location current。）
+///  白占一个敏感权限。定位能力只保留前台的 apple_location current。）
 ///
 /// 注意：本类**刻意不**声明 `@MainActor`。
 /// ActivityKit 的 `Activity.update` / `end` 是 nonisolated async，而 `Activity` 句柄本身并非 `Sendable`。

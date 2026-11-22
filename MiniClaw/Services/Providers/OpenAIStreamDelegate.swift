@@ -289,7 +289,9 @@ final class OpenAIStreamDelegate: NSObject, URLSessionDataDelegate, @unchecked S
                 let input = (usage["input_tokens"] as? Int) ?? 0
                 let output = (usage["output_tokens"] as? Int) ?? 0
                 let cached = (usage["input_tokens_details"] as? [String: Any])?["cached_tokens"] as? Int ?? 0
-                capturedUsage = (input: input, output: output, cachedRead: cached, cachedWrite: 0)
+                // [2026-11-21] 同 Chat Completions 口径：上游不报写入时，未命中部分 ≈ 本次写入。
+                capturedUsage = (input: input, output: output, cachedRead: cached,
+                                 cachedWrite: TokenUsageTracker.cachedWriteValue(input: input, cachedRead: cached, reportedWrite: 0))
             }
         case "response.done":
             // OpenRouter 收尾事件(OpenAI 族为 response.completed,见厂商适配纪律);
@@ -314,7 +316,12 @@ final class OpenAIStreamDelegate: NSObject, URLSessionDataDelegate, @unchecked S
         let hit = (u["prompt_cache_hit_tokens"] as? Int) ?? 0
         let miss = (u["prompt_cache_miss_tokens"] as? Int) ?? 0
         let cachedRead = max(cachedTokens, hit)
-        let cachedWrite = max(cacheCreation, miss)
+        // [2026-11-21] 写入口径：优先用上游真值（cache_creation / prompt_cache_miss_tokens）；
+        // 只报命中、不报未命中的网关（如「基元律动」）则按「未命中 ≈ 本次新写入缓存」反推。
+        // 语义与 DeepSeek 官方 prompt_cache_miss_tokens 相同（prompt − hit），属估算值。
+        let reportedWrite = max(cacheCreation, miss)
+        let cachedWrite = TokenUsageTracker.cachedWriteValue(input: prompt, cachedRead: cachedRead,
+                                                            reportedWrite: reportedWrite)
         // 仅当确有用量时才返回,避免普通内容帧(无 usage)误覆盖。
         if prompt == 0, completion == 0, cachedRead == 0, cachedWrite == 0 { return nil }
         return (prompt, completion, cachedRead, cachedWrite)

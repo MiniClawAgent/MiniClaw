@@ -11,7 +11,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     private var systemStable: String = ""
     private var systemVolatile: String = ""
     /// system 易变段的「基础部分」（来自 ChatView：动态挂载列表 + 时间戳环境段）。
-    /// 与「本会话已加载技能正文」分离存放，便于 rebuildVolatile() 在 skill-load 后增量重算易变段，
+    /// 与「本会话已加载技能正文」分离存放，便于 rebuildVolatile() 在 skill_load 后增量重算易变段，
     /// 而不必重新走 ChatView.buildSystemPrompt（后者含磁盘 IO 与挂载扫描）。
     private var baseVolatile: String = ""
     /// [2026-09-15 缓存治本] 已经**发给过模型**的易变段快照文本。
@@ -19,7 +19,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     /// 快照落点分两处，且都必须保证「请求序列 = 上一轮 + 尾巴」这个前缀缓存前提：
     /// 1. 本轮开局：快照由 `run()` 拼进本轮 user 消息正文尾部（并经 `onTurnAPISuffixComposed`
     ///    由主会话落盘、下一轮逐字回放），这里记下它的值；
-    /// 2. 轮内变化（`skill-load` 后正文进入易变段）：**在消息流末尾追加一条新的快照消息**，
+    /// 2. 轮内变化（`skill_load` 后正文进入易变段）：**在消息流末尾追加一条新的快照消息**，
     ///    绝不改写已有字节——改写会让本轮已发出的前缀全部作废。
     /// 轮内变化不落盘：下一轮的快照会重新包含已加载技能正文（`loadedSkillBodies` 按会话累积）。
     private var lastDeliveredVolatile: String = ""
@@ -64,7 +64,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         return (exec, true)
     }
 
-    /// 供工具（`ask-user`）把自己的块换成问答卡：按 callID 取当前执行上下文。
+    /// 供工具（`ask_user`）把自己的块换成问答卡：按 callID 取当前执行上下文。
     func blockForToolCall(_ callID: String) -> AssistantBlock? {
         pendingToolExecutionsLock.lock()
         defer { pendingToolExecutionsLock.unlock() }
@@ -119,7 +119,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
 
     /// [2026-09-07 HTTP 413 防线] 上下文中「工具注入的图片」最多保留张数。
     /// 真机实测：两张 1568px PNG 截图的 base64（各 ~1.6MB）即触发服务商
-    /// 413 Payload Too Large；配合 apple-image 的 JPEG 降采样，3 张 ~750KB 安全。
+    /// 413 Payload Too Large；配合 apple_image 的 JPEG 降采样，3 张 ~750KB 安全。
     private static let maxInjectedToolImages = 3
 
     /// 注入图片超预算时，把最早的图片消息降级为文本占位（图片从上下文移除）。
@@ -178,6 +178,17 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     /// 两端同源。每次调用（含重试）重新计时，跨调用不累加、不平均。
     private var callFirstDeltaAt: Date? = nil
     private var callLastDeltaAt: Date? = nil
+    /// [2026-11-20] 本轮 run 的速度快照累计：只累加「同时带解码窗口与 output」的步，
+    /// 与 `TokenUsageTracker` 的会话级口径同源（ΣdecodeTokens ÷ ΣdecodeMs）。
+    private var runSpeedOutputTokens: Int = 0
+    private var runSpeedDecodeMs: Double = 0
+
+    /// 本轮 run 的输出速度快照（tok/s）。终态由 `AgentRunService` 一次性写进消息，
+    /// 之后不再随会话累计变化；无有效样本时为 nil。
+    var runOutputSpeedTPS: Double? {
+        guard runSpeedOutputTokens > 0, runSpeedDecodeMs > 0 else { return nil }
+        return Double(runSpeedOutputTokens) / (runSpeedDecodeMs / 1000)
+    }
     /// 最近一次上报用量所用的 modelId（供全局统计 key 复用）。
     private var lastReportedModelId: String = ""
 
@@ -224,7 +235,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     var onInterrupted: (() -> Void)?
     /// 子代理生命周期事件回调，驱动会话页上方圆形图标。
     var onSubagentEvent: ((SubagentEvent) -> Void)?
-    /// 本引擎剔除的工具名集合（子代理剔除 dispatch-subagent 防止自我递归）。
+    /// 本引擎剔除的工具名集合（子代理剔除 dispatch_subagent 防止自我递归）。
     private var toolNameExclusions: Set<String> = []
     /// 当前活跃的子代理引擎引用（用户取消父循环时一并取消子代理）。
     /// P2-4 起支持并行派发，故改为数组：一次 dispatch 可能同时跑多个子代理。
@@ -239,7 +250,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     private var subagentRoutingPlan: ModelRoutingPlan?
     /// 本引擎在子代理树中的深度：主引擎 = 0，其派出的子代理 = 1，依此类推（P2-4 多层编排）。
     private(set) var subagentDepth: Int = 0
-    /// 单次 dispatch-subagent 允许并行派发的子代理数量上限（默认 4，设置 → 智能体 → 子代理 可调 1-4）。
+    /// 单次 dispatch_subagent 允许并行派发的子代理数量上限（默认 4，设置 → 智能体 → 子代理 可调 1-4）。
     /// 引擎每轮回复重建（见 run() 注释），init 时在主线程快照设置值，避免后台线程裸读
     /// SettingsStore 与设置页写竞争（2026-08-14 崩溃修复：后台读 + 主线程写 → COW 悬垂）。
     private let subagentMaxConcurrentSnapshot: Int
@@ -341,7 +352,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
 
     /// 重算 system 易变段 = 基础易变段（ChatView 传入的挂载列表 + 时间戳）+ 本会话已加载技能正文
     /// （技能正文插在尾部「子代理段」**之前**，见下）。
-    /// 已加载技能正文由 `SkillManager` 按会话隔离维护，随 `skill-load` 调用累积。
+    /// 已加载技能正文由 `SkillManager` 按会话隔离维护，随 `skill_load` 调用累积。
     ///
     /// [2026-09-15 缓存治本] 本函数**只做纯计算**，不再改写任何已发出的消息字节。
     /// 旧实现把结果写进 system 的 `volatileSuffix`，由适配器把易变段临时拼到请求末尾；
@@ -377,7 +388,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
 
     /// 轮内易变段变化 → **在消息流末尾追加**一条新的快照消息（纯追加，绝不改写已有字节）。
     ///
-    /// 触发场景：`skill-load` 之后技能正文进入易变段，而本轮开局落盘的那份快照不含它。
+    /// 触发场景：`skill_load` 之后技能正文进入易变段，而本轮开局落盘的那份快照不含它。
     /// 旧实现直接改写 system 的 `volatileSuffix`（因为它本来就被临时拼在末尾，所以"就地改写"看着无害）；
     /// 现在快照已经是**已发出字节的一部分**，改写等于把本轮所有请求的前缀作废 ⇒ 必须追加。
     /// 追加位置在整批工具消息之后，不影响 `assistant(tool_calls) → tool…` 的紧邻性。
@@ -466,16 +477,16 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
             return
         }
 
-        // 尊重已请求的暂停：用户在引擎启动前（preparationTask 的 MCP 注册/buildSystemPrompt 期间）
-        // 可能已点了暂停——此时 configureRunning() 会清掉暂停标志，导致"暂停被吞"（回复照常开始）。
-        // 先落地暂停（不写检查点，resume 找不到检查点时会走 stopGeneration 硬停止兜底），
-        // 而不是忽略用户意图。
-        if await state.isPausedRequested() {
-            await state.clearPause()
+        // 尊重已请求的暂停/取消：用户在引擎启动前（preparationTask 的 MCP 注册 /
+        // buildSystemPrompt 期间）可能已点了暂停或停止——configureRunning() 会清掉这两个标志，
+        // 导致「暂停被吞、回复照常开始」。此处先取快照，等上下文组装完成后
+        // 再落 .paused 检查点退出（审计 L3/L4）。
+        let pausedBeforeRun = await state.isPausedRequested()
+        if await state.isCancelled() {
             await state.markStopped()
-            emitPaused()
             return
         }
+        if pausedBeforeRun { await state.clearPause() }
 
         await state.configureRunning()
 
@@ -534,6 +545,29 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         messages.append(contentsOf: history)
         messages.append(ChatCompletionMessage(role: "user", messageContent: LLMClient.buildUserContent(text: userMessage + effectiveSuffix, attachments: attachments)))
 
+        // [2026-11-21] 准备期暂停：上下文此刻已组装完成，落一个可恢复的 .paused 检查点。
+        // 原先这里直接 return、不写检查点，导致「继续」时 resumeGeneration 找不到检查点，
+        // 降级成 stopGeneration，用户这一轮提问永远拿不到回复（审计 L3）。
+        if pausedBeforeRun {
+            if let sid = sessionID, !isSubagentEngine {
+                AgentTaskStore.shared.save(AgentTask(
+                    id: sid,
+                    sessionID: sid,
+                    status: .paused,
+                    messages: messages,
+                    activeEndpointIndex: activeEndpointIndex,
+                    pendingUserInputs: [],
+                    loopIteration: iterations,
+                    assistantMessageID: streamingMessageID,
+                    historySourceIDs: historySourceIDs,
+                    updatedAt: Date()
+                ))
+            }
+            await state.markStopped()
+            emitPaused()
+            return
+        }
+
         // 会话前上下文占用检查：达到分档阈值先用 LLM 压缩旧历史，
         // 避免单轮直接超出模型上下文窗口导致截断或报错。压缩失败则静默跳过、照常继续。
         // 含冷却（短窗口内不重复压缩）与 /compact 强制触发。
@@ -550,22 +584,36 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     /// 与 `run` 不同，不重新拼 system/history（检查点已含全部上下文）。
     /// 补齐"有 tool_calls 但缺 tool 响应"的悬空消息（恢复检查点时使用）。
     private func repairDanglingToolCalls(in task: inout AgentTask) {
-        guard let lastAssistantIndex = task.messages.lastIndex(where: { $0.role == "assistant" }),
-              let calls = task.messages[lastAssistantIndex].toolCalls, !calls.isEmpty else { return }
-        let responded = Set(task.messages[(lastAssistantIndex + 1)...].compactMap { $0.toolCallID })
+        let repaired = Self.repairedHistory(task.messages)
+        let added = repaired.count - task.messages.count
+        guard added > 0 else { return }
+        task.messages = repaired
+        AppLogger.shared.warning(
+            "[Resume] repaired dangling tool_calls count=\(added)（补 tool 响应）",
+            category: "Agent", subsystem: "AgentLoop")
+    }
+
+    /// [2026-11-21 审计 L5] 纯函数版「修补悬空 tool_calls」：
+    /// assistant 消息带 tool_calls 但后续没有对应 tool 响应时，补一条「已中断」结果。
+    /// 子代理被取消时历史可能以裸 assistant(tool_calls) 结尾，逐字重放会被端点 400 拒绝
+    /// （`assistant message with 'tool_calls' must be followed by tool messages`）。
+    /// 与 `repairDanglingToolCalls` 同语义，后者复用它。
+    static func repairedHistory(_ history: [ChatCompletionMessage]) -> [ChatCompletionMessage] {
+        guard let lastAssistantIndex = history.lastIndex(where: { $0.role == "assistant" }),
+              let calls = history[lastAssistantIndex].toolCalls, !calls.isEmpty else { return history }
+        let responded = Set(history[(lastAssistantIndex + 1)...].compactMap { $0.toolCallID })
         let dangling = calls.filter { !responded.contains($0.id) }
-        guard !dangling.isEmpty else { return }
+        guard !dangling.isEmpty else { return history }
+        var out = history
         for call in dangling {
-            task.messages.append(ChatCompletionMessage(
+            out.append(ChatCompletionMessage(
                 role: "tool",
                 content: String(localized: "loop_tool_interrupted_on_resume"),
                 toolCallID: call.id,
                 name: call.function.name
             ))
         }
-        AppLogger.shared.warning(
-            "[Resume] repaired dangling tool_calls count=\(dangling.count)",
-            category: "Agent", subsystem: "AgentLoop")
+        return out
     }
 
     func resume(_ task: AgentTask) async {
@@ -592,6 +640,27 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         // [P0-4 兜底] 旧版本可能在工具执行前落盘，尾部留下裸 `assistant(tool_calls)`。
         // 冷恢复逐字重放会缺 tool 响应 → 端点 400。进入循环前先补齐。
         repairDanglingToolCalls(in: &task)
+        // [2026-11-21 审计 L7] 恢复检查点里的 history→session 映射：自动压缩靠它定位锚点，
+        // 此前只在 run() 里赋值，冷恢复后恒为空 ⇒ 压缩摘要写不回会话。
+        if let ids = task.historySourceIDs { historySourceIDs = ids }
+
+        // [2026-11-21] 与 run() 对称：用户在「继续」后极短时间内再点暂停/停止时，
+        // configureRunning() 会把刚置位的 pause/cancel 清零 ⇒ 按钮点了没反应、
+        // 引擎继续烧 token（审计 L4）。这里先消费这两个请求。
+        if await state.isCancelled() {
+            AppLogger.shared.info("[Resume] 恢复前已请求取消，直接退出", category: "Agent", subsystem: "Resume")
+            return
+        }
+        if await state.isPausedRequested() {
+            await state.clearPause()
+            var pausedTask = task
+            pausedTask.status = .paused
+            pausedTask.updatedAt = Date()
+            AgentTaskStore.shared.save(pausedTask)
+            await state.markStopped()
+            emitPaused()
+            return
+        }
 
         await state.configureRunning()
 
@@ -649,7 +718,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     // MARK: - 主循环
 
     /// 构造本引擎的工具清单（ToolSchema 即 OpenAI tools 线格式，直接透传）。
-    /// 剔除本引擎禁止的工具名（子代理剔除 dispatch-subagent 防止自我递归），
+    /// 剔除本引擎禁止的工具名（子代理剔除 dispatch_subagent 防止自我递归），
     /// 并在父引擎上注入子代理调度工具，让模型可以主动派发子代理。
     /// 抽成方法是为了让 run() 里的「发送前上下文估算」也能算上工具定义开销。
     private func buildToolSchemas() -> [ToolSchema] {
@@ -995,6 +1064,11 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
                                                        completedAt: Date())
                     // 注意：不在消息里重复写 [Speed]（AppLogger 已经输出 `[INFO] [Speed] …`）。
                     // 字段与 DSH `dsh-session-stats` 一一对应：ttft / decode / tps(=tokens÷decode)。
+                    // [2026-11-20] 顺手累计本轮 run 的快照（终态写进消息状态行）。
+                    if let decodeMs = speed.decodeMs, decodeMs > 0, speed.outputTokens > 0 {
+                        runSpeedOutputTokens += speed.outputTokens
+                        runSpeedDecodeMs += decodeMs
+                    }
                     AppLogger.shared.info(
                         "\(endpoint.modelName) output=\(speed.outputTokens) ttftMs=\(speed.ttftMs.map { String(Int($0.rounded())) } ?? "—") decodeMs=\(speed.decodeMs.map { String(Int($0.rounded())) } ?? "—") tps=\(speed.tps.map { String(format: "%.1f", $0) } ?? "—") (\(speed.note), src=\(arrival != nil ? "arrival" : "fallback"))",
                         category: "Speed", subsystem: "TokenUsage")
@@ -1042,7 +1116,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
             var invalidToolCalls: [ToolCall] = []
             for tc in collectedToolCalls {
                 let n = tc.function.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                // dispatch/close-subagent 已随工具派发统一注册进 router（2026-09-09），
+                // dispatch/close_subagent 已随工具派发统一注册进 router（2026-09-09），
                 // registeredNames.contains 即可判定；保留名字比对仅为兼容旧检查点重放。
                 // [2026-11-20] 兜底：历史上发出去过带连字符的工具名（见 RemoteMCPTool.sanitize 的注释），
                 // 校验时统一规范化，避免旧会话/缓存里的调用被判成"未知工具"。
@@ -1186,8 +1260,8 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
 
             // ─── Runaway 防护（工具空转断路器）───
             // 说明:单轮回复不再设总墙钟上限。
-            // 长任务(多轮 browser/file-write/shell 等)是合法场景,总墙钟只会误伤(真实案例:
-            // 生成招标文件 8 轮 browser + 10 轮 file-write 被 300s 硬砍)。
+            // 长任务(多轮 browser/file_write/shell 等)是合法场景,总墙钟只会误伤(真实案例:
+            // 生成招标文件 8 轮 browser + 10 轮 file_write 被 300s 硬砍)。
             // 防挂死职责由更精确的机制各自承担:
             //   - LLM 网络挂起 → URLSession 30s/120s 超时 + 引擎重试链(2 次 + fallback,累计 ~7 分钟封顶);
             //   - 工具卡死 → 各工具自带超时(browser 20s / shell 120s 等);
@@ -1218,7 +1292,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
                 emitInterrupted()
                 return
             }
-            // skill-load 可能在本批次内改变了本会话已加载技能集合：刷新易变段。
+            // skill_load 可能在本批次内改变了本会话已加载技能集合：刷新易变段。
             // [2026-09-15 缓存治本] 这里**只做重算**；真正的"让下一步请求看到新正文"由下方
             // 整批工具消息落盘后的 `deliverVolatileDeltaIfNeeded()` 以追加方式完成
             // （此处若 append 会把 user 消息夹进 tool_calls 与其结果之间 → 端点 400）。
@@ -1239,10 +1313,10 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
                 )
                 messages.append(toolMsg)
 
-                // [2026-09-07 工具图片注入] apple-image 等工具产出的 base64 图片，
+                // [2026-09-07 工具图片注入] apple_image 等工具产出的 base64 图片，
                 // 按当前端点的图片输入能力分流：支持 → 追加合成 user 消息（image_url
                 // part，与用户附件同一条编码路径），视觉模型原生看图；不支持 → 不注入，
-                // apple-vision OCR 文本兜底（纯文本模型行为与历史一致）。
+                // apple_vision OCR 文本兜底（纯文本模型行为与历史一致）。
                 // Chat Completions 的 tool 消息不支持图片内容，合成 user 消息是各兼容
                 // 端点的通用做法。**消息先入 pendingToolImageMessages，整批 tool 消息
                 // 落盘后再统一追加**（见循环前说明），避免打断 tool_calls 的紧邻关系。
@@ -1308,7 +1382,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
                 Self.enforceToolImageBudget(messages: &messages)
             }
 
-            // [2026-09-15 缓存治本] 易变段轮内变化（skill-load 注入技能正文）→ 在**整批工具消息之后**
+            // [2026-09-15 缓存治本] 易变段轮内变化（skill_load 注入技能正文）→ 在**整批工具消息之后**
             // 末尾追加快照消息。位置必须在这里：夹在 `assistant(tool_calls)` 与其 `tool` 结果之间会被
             // 端点判 400（同上一条纪律），而**改写**已有字节则会让本轮已发出的前缀全部作废。
             // 备注排在整批 tool 消息之后（P0-3），随后补上本轮检查点（P0-4）。
@@ -1634,6 +1708,8 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
             pendingUserInputs: pendingInputs,
             loopIteration: iterations,
             assistantMessageID: streamingMessageID,
+            // [2026-11-21 审计 L7] 一并落盘，冷恢复后才能定位自动压缩锚点。
+            historySourceIDs: historySourceIDs,
             updatedAt: Date()
         )
         AgentTaskStore.shared.save(task)
@@ -1901,7 +1977,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         // （system 稳定段 + 工具 schema + 被压缩区原始消息），压缩指令作为唯一新增
         // user 消息追加在末尾——摘要调用本身命中服务端热前缀缓存，只对指令与
         // 摘要输出付全价。此前「扁平化文本 + 全新 system」的请求 0% 命中。
-        let rules = (await SettingsStore.shared.snapshot()).memory.compressionRules
+        let rules = (SettingsStore.shared.snapshot()).memory.compressionRules
         let summary = await requestSummary(
             toSummarize: toSummarize,
             systemStableText: systemMsg?.content?.asText ?? "",
@@ -2055,7 +2131,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     /// 其余情况（默认）并发执行以缩短多工具轮次的墙钟时间。回写顺序始终与模型给出的 tool_calls 一致。
     private func executeToolsConcurrently(_ calls: [ToolCall]) async -> [(ToolCall, ToolResult)] {
         // 确认开关快照：后台线程不裸读 SettingsStore（2026-08-13 竞争修复）。
-        let confirmEnabled = await MainActor.run { SettingsStore.shared.settings.defaults.confirmBeforeToolCall }
+        let confirmEnabled = SettingsStore.shared.settings.defaults.confirmBeforeToolCall
         // 确认开启时强制串行：同一时刻只有一个待确认项，避免并发请求抢占单一确认槽。
         guard calls.count > 1,
               sampling?.parallelToolCalls ?? true,
@@ -2168,8 +2244,8 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
             return ToolResult(success: false, text: String(localized: "err_tool_call_no_name"))
         }
         // [ToolForensics] 取证（TopFlow 2026-09-05，只进 Xcode 控制台不进 App 日志）：
-        // 覆盖 shell-execute 与两个子代理编排工具。
-        if rawName == "shell-execute" || rawName == Self.subagentToolName || rawName == Self.closeSubagentToolName {
+        // 覆盖 shell_execute 与两个子代理编排工具。
+        if rawName == "shell_execute" || rawName == Self.subagentToolName || rawName == Self.closeSubagentToolName {
             NSLog("[ToolForensics] name=%@ callID=%@ rawArgs=%@", rawName, tc.id, tc.function.arguments)
         }
         // 预检查：若 name 不在已注册工具列表中，立即返回错误并提示具体名称
@@ -2244,7 +2320,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
             emitToolExecutionBegin(exec)
         }
 
-        // ── 带超时可取消的工具执行：默认单工具 120s，长时编排工具（dispatch-subagent）不限时 ──
+        // ── 带超时可取消的工具执行：默认单工具 120s，长时编排工具（dispatch_subagent）不限时 ──
         // 工具与超时竞速 + 用户取消/暂停三方竞争，任一触发立即返回。
         // [Fix 2026-08-11 并发工具崩溃] execTask 按 callID 注册进 ToolTaskBag
         // （NSLock 保护），确保 pause/cancel 能取消真正的工作（枚举全部 in-flight）。
@@ -2276,7 +2352,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
                 )
             }
             do {
-                // 引擎作用域：引擎保留工具（dispatch/close-subagent）经 ToolEngineScope
+                // 引擎作用域：引擎保留工具（dispatch/close_subagent）经 ToolEngineScope
                 // 解析当前执行引擎（router 被父子引擎共享，不能靠固定 weak 引用）。
                 // 浏览器作用域：子代理引擎用自身 subID（独立浏览器上下文），主引擎回落父会话。
                 let browserScope = self.isSubagentEngine ? self.sessionID : nil
@@ -2352,7 +2428,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     /// 支持三种形态：
     /// 1. **单任务**（`task`）：串行执行，行为与既有版本一致。
     /// 2. **并行多任务**（`tasks` 数组，P2-4）：同时派多个互不依赖的子代理，全部完成后合并结果回传。
-    /// 3. **多层**（P2-4）：深度未达 `maxSubagentDepth` 的子代理仍持有 dispatch-subagent，可继续往下派。
+    /// 3. **多层**（P2-4）：深度未达 `maxSubagentDepth` 的子代理仍持有 dispatch_subagent，可继续往下派。
     ///
     /// 支持**复用同一子代理**：若 `subagent_id` 命中已存在的子代理，则把新任务
     /// 作为下一轮 user 消息接续其已有上下文（保留历史），而非新建。
@@ -2376,7 +2452,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
 
         let parentSessionID = self.sessionID ?? UUID()
 
-        // 复用标识兜底解析（2026-09-10）：清单只展示 8 位短码、close-subagent 也按短码解析，
+        // 复用标识兜底解析（2026-09-10）：清单只展示 8 位短码、close_subagent 也按短码解析，
         // 而 dispatch 的 subagent_id 原先只认完整 UUID（解析失败即静默新建）——三处口径
         // 不一致导致「照抄短码续派 = 新建子代理」，模型观察到"返回的 id 是全新的"。
         // 统一走与 close 同一套前缀规则（Registry 单一事实源）。
@@ -2524,7 +2600,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         // follow=不强制（模型默认） / off=关闭思考 / low / high。
         // 派发时就确定：模型信息（含思考强度）在启动即展示，不等运行结束。
         // 主线程快照读取（后台裸读 SettingsStore 竞争修复，2026-08-14）。
-        let subagentThinking = await MainActor.run { SettingsStore.shared.settings.subagent.thinking }
+        let subagentThinking = SettingsStore.shared.settings.subagent.thinking
         let childThinking: String? = {
             switch subagentThinking {
             case "off": return "off"
@@ -2546,7 +2622,8 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
             subID = rec.id
             subName = rec.info.name
             baseFocus = rec.focus
-            baseHistory = rec.history
+            // 历史入库时已修补；这里再兜一次，覆盖旧版本落盘的残缺记录（审计 L5）。
+            baseHistory = Self.repairedHistory(rec.history)
             recProfile = rec.profile
             // 复用路径：优先沿用本次 profile，未传则保持该子代理原有角色（人设不漂移）。
             let reuseProfile = spec.profile ?? rec.profile
@@ -2668,9 +2745,11 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
 
         let cancelled = await child.state.isCancelled()
         // 落盘最新历史（剔除 system），供下次复用接续上下文；终态状态一并写入（清单展示用）。
-        // 用 updateIfPresent：若期间该子代理已被 close-subagent 关闭（记录已删），不重建——
+        // 用 updateIfPresent：若期间该子代理已被 close_subagent 关闭（记录已删），不重建——
         // 防止「关闭后记录复活」竞态（关闭的语义 = 彻底移除，终态不得把它带回来）。
-        let updatedHistory = child.messages.filter { $0.role != "system" }
+        // [2026-11-21 审计 L5] 取消可能让子代理历史以裸 assistant(tool_calls) 结尾，
+        // 落盘前补 tool 响应，否则下次复用会被端点 400 拒绝（模型完全无法解释）。
+        let updatedHistory = Self.repairedHistory(child.messages.filter { $0.role != "system" })
         SubagentRuntimeRegistry.shared.updateIfPresent(sessionID: parentSessionID, record: SubagentRuntimeRecord(
             id: subID, info: info, focus: baseFocus, profile: spec.profile ?? recProfile,
             history: updatedHistory, status: cancelled ? .cancelled : .completed
@@ -2682,7 +2761,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     }
 
     /// 构造一个子代理子引擎（方案 C：不长期持有活实例，复用前重建并用历史续接上下文）。
-    /// P2-4：按深度决定是否继续放行 dispatch-subagent，实现受控的多层编排。
+    /// P2-4：按深度决定是否继续放行 dispatch_subagent，实现受控的多层编排。
     /// profile：子代理角色名（nil/未知 → general）。人设来自 profile 正文（完整系统提示词），
     /// 机制约束（深度/聚焦/自包含总结）由 subagentEngineSuffix 拼接。
     private func makeSubagentChild(subID: UUID, focus: String?, routingPlan: ModelRoutingPlan, profileName: String?) -> AgentLoopEngine {
@@ -2713,6 +2792,15 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         let volatile = AgentLoopHelpers.subagentInstanceSection(
             focus: focus,depth: childDepth,canDispatchDeeper: canDispatchDeeper)
         child.setSystemPrompt(stable: systemPrompt,volatile: volatile)
+        #if DEBUG
+        // [R11 验证] 稳定前缀逐字节一致性：djb2 哈希 + 字节长度（仅诊断开关打开时输出）。
+        if true {  // 每次派发才一行，DEBUG 下常开即可（Release 不含）
+            var h: UInt64 = 5381
+            for b in systemPrompt.utf8 { h = (h &* 33) ^ UInt64(b) }
+            AppLogger.shared.warn("[R11] stablePrefix len=\(systemPrompt.utf8.count) hash=\(String(h, radix: 16)) profile=\(profileName ?? "general")",
+                                  category: "Subagent")
+        }
+        #endif
         child.configure(sessionID: subID, streamingMessageID: nil)
         // [2026-09-15 OpenAI 官方合规] 子代理**继承父会话的路由粘性键**：子代理与主代理共享 L0
         // 前缀，只有落到同一台推理机才能复用那份缓存（各自换 key 会把共享前缀拆散到不同机器）。
@@ -2721,6 +2809,12 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         // 不转发则子代理消耗在用量/费用统计里系统性缺失。
         child.onTokenUsage = { [weak self] report in
             self?.onTokenUsage?(report)
+        }
+        // [2026-11-22 阶段 4 · R4] 嵌套子代理事件上抛：
+        // 此前 `makeSubagentChild` 未设 `onSubagentEvent`，depth=2 的子代理对 UI 完全不可见
+        // （胶囊条/详情页/清理都拿不到）。这里把子引擎的事件原样上抛到父链，最终由主会话接收。
+        child.onSubagentEvent = { [weak self] event in
+            self?.onSubagentEvent?(event)
         }
         return child
     }

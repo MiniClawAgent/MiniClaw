@@ -97,14 +97,14 @@ struct BrowserTool: AgentTool {
         if action == "navigate" || action == "fetch",
            let rawURL = (params["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
            let target = URL(string: rawURL),
-           let reason = Self.blockedHostReason(target, allowPrivateNetwork: await SettingsStore.shared.snapshot().browser.allowPrivateNetwork) {
+           let reason = Self.blockedHostReason(target, allowPrivateNetwork: SettingsStore.shared.snapshot().browser.allowPrivateNetwork) {
             return ToolResult(success: false, text: "blocked: \(reason) (\(target.host ?? "-")). 如需访问，请在 设置 → 通用设置 → 浏览器 中打开「允许访问局域网地址」。")
         }
 
         // [2026-09-14 搜索引擎策略] 按 `SearchEnginePolicy`（用户偏好 > 地区先验 > 可达性事实）
         // 解析本轮应使用的引擎。设置快照按工程纪律走 `snapshot()`（@MainActor，
         // **不裸读 SettingsStore**，与 ShellTool 同款约束）。
-        let engineSetting = await SettingsStore.shared.snapshot().browser.searchEngine
+        let engineSetting = SettingsStore.shared.snapshot().browser.searchEngine
 
         if action == "navigate",
            ((params["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {

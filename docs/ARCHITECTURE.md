@@ -65,8 +65,8 @@ system prompt 分两段拼装，目的是保住 KV 缓存前缀：
 - `ToolRouter` 是唯一注册表，**工具名统一 kebab-case（连字符）**：
 
   ```
-  shell-execute, file-read, web-search, skill-load, ask-user,
-  dispatch-subagent, close-subagent …
+  shell_execute, file_read, web_search, skill_load, ask_user,
+  dispatch_subagent, close_subagent …
   ```
 
   `ToolRouter.canonical(_:)` 是唯一规范化入口（把 `_` 映射为 `-`），
@@ -129,12 +129,12 @@ system prompt 分两段拼装，目的是保住 KV 缓存前缀：
 ### 2.8 记忆（`Services/Memory*`、`memory/`）
 
 - `SOUL.md`：人格，仅设置页可写。
-- `MEMORY.md`：长期记忆，只能通过 `memory-write` 工具读写。
+- `MEMORY.md`：长期记忆，只能通过 `memory_write` 工具读写。
 - `YYYY-MM-DD.md`：每日记忆，由模型追加。
 
 ### 2.9 Shell 与 iSH（`docs/` 之外，运行于 App 内）
 
-- 内置 iSH（Alpine）作为 Shell 运行时，`shell-execute` 直接落到该环境。
+- 内置 iSH（Alpine）作为 Shell 运行时，`shell_execute` 直接落到该环境。
 - `/var/MiniClaw/` 是 App 暴露给模型的"工作目录"，映射到沙盒内对应目录。
 
 ---

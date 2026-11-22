@@ -305,6 +305,10 @@ struct HomeView: View {
             appState.retryPendingDeepLink()
             // 分享收件箱冷启动兜底（SessionManager 此刻才就绪，可安全建会话派发）。
             SharedInboxCoordinator.shared.drainIfNeeded(reason: "home-appear")
+            #if DEBUG
+            MainThreadStallProbe.mark("homeAppear")
+            MainThreadStallProbe.stopAtFirstFrame("homeAppear")
+            #endif
         }
         .task {
             // 轮询 iSH/Alpine 启动状态，供右上角「终端」菜单项启用/置灰判断。
@@ -452,6 +456,10 @@ struct HomeView: View {
         }
     }
 
+    #if DEBUG
+    private static var diagFirstRowAppeared = false
+    #endif
+
     @ViewBuilder
     private func sessionRow(_ session: ChatSession) -> some View {
         let base = SessionRowView(
@@ -463,6 +471,15 @@ struct HomeView: View {
             draftRefreshID: draftRefreshToken
         )
         .contentShape(Rectangle())
+        .onAppear {
+            #if DEBUG
+            // [V6 诊断] 首页首行出现时刻（判断 300ms 停顿是否落在列表首次渲染）。
+            if !Self.diagFirstRowAppeared {
+                Self.diagFirstRowAppeared = true
+                MainThreadStallProbe.mark("firstRowAppear")
+            }
+            #endif
+        }
         .onTapGesture {
             if isSelectionMode {
                 toggleSelection(session)

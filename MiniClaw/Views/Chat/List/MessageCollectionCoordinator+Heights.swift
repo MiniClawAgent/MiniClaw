@@ -288,7 +288,10 @@ extension MessageCollectionView.Coordinator {
             }
         }
 
-        static func contentKey(for item: MessageListItem,messages: [RenderMessage],messageIndex: [UUID: Int]) -> String {
+        /// - Parameter blockIndex: 可选的「块 id → 块」索引。播种路径一次构建、整批复用，
+        ///   避免每行都 `blocks.first(where:)` 线性扫描（审计 P9）。为 nil 时退回线性查找。
+        static func contentKey(for item: MessageListItem,messages: [RenderMessage],messageIndex: [UUID: Int],
+                               blockIndex: [UUID: AssistantBlock]? = nil) -> String {
             func msg(_ id: UUID) -> RenderMessage? {
                 guard let i = messageIndex[id],i<messages.count else { return nil }
                 return messages[i]
@@ -303,7 +306,7 @@ extension MessageCollectionView.Coordinator {
             case .assistantFooter(let id):
                 return "f:\(id.uuidString)"
             case .assistantBlock(let mid,let bid):
-                let block = msg(mid)?.blocks.first(where: { $0.id == bid })
+                let block = blockIndex?[bid] ?? msg(mid)?.blocks.first(where: { $0.id == bid })
                 let n = block?.content.count ?? 0
                 // [2026-09-09 高度裁切修复] thinking 块的 key 掺入展开态：
                 // 收起态量得的高度（如 40pt）会经进程级 memo 在展开后回灌播种，

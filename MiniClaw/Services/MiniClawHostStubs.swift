@@ -70,11 +70,6 @@ public enum RawMessage {
     static func isInternalBridgeText(_ text: String) -> Bool { false }
 }
 
-/// 工具快照(原 ChatStore.ToolSnapshot)
-struct AssistantSoulName: View {
-    var body: some View { Text("MiniClaw") }
-}
-
 // MARK: - 深链协调桩(接入 MiniClaw 深链时替换)
 @discardableResult
 func noff_try_objc(_ body: () throws -> Void) -> Bool {

@@ -463,7 +463,11 @@ final class NoAnimationCollectionView: UICollectionView {
         // 同时验证 §2.7.2 被当作**证明**用的那条假设：「`contentView.clipsToBounds = true`
         // ⇒ 内容不可能溢出 cell ⇒ 几何路径整条关闭」。若实测 `clip=0`，则该证明塌掉，
         // 而"文字盖住上方工具指示器"就有了直接的几何解释。
-        defer { Self.diagnoseDisplayedFrames(self) }
+        // [2026-11-22 阶段 5] 探针默认关：M19 每 pass 必采（含逐 cell 遍历），只在
+        // 诊断开关打开时运行，避免 DEBUG 包常态开销（基线 §5 记录它是卡顿来源之一）。
+        if ScrollMetricsRecorder.shared.isEnabled {
+            defer { Self.diagnoseDisplayedFrames(self) }
+        }
         #endif
 
         // Animate ONLY while a message is actively
@@ -649,6 +653,7 @@ class SelfSizingCell: UICollectionViewCell {
     /// Incremented each time contentConfiguration is applied. Used by
     private var cfgGen: UInt = 0
 
+
     #if DEBUG
     /// [Stage 0 · M11] 「测量期间内容代际变化」计数（见 `preferredLayoutAttributesFitting` 内说明）。
     /// 只读观测状态，不参与任何判定。
@@ -682,6 +687,10 @@ class SelfSizingCell: UICollectionViewCell {
 
     /// Stable content key for the item this
     var contentKey: String?
+
+    /// [2026-11-21 阶段 3] 该 cell 是否属于「正在流式输出」的消息。
+    /// 流式块内容仍在增长，不能走计划高度（冻结会裁字），由配置方写入。
+    var isStreamingForPlanner = false
 
     /// [2026-09-12 裁尾修复·引擎实测文本高] 屏上 `MarkdownTextView` 自测出的**文本高度**
     /// （不含 cell 装饰）。由 `invalidateCellSizeIfChanged` 单调取大写入，
@@ -946,6 +955,11 @@ class SelfSizingCell: UICollectionViewCell {
     override func preferredLayoutAttributesFitting(
         _ layoutAttributes: UICollectionViewLayoutAttributes
     ) -> UICollectionViewLayoutAttributes {
+        // [2026-11-21 阶段 3] 计划高度模式：终态正文块不再自适应，直接返回布局给的高度。
+        if MessageListLayout.plannedHeightsOnlyEnabled,
+           let key = contentKey, key.hasPrefix("b:"), !isStreamingForPlanner {
+            return layoutAttributes
+        }
         // [2026-09-12 去重判据收紧] 缓存命中**只按宽度匹配**判定，取消原先的 50ms 时间窗。
         //
         // 判据：宽度仍匹配的缓存高度**不会因为「旧」而失效**。所有真正的失效都是**显式**的 ——

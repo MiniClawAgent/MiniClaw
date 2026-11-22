@@ -106,8 +106,11 @@ final class MemoryManager: @unchecked Sendable {
 
         // 隐私模式：屏蔽环境变量值
         if settings.envvarsPrivacyMode {
-            for v in settings.envvars where !v.value.isEmpty {
-                text = text.replacingOccurrences(of: v.value, with: "***")
+            for v in settings.envvars {
+                // [2026-11-21 D5] 机密值不在 settings 里，需从 Keychain 取真实值再掩码。
+                let secret = v.isSecret ? EnvVarStore.resolvedValue(v) : v.value
+                guard !secret.isEmpty else { continue }
+                text = text.replacingOccurrences(of: secret, with: "***")
             }
         }
 

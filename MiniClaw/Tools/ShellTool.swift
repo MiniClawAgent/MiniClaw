@@ -4,7 +4,7 @@ import PDFKit
 
 struct ShellExecuteTool: AgentTool {
     var resumePolicy: ResumePolicy { .requiresUserConfirmation }
-    let name = "shell-execute"
+    let name = "shell_execute"
     /// 后台命令的时限由工具自己的 `timeout` 参数（默认 900s）与 ShellRuntime 执行器负责，
     /// 不再吃引擎默认的 120s（否则 900s 永远不可达，长命令被提前切断）。
     /// 2026-11-12 随 ISSUES I-04 一起接通：`executionTimeout == nil` 现在真的表示「引擎不设超时」。
@@ -15,7 +15,7 @@ struct ShellExecuteTool: AgentTool {
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "shell-execute",
+            name: "shell_execute",
             description: String(localized: "shell_execute_tool_desc"),
             parameters: JSONSchema(
                 type: "object",
@@ -55,7 +55,7 @@ struct ShellExecuteTool: AgentTool {
         }
         // 设置快照必须先取：environmentDictionary 同样读 envvars，不能裸读
         // SettingsStore（2026-08-13 竞争修复）。maskSecrets/threshold 共用同一份快照。
-        let settings = await SettingsStore.shared.snapshot()
+        let settings = SettingsStore.shared.snapshot()
         // 真实注入进程环境：已配置的环境变量经 /bin/sh 的进程环境下发，
         // 命令里写 $VAR / ${VAR} 由 sh 自身从环境展开（机密不进命令字符串，
         // 也不受特殊字符导致的命令注入影响）。不再使用字符串替换式展开。
@@ -97,7 +97,7 @@ struct ShellExecuteTool: AgentTool {
             // AI 常误以为文件落在 /tmp 或"文件不见了"而反复扑空。
             // 路径写法铁律(2026-09):只回传 /var/MiniClaw。会话隔离的内部段 sessions/<uuid>
             // **绝不**出现在给模型看的文本里——Swift 文件工具遇到它会直接抛错，模型还会
-            // 照抄它去写 file-read。相对路径实际落在本会话目录，由这一句说明。
+            // 照抄它去写 file_read。相对路径实际落在本会话目录，由这一句说明。
             final += "\n[env] cwd: /var/MiniClaw (relative paths land in this session's directory)"
             if let bashReminder { final += bashReminder }
             // 环境教学（2026-09-07）：Alpine 最小环境默认只有 busybox 命令集，模型按
@@ -161,8 +161,11 @@ struct ShellExecuteTool: AgentTool {
     private func maskSecrets(_ output: String, settings: AppSettings) -> String {
         guard settings.envvarsPrivacyMode else { return output }
         var text = output
-        for v in settings.envvars where !v.value.isEmpty {
-            text = text.replacingOccurrences(of: v.value, with: "***")
+        for v in settings.envvars {
+            // [2026-11-21 D5] 机密值已不在 settings 里，必须从 Keychain 取真实值才能掩码。
+            let secret = v.isSecret ? EnvVarStore.resolvedValue(v) : v.value
+            guard !secret.isEmpty else { continue }
+            text = text.replacingOccurrences(of: secret, with: "***")
         }
         return text
     }

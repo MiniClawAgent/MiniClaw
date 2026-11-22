@@ -82,7 +82,7 @@ final class MemoryConsolidator: @unchecked Sendable {
         var report = Report()
 
         // 设置快照：后台线程不裸读 SettingsStore（2026-08-13 竞争修复）。
-        let settings = await SettingsStore.shared.snapshot()
+        let settings = SettingsStore.shared.snapshot()
         let mem = settings.memory
         guard mem.isEnabled else {
             report.skippedReason = String(localized: "memory_is_disabled")

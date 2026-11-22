@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// 会话持久化管理器。iOS16 适配(2026-08-12):持久层经 SQLite 单库存储
 /// (`Documents/MiniClaw/sessions/miniclaw.db`,sessions/messages 两表,见 SQLiteStore)。
@@ -20,6 +21,9 @@ final class SessionManager: ObservableObject {
     private(set) var sessions: [ChatSession] = []
 
     private let ioQueue = DispatchQueue(label: "MiniClaw.SessionManager.io")
+
+    /// [阶段 4] 存储抽象注入点：默认即既有单库，行为零变更；后续子代理迁移与测试可替换。
+    private let store: any SessionStoreProtocol = SQLiteStore.shared
 
     // MARK: - 启动加载
 
@@ -45,28 +49,186 @@ final class SessionManager: ObservableObject {
         guard !isLoaded, !isLoading else { return }
         isLoading = true
         ioQueue.async { [weak self] in
-            let loaded = SQLiteStore.shared.loadSessions()
+            // [2026-11-21 审计 D12] 后台只读取**值类型快照**（Sendable），
+            // ChatSession / ChatMessage 一律在主线程构造，跨隔离域传送由类型系统保证。
+            guard let self else { return }
+            let rows = self.store.loadSessionRows()
+            // [2026-11-21 阶段 1] 首次启动把旧表数据回填进 Domain v2 镜像（幂等，只跑一次）
+            self.store.mirrorDomainIfNeeded(rows)
+            // [阶段 5] 影子一致性校验属诊断，默认关闭（4 次 COUNT 虽轻，但没必要每次启动刷日志）。
+            if DiagnosticsGate.isEnabled {
+                self.store.verifyDomainMirror()
+            }
             Task { @MainActor in
-                guard let self else { return }
+                ItemHeightMemory.shared.preload()
+                #if DEBUG
+                let tMake = CFAbsoluteTimeGetCurrent()
+                #endif
+                let loaded = rows.map { Self.makeSession(from: $0) }
+                #if DEBUG
+                if DiagnosticsGate.isEnabled {
+                    let dt = (CFAbsoluteTimeGetCurrent()-tMake)*1000
+                    AppLogger.shared.warn("[ColdStart] makeSession 主线程 \(Int(dt))ms sessions=\(loaded.count) msgs=\(loaded.reduce(0){$0+$1.messages.count})", category: "ColdStart")
+                }
+                #endif
+                // [2026-11-22 阶段 4 · R13] 冷启动僵尸态归一：
+                // 进程被系统/用户杀掉时，落盘状态仍是 `running`，而本进程没有任何 runtime
+                // ⇒ 首页会永远转圈、消息停在流式。启动加载时统一改判终态，
+                // 并把残留的流式消息标「已中断」（与 SubagentStore.load / Registry.rebuild 同语义）。
+                var normalizedZombies = 0
+                for session in loaded where session.status == .running {
+                    session.status = .completed
+                    for m in session.messages where m.isStreaming {
+                        m.isStreaming = false
+                        m.wasInterrupted = true
+                    }
+                    normalizedZombies += 1
+                    Self.persistZombieNormalized(session)
+                }
+                if normalizedZombies > 0 {
+                    AppLogger.shared.warn("[SessionV2] 启动恢复：\(normalizedZombies) 个会话 running→completed（流式消息标已中断）",
+                                          category: "Session")
+                }
                 // 合并：加载窗口期新建的会话（库内没有）保留，避免被覆盖丢失
                 let loadedIDs = Set(loaded.map(\.id))
                 let createdDuringLoad = self.sessions.filter { !loadedIDs.contains($0.id) }
                 self.sessions = createdDuringLoad + loaded
                 self.isLoaded = true
                 self.isLoading = false
+                #if DEBUG
+                MainThreadStallProbe.mark("sessionsLoaded")
+                #endif
                 self.objectWillChange.send()
                 AppLogger.shared.info(String(format: String(localized: "sessionmanager_loaded"), loaded.count), category: "Session")
             }
         }
     }
 
-    /// 写盘(SQLite 串行落库)。failure 时由 SQLiteStore 记录日志(不静默)。
+    // MARK: - 落盘失败重试（2026-11-21 审计 D4）
+
+    /// 落盘失败（DB 未打开 / 磁盘满 / 被占用）时的待重投队列，按 sessionID 去重保留最新快照。
+    /// 只在 `ioQueue` 上读写，无需加锁。此前 `saveSessionRows` 的 Bool 被直接丢弃：
+    /// "存储暂不可用"窗口里发的每条消息都会静默蒸发。
+    private var pendingRetry: [UUID: SQLiteStore.SessionPersistRows] = [:]
+    private var retryScheduled = false
+    private var retryBackoff: TimeInterval = 3
+    private static let retryBackoffMax: TimeInterval = 60
+
+    /// [R13] 僵尸态归一后的最小落盘（只写状态，消息级中断标志随整行写回）。
+    @MainActor
+    private static func persistZombieNormalized(_ session: ChatSession) {
+        let rows = SQLiteStore.SessionPersistRows.extract(from: session)
+        // 静态上下文无注入实例，直接用默认单库（与注入默认值一致）。
+        _ = SQLiteStore.shared.saveSessionRows(rows)
+    }
+
+    // MARK: - 值类型快照 → 对象（仅主线程）
+
+    @MainActor
+    private static func makeSession(from rows: SQLiteStore.SessionPersistRows) -> ChatSession {
+        let session = ChatSession(
+            id: rows.id,
+            title: rows.title,
+            modelName: rows.modelName,
+            agentName: rows.agentName,
+            source: rows.source,
+            status: SessionStatus(rawValue: rows.statusRaw) ?? .idle,
+            isPinned: rows.isPinned
+        )
+        session.titleIsPlaceholder = rows.titleIsPlaceholder
+        session.createdAt = rows.createdAt
+        session.updatedAt = rows.updatedAt
+        session.reviewedMessageCount = rows.reviewedMessageCount
+        session.icon = rows.icon
+        session.iconColor = rows.iconColor
+        session.iconBackgroundColor = rows.iconBackgroundColor
+        session.thinkingLevel = rows.thinkingLevel
+        session.summary = rows.summary
+        session.compactAnchorID = rows.compactAnchorID
+        session.compactSummary = rows.compactSummary
+        session.disabledMCPServerIDs = rows.disabledMCPServerIDs
+        session.attachMessages(rows.messages.map { makeMessage(from: $0) })
+        return session
+    }
+
+    @MainActor
+    private static func makeMessage(from r: SQLiteStore.SessionPersistRows.MessageRow) -> ChatMessage {
+        let msg = ChatMessage(role: MessageRole(rawValue: r.roleRaw) ?? .user, content: r.content)
+        msg.id = r.id
+        msg.createdAt = r.createdAt
+        msg.isStreaming = r.isStreaming
+        msg.isPaused = r.isPaused
+        msg.wasStopped = r.wasStopped
+        msg.wasInterrupted = r.wasInterrupted
+        msg.taskElapsedSeconds = r.taskElapsedSeconds
+        msg.outputSpeedTPS = r.outputSpeedTPS
+        msg.toolCallName = r.toolCallName
+        msg.toolCallResult = r.toolCallResult
+        msg.toolCallsData = r.toolCallsData
+        msg.attachmentsData = r.attachmentsData
+        msg.reasoning = r.reasoning
+        msg.previewText = r.previewText
+        msg.reasoningSegmentsData = r.reasoningSegmentsData
+        msg.apiContextSuffix = r.apiContextSuffix
+        return msg
+    }
+
+    /// 写盘(SQLite 串行落库)。失败时进重投队列并退避重试。
     func persist(_ session: ChatSession) {
         // 主线程提取值类型行快照(避免非 Sendable 对象进异步闭包),后台队列落库。
         let rows = SQLiteStore.SessionPersistRows.extract(from: session)
-        ioQueue.async {
-            SQLiteStore.shared.saveSessionRows(rows)
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            if self.persistRowsLocked(rows) {
+                self.pendingRetry.removeValue(forKey: rows.id)
+            } else {
+                self.pendingRetry[rows.id] = rows
+                self.scheduleRetryIfNeededLocked()
+            }
         }
+    }
+
+    /// [2026-11-21 审计 P6] 与基线做内存 diff 后增量落盘（必须在 ioQueue 上调用）。
+    ///
+    /// 规则：
+    /// - 旧 id 序列必须是新序列的**子序列且顺序不变**（正常追加/中间删除都满足）；
+    /// - 只 UPSERT 指纹变化的行、DELETE 消失的行；只有会话行变化时连消息表都不碰；
+    /// - 顺序被打乱（极少见：编辑重排/导入）直接回退全量替换，保证正确性优先。
+    /// 必须在 ioQueue 上调用：落盘失败后的退避重试调度。
+    private func scheduleRetryIfNeededLocked() {
+        guard !retryScheduled, !pendingRetry.isEmpty else { return }
+        retryScheduled = true
+        let delay = retryBackoff
+        ioQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.retryScheduled = false
+            var failed = false
+            // 遍历副本：循环里会 removeValue，直接迭代字典属于未定义行为。
+            for (id, rows) in Array(self.pendingRetry) {
+                if self.persistRowsLocked(rows) {
+                    self.pendingRetry.removeValue(forKey: id)
+                } else {
+                    failed = true
+                }
+            }
+            if failed {
+                self.retryBackoff = min(self.retryBackoff * 2, Self.retryBackoffMax)
+                AppLogger.shared.error(
+                    "SessionManager 落盘重试失败，\(self.pendingRetry.count) 个会话仍在队列（下次 \(Int(self.retryBackoff))s 后重试）",
+                    category: "Session", subsystem: "Persist")
+                self.scheduleRetryIfNeededLocked()
+            } else {
+                self.retryBackoff = 3
+                AppLogger.shared.info("SessionManager 落盘重试成功，积压已清空", category: "Session", subsystem: "Persist")
+            }
+        }
+    }
+
+    /// [2026-11-21 审计 P6·重做] 全量快照交给 SQLite 做幂等 UPSERT：
+    /// 内容未变的行由 SQL 守卫跳过写入，不在落盘线程做任何 diff/哈希。
+    /// （上一版内存指纹 diff 在真机触发过 dispatch_assert_queue_not 崩溃，已废弃。）
+    private func persistRowsLocked(_ rows: SQLiteStore.SessionPersistRows) -> Bool {
+        store.saveSessionRows(rows)
     }
 
     /// 同步写盘(2026-08-12 治本):暂停/终态等"写完才安全"的时机使用。
@@ -75,8 +237,44 @@ final class SessionManager: ObservableObject {
     func persistSynchronously(_ session: ChatSession) {
         let rows = SQLiteStore.SessionPersistRows.extract(from: session)
         ioQueue.sync {
-            SQLiteStore.shared.saveSessionRows(rows)
+            if !persistRowsLocked(rows) {
+                // 同步路径失败同样进重投队列：调用方（暂停/终态）拿不到错误时也有一条后路。
+                pendingRetry[rows.id] = rows
+                scheduleRetryIfNeededLocked()
+            }
         }
+    }
+
+    /// [2026-11-21] 终态最小落盘（审计 D1）：同步只写「会话状态 + 这条 assistant 消息」，
+    /// 成功后调用方才清理检查点；随后仍会走一次 `persist` 做全量对账。
+    /// - Returns: 是否写成功；失败时调用方应保留检查点。
+    @discardableResult
+    func persistTerminal(session: ChatSession, assistantMessageID: UUID) -> Bool {
+        let rows = SQLiteStore.SessionPersistRows.extract(from: session)
+        guard let idx = session.messages.firstIndex(where: { $0.id == assistantMessageID }),
+              idx < rows.messages.count else {
+            // 兜底：找不到气泡（理论上不应发生）——退回同步全量写。
+            persistSynchronously(session)
+            return true
+        }
+        let ok = ioQueue.sync {
+            store.saveTerminalState(
+                sessionID: rows.id,
+                statusRaw: rows.statusRaw,
+                updatedAt: rows.updatedAt,
+                message: rows.messages[idx],
+                sortOrder: idx
+            )
+        }
+        if !ok {
+            // 终态失败：整份快照进重投队列（调用方会保留检查点，双保险）。
+            ioQueue.async { [weak self] in
+                guard let self else { return }
+                self.pendingRetry[rows.id] = rows
+                self.scheduleRetryIfNeededLocked()
+            }
+        }
+        return ok
     }
 
     // MARK: - CRUD(保持原方法签名)
@@ -144,8 +342,9 @@ final class SessionManager: ObservableObject {
         sessions.removeAll { $0.id == sid }
         objectWillChange.send()
         // 与 deleteSession(id:) 一致:SQLite 删除走 ioQueue 与写入同队列 FIFO(2026-08-12 修复)。
-        ioQueue.async {
-            SQLiteStore.shared.deleteSessionRows(id: sid)
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            self.store.deleteSessionRows(id: sid)
         }
         SessionFileRouter.shared.unregister(sessionID: sid)
         SubagentRuntimeRegistry.shared.clear(sessionID: sid)
@@ -200,8 +399,9 @@ final class SessionManager: ObservableObject {
         // 快速「新建→立即返回」时,删除必然排在异步 INSERT 之后执行,不会残留「幽灵空会话行」
         // (此前同步删除可能先于异步 INSERT,空行被重新插回,下次启动 load() 时幽灵会话复现)。
         let sid = id
-        ioQueue.async {
-            SQLiteStore.shared.deleteSessionRows(id: sid)
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            self.store.deleteSessionRows(id: sid)
         }
         SessionFileRouter.shared.unregister(sessionID: id)
         SubagentRuntimeRegistry.shared.clear(sessionID: id)
@@ -288,4 +488,6 @@ final class SessionManager: ObservableObject {
         session.updatedAt = Date()
         persist(session)
     }
+
+
 }

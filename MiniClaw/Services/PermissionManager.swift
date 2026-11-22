@@ -353,7 +353,7 @@ final class PermissionManager: @unchecked Sendable {
     }
 
     /// 申请健康数据授权。**只申请读，不申请写** —— 写授权在用户开启
-    /// 「设置 → 通用 → 允许 AI 写入健康数据」后，由 apple-healthkit 的 write / delete
+    /// 「设置 → 通用 → 允许 AI 写入健康数据」后，由 apple_healthkit 的 write / delete
     /// 按需申请：写入弹窗对用户更敏感，不应在权限页首次授权时就一并索要。
     private func requestHealth() async -> PermissionState {
         guard HKHealthStore.isHealthDataAvailable() else { return .restricted }

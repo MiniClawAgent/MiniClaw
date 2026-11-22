@@ -20,7 +20,55 @@ enum TokenUsageTracker {
     static func record(modelId: String, input: Int, output: Int, cachedRead: Int = 0, cachedWrite: Int = 0) {
         guard input > 0 || output > 0 else { return }
         var stats = SettingsStore.shared.settings.tokenUsage ?? TokenUsageStats()
+        applyGlobal(&stats, modelId: modelId, input: input, output: output,
+                    cachedRead: cachedRead, cachedWrite: cachedWrite)
+        SettingsStore.shared.settings.tokenUsage = stats
+        SettingsStore.shared.save()
+    }
 
+    /// 累计一次调用到指定会话的用量（按 sessionID 索引）。必须在主线程调用。
+    static func recordSession(sessionID: UUID, modelId: String, input: Int, output: Int,
+                               cachedRead: Int = 0, cachedWrite: Int = 0,
+                               agentLoops: Int = 0, ttftMs: Double? = nil, decodeMs: Double? = nil) {
+        // 只带速度样本的报告（input/output/agentLoops 可能为 0）也必须放行，否则会话级速度永远拿不到样本。
+        guard input > 0 || output > 0 || agentLoops > 0 || decodeMs != nil else { return }
+        var map = SettingsStore.shared.settings.sessionTokenUsage ?? [:]
+        let key = sessionID.uuidString
+        var d = map[key] ?? SessionTokenUsageData()
+        applySession(&d, input: input, output: output, cachedRead: cachedRead, cachedWrite: cachedWrite,
+                     agentLoops: agentLoops, ttftMs: ttftMs, decodeMs: decodeMs)
+        map[key] = d
+        SettingsStore.shared.settings.sessionTokenUsage = map
+        SettingsStore.shared.save()
+    }
+
+    /// [2026-11-21] 一次 LLM 调用同时记「全局 + 会话级」，只落盘一次。
+    /// 此前 AgentRunService 依次调用 record() + recordSession()，每次用量要把整个 settings.json
+    /// 编码并原子写两遍（一轮 18 次调用 = 36 次全量写，审计 D9）。
+    static func recordCall(_ report: TokenUsageReport, sessionID: UUID) {
+        var settings = SettingsStore.shared.settings
+        if report.input > 0 || report.output > 0 {
+            var stats = settings.tokenUsage ?? TokenUsageStats()
+            applyGlobal(&stats, modelId: report.modelId, input: report.input, output: report.output,
+                        cachedRead: report.cachedRead, cachedWrite: report.cachedWrite)
+            settings.tokenUsage = stats
+        }
+        var map = settings.sessionTokenUsage ?? [:]
+        let key = sessionID.uuidString
+        var d = map[key] ?? SessionTokenUsageData()
+        applySession(&d, input: report.input, output: report.output,
+                     cachedRead: report.cachedRead, cachedWrite: report.cachedWrite,
+                     agentLoops: report.agentLoops, ttftMs: report.ttftMs, decodeMs: report.decodeMs)
+        map[key] = d
+        settings.sessionTokenUsage = map
+        SettingsStore.shared.settings = settings
+        SettingsStore.shared.save()
+    }
+
+    // MARK: - 纯累积（不落盘，供 record / recordSession / recordCall 共用）
+
+    private static func applyGlobal(_ stats: inout TokenUsageStats, modelId: String,
+                                    input: Int, output: Int, cachedRead: Int, cachedWrite: Int) {
         let dayKey = dayString(Date())
         var day = stats.daily[dayKey] ?? TokenUsageStats.DayStat()
         day.input += max(0, input)
@@ -36,20 +84,11 @@ enum TokenUsageTracker {
         model.cachedRead = (model.cachedRead ?? 0) + max(0, cachedRead)
         model.cachedWrite = (model.cachedWrite ?? 0) + max(0, cachedWrite)
         stats.byModel[modelId] = model
-
-        SettingsStore.shared.settings.tokenUsage = stats
-        SettingsStore.shared.save()
     }
 
-    /// 累计一次调用到指定会话的用量（按 sessionID 索引）。必须在主线程调用。
-    static func recordSession(sessionID: UUID, modelId: String, input: Int, output: Int,
-                               cachedRead: Int = 0, cachedWrite: Int = 0,
-                               agentLoops: Int = 0, ttftMs: Double? = nil, decodeMs: Double? = nil) {
-        // 只带速度样本的报告（input/output/agentLoops 可能为 0）也必须放行，否则会话级速度永远拿不到样本。
-        guard input > 0 || output > 0 || agentLoops > 0 || decodeMs != nil else { return }
-        var map = SettingsStore.shared.settings.sessionTokenUsage ?? [:]
-        let key = sessionID.uuidString
-        var d = map[key] ?? SessionTokenUsageData()
+    private static func applySession(_ d: inout SessionTokenUsageData, input: Int, output: Int,
+                                     cachedRead: Int, cachedWrite: Int,
+                                     agentLoops: Int, ttftMs: Double?, decodeMs: Double?) {
         d.input += max(0, input)
         d.output += max(0, output)
         d.cachedRead = (d.cachedRead ?? 0) + max(0, cachedRead)
@@ -64,9 +103,6 @@ enum TokenUsageTracker {
             d.ttftMs += ttft
             d.ttftSteps += 1
         }
-        map[key] = d
-        SettingsStore.shared.settings.sessionTokenUsage = map
-        SettingsStore.shared.save()
     }
 
     /// 读取指定会话的累计用量（无记录时返回 nil）。
@@ -116,6 +152,15 @@ enum TokenUsageTracker {
             .sorted { ($0.input + $0.output) > ($1.input + $1.output) }
     }
 
+    /// [2026-11-21] 缓存写入的统一口径（唯一来源）：
+    /// 优先用上游真值（cache_creation / prompt_cache_miss_tokens）；
+    /// 只报命中、不报未命中的网关（如「基元律动」）按「未命中 ≈ 本次新写入缓存」反推，
+    /// 语义与 DeepSeek 官方 `prompt_cache_miss_tokens` 相同（prompt − hit），属估算值。
+    static func cachedWriteValue(input: Int, cachedRead: Int, reportedWrite: Int) -> Int {
+        if reportedWrite > 0 { return reportedWrite }
+        return max(0, input - cachedRead)
+    }
+
     /// 全局累计总量（跨所有模型、所有时间）。
     /// - Returns: (input 含缓存, output, cachedRead, cachedWrite)
     static func globalTotals() -> (input: Int, output: Int, cachedRead: Int, cachedWrite: Int) {
@@ -127,7 +172,9 @@ enum TokenUsageTracker {
             input += m.input
             output += m.output
             cr += m.cachedRead ?? 0
-            cw += m.cachedWrite ?? 0
+            // 旧数据/未上报写入的模型按估算值展示，避免全局页永远挂 0。
+            cw += cachedWriteValue(input: m.input, cachedRead: m.cachedRead ?? 0,
+                                   reportedWrite: m.cachedWrite ?? 0)
         }
         return (input, output, cr, cw)
     }

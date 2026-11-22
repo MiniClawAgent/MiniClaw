@@ -1206,7 +1206,7 @@ final class MarkdownNSRenderer: @unchecked Sendable {
     }
 
     ///
-    /// file-write returns a singly-encoded
+    /// file_write returns a singly-encoded
     /// miniclaw_url (e.g. `miniclaw://workspace/GitHub%E7%83%AD….md`). When the model
     private func normalizeLinkURL(from destination: String) -> URL? {
         let fallback = URL(string: destination)
@@ -1424,6 +1424,7 @@ enum BridgeRenderProbe {
     }
 
     static func note(ctorMs: Double, renderMs: Double, blocks: Int, length: Int) {
+        guard DiagnosticsGate.isEnabled else { return }
         count &+= 1
         totalCtorMs += ctorMs
         totalRenderMs += renderMs

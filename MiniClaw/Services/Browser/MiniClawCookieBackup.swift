@@ -5,7 +5,7 @@ private let logger = AppLogger(category: "CookieBackup")
 
 ///
 ///
-/// Mitigation: before every browser_use / miniclaw-browser-use action (throttled
+/// Mitigation: before every browser_use / miniclaw_browser_use action (throttled
 /// 1. snapshot every cookie in `WKWebsiteDataStore.default()` with its FULL
 /// metadata (domain / path / expires / secure / HttpOnly), rendered as a
 /// per-domain Netscape cookies.txt file (`<registrable-domain>.txt`), and

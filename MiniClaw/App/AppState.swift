@@ -575,7 +575,7 @@ final class AppState: ObservableObject {
     /// 待在浏览器中打开的本地资源 URL（来自 miniclaw:// 资源深链）
     @Published var pendingBrowserResourceURL: URL? = nil
 
-    /// 待在浏览器中打开的 web URL（来自 apple-open 等工具，替代 Safari 跳转）
+    /// 待在浏览器中打开的 web URL（来自 apple_open 等工具，替代 Safari 跳转）
     @Published var pendingBrowserURL: URL? = nil
 
     /// 终端深链请求（miniclaw://open_terminal?init_command=...），终端功能后续版本接入
@@ -767,7 +767,9 @@ final class AppState: ObservableObject {
             firstEndpoint: firstEndpoint,
             routingPlan: routingPlan,
             xSuccess: item.dlXSuccess,
-            xError: item.dlXError
+            xError: item.dlXError,
+            queuedAttachments: item.attachments,
+            injectedSkill: item.skillName
         )
     }
 
@@ -788,11 +790,16 @@ final class AppState: ObservableObject {
         firstEndpoint: ModelRouteEndpoint,
         routingPlan: ModelRoutingPlan,
         xSuccess: URL?,
-        xError: URL?
+        xError: URL?,
+        // [2026-11-21] 排队消息出队时透传：附件（已是 attachments/ 下的相对路径）与 /技能 注入。
+        // 此前 drain 走本函数时硬编码 []/nil，排队期间带的图片与技能全丢（审计 L2）。
+        queuedAttachments: [String] = [],
+        injectedSkill: String? = nil
     ) -> Bool {
 
         // 附件落盘（命名约定 <UUID前缀>_<原名>，与 UI 路径一致）。
-        var attachmentPaths: [String] = []
+        // 排队消息的附件早已复制进会话目录，直接沿用相对路径。
+        var attachmentPaths: [String] = queuedAttachments
         if !deepLinkAttachments.isEmpty {
             let sessionAttachDir = SessionFileRouter.shared.sessionHostDirectory(for: session.id)
                 .appendingPathComponent("attachments", isDirectory: true)
@@ -849,7 +856,7 @@ final class AppState: ObservableObject {
             userMessageID: userMessage.id,
             routingPlan: routingPlan,
             allowedAttachments: allowedAttachments,
-            injectedSkill: nil,
+            injectedSkill: injectedSkill,
             thinkingLevel: session.thinkingLevel,
             deepLinkCallback: (xSuccess, xError),
             uiHooks: nil

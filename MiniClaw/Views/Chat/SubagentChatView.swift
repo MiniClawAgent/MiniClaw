@@ -40,26 +40,19 @@ struct SubagentChatView: View {
                         ScrollView {
                             LazyVStack(spacing: 4) {
                                 ForEach(conversation.messages) { msg in
-                                    MessageBubbleView(
-                                        message: chatMessage(from: msg),
-                                        agentName: conversation.name,
-                                        showThinking: SettingsStore.shared.settings.chat.showThinking,
-                                        onOpenURL: { url in
-                                            // 设置类深链 → 设置页路由；其余 → 按链接打开策略(内置浏览器默认/Safari)。
-                                            if url.scheme?.lowercased() == "miniclaw",
-                                               AppState.shared?.routeSettingsDeepLink(url) == true {
-                                                return
-                                            }
-                                            if MiniClawOpenURLHandler.openLinksInline() {
-                                                browserURL = url
-                                            } else {
-                                                UIApplication.shared.open(url)
-                                            }
-                                        },
-                                        onImageTap: { url in fullscreenImageItem = FullscreenImageItem(url: url) },
-                                        sessionID: sessionID
-                                    )
-                                    .id(msg.id)
+                                    if msg.role == .task {
+                                        // [阶段 5] 任务气泡：轻量专用视图，不再依赖旧整消息渲染器。
+                                        SubagentTaskBubbleView(text: msg.text)
+                                            .id(msg.id)
+                                    } else {
+                                        SubagentAssistantBlocksView(
+                                            message: MiniClawChatAdapter.convert(chatMessage(from: msg)),
+                                            sessionID: sessionID,
+                                            agentName: conversation.name,
+                                            isStreaming: msg.isStreaming
+                                        )
+                                        .id(msg.id)
+                                    }
                                 }
                                 Color.clear.frame(height: 1).id("subBottom")
                             }

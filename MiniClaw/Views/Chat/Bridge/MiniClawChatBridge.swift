@@ -29,6 +29,9 @@ final class MiniClawChatBridge: ObservableObject {
     /// 保持 message.id/block.id 稳定 → 列表高度缓存/contentKey memo 可命中,
     /// 消除每次刷新的全量缓存失效与估算↔实测落差(2026-08-10 滑动跳动/空白根因)。
     private var bridgeCache: [String: RenderMessage] = [:]
+    /// [2026-11-21] 消息级"源签名"：与 bridgeCache 同生命周期，用于在 convert 之前
+    /// 判断该消息是否需要重建（审计 P1）。
+    private var sourceSignatures: [String: UInt64] = [:]
     /// 当前观察的 runtime(流式实时:SwiftData 消息终态落盘,流式中 content 不变,
     /// 需订阅 runtime.streamingContent 驱动刷新;2026-08-10 切默认路径前接通)。
     private weak var observedRuntime: ChatSessionRuntime?
@@ -66,6 +69,7 @@ final class MiniClawChatBridge: ObservableObject {
         // (buildBlocks 按 timelineOrder 正确排序)。否则 bridgeCache 复用流式期间
         // 的中途乱序 blocks,重进会话仍错序(2026-08-10 修复)。
         bridgeCache.removeAll(keepingCapacity: true)
+        sourceSignatures.removeAll(keepingCapacity: true)
         lastFingerprint = ""
         refresh(force: true)
 
@@ -98,8 +102,10 @@ final class MiniClawChatBridge: ObservableObject {
         // 组件在用户拖动(挂起流式重建)/settle(恢复)时自行管理,此处强制复位
         // 会让拖动中的挂起窗失效(0.25s 内被踢回 false),是上拉回弹抖动的一环。
         if let runtime = appState?.chatRuntimes[session.id] {
-            vm.isProcessing = runtime.isResponding
-            vm.canResume = runtime.isPaused
+            // [2026-11-21] @Published 的 willSet 不做值比较：同值赋值同样发 objectWillChange，
+            // 会让 representable 的 update 每 100ms 白跑一遍（审计 P4）。先比后写。
+            if vm.isProcessing != runtime.isResponding { vm.isProcessing = runtime.isResponding }
+            if vm.canResume != runtime.isPaused { vm.canResume = runtime.isPaused }
         } else {
             vm.isProcessing = false
             // 2026-08-12 治本:重启后无 runtime,暂停指示器从持久化的消息级 isPaused 恢复
@@ -319,6 +325,43 @@ final class MiniClawChatBridge: ObservableObject {
 
     // MARK: - 对象复用(稳定 id)
 
+    /// [2026-11-21] 源签名：覆盖 convert/buildBlocks 读取的全部 ChatMessage 字段，
+    /// 只做字节级 FNV-1a（不 decode JSON、不建对象），用于"先比后建"。
+    private static func sourceSignature(_ m: ChatMessage) -> UInt64 {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        @inline(__always) func mixByte(_ b: UInt8) { h = (h ^ UInt64(b)) &* 0x1000_0000_01b3 }
+        @inline(__always) func mixInt(_ v: Int) {
+            var x = UInt64(bitPattern: Int64(v))
+            for _ in 0..<8 { mixByte(UInt8(truncatingIfNeeded: x)); x >>= 8 }
+        }
+        func mixString(_ s: String?) {
+            guard var t = s else { mixByte(0); return }
+            mixByte(1)
+            mixInt(t.utf8.count)
+            t.withUTF8 { buf in for b in buf { mixByte(b) } }
+        }
+        func mixData(_ d: Data?) {
+            guard let d else { mixByte(0); return }
+            mixByte(1)
+            mixInt(d.count)
+            d.withUnsafeBytes { buf in for b in buf { mixByte(b) } }
+        }
+        mixString(m.content)
+        mixData(m.toolCallsData)
+        mixData(m.attachmentsData)
+        mixString(m.reasoning)
+        mixData(m.reasoningSegmentsData)
+        mixString(m.previewText)
+        mixByte(m.isStreaming ? 1 : 0)
+        mixByte(m.isPaused ? 1 : 0)
+        mixByte((m.wasStopped ?? false) ? 1 : 0)
+        mixByte(m.wasInterrupted ? 1 : 0)
+        mixInt(Int(((m.taskElapsedSeconds ?? -1) * 1000).rounded()))
+        mixInt(Int(((m.outputSpeedTPS ?? -1) * 1000).rounded()))
+        mixByte(m.role == .user ? 1 : 0)
+        return h
+    }
+
     /// 按 MiniClaw 持久消息 id 取 Kit 对象:内容签名不变则复用缓存对象,
     /// 避免每次 refresh 全量重建 UUID 导致列表高度缓存连坐失效。
     /// 流式增长特例:同一消息 content 变长但 blocks 结构相同(仅文本块增量)
@@ -327,6 +370,21 @@ final class MiniClawChatBridge: ObservableObject {
     private func bridgedMessage(for model: ChatMessage,
                                 allowsSyncRender: Bool = true) -> RenderMessage {
         let key = model.id.uuidString
+        // [2026-11-21] 先比后建（审计 P1）：此前无论缓存是否命中都会 convert 一遍，
+        // 每次 refresh 为全表重建 RenderMessage/AssistantBlock（约 1100 次分配），
+        // 然后才在下面用 blockSignature 比较并丢弃。现在先用源签名（只对原始字节做
+        // FNV-1a，不分配对象）判断，命中直接复用缓存对象。
+        let sig = Self.sourceSignature(model)
+        if let cached = bridgeCache[key], sourceSignatures[key] == sig {
+            if model.isStreaming {
+                // 流式中的实时内容由 refresh() 的 runtime 合并负责，这里只需保持等待态。
+                cached.isAwaitingModelResponse = true
+            }
+            return cached
+        }
+        // 先记账再重建：下面无论是"签名相等复用"还是"就地合并"分支都会 return cached，
+        // 若只在末尾记签名，这些路径会让 sourceSignature 永远滞后 ⇒ 每次 refresh 重复 convert。
+        sourceSignatures[key] = sig
         let fresh = MiniClawChatAdapter.convert(model)
         // 同步渲染累计字符预算（条数之外再加一道"体积"闸门）：syncRenderTailCount 只限条数，
         // 子代理一次返回几万字符时，尾部 20 条里夹着的超长消息同步渲染会把主线程卡住数秒
@@ -427,10 +485,12 @@ final class MiniClawChatBridge: ObservableObject {
             cached.wasStopped = fresh.wasStopped
             cached.wasInterrupted = fresh.wasInterrupted
             cached.taskElapsedSeconds = fresh.taskElapsedSeconds
+            cached.outputSpeedTPS = fresh.outputSpeedTPS
             cached.attachments = fresh.attachments
             return cached
         }
         bridgeCache[key] = fresh
+        sourceSignatures[key] = sig
         // [T-perf 2026-09-08] 新消息首次入缓存：补文本块渲染缓存（同步——
         // cacheRenderedContent 内部接入进程级统一缓存，第二次进入同会话零渲染；
         // 后台化方案曾致所有会话白屏一秒，已回退）。流式中的消息跳过。

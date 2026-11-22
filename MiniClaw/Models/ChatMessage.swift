@@ -19,6 +19,10 @@ final class ChatMessage: Identifiable, Codable {
     /// 任务总耗时（秒，2026-08-08 用户定）：从用户发送消息到 AI 跑完全部轮次输出完毕；
     /// 暂停/重试期间不计。可选类型：旧数据/断点恢复（冷启动）不显示。落盘持久化。
     var taskElapsedSeconds: Double? = nil
+    /// [2026-11-20] 本轮回复完成时的输出速度快照（tok/s）。
+    /// 口径与设置里的会话速度一致：ΣdecodeTokens ÷ ΣdecodeMs（只累计同时带解码窗口与输出的步）。
+    /// 终态一次性写入、之后不再变动；旧数据、已停止/已中断路径为 nil。
+    var outputSpeedTPS: Double? = nil
     var toolCallName: String?
     var toolCallResult: String?
     var toolCallsData: Data?
@@ -136,7 +140,7 @@ final class ChatMessage: Identifiable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case id, roleRaw, content, createdAt, isStreaming, wasStopped, wasInterrupted,
-             taskElapsedSeconds, toolCallName, toolCallResult, toolCallsData, attachmentsData,
+             taskElapsedSeconds, outputSpeedTPS, toolCallName, toolCallResult, toolCallsData, attachmentsData,
              reasoning, previewText, reasoningSegmentsData
     }
 
@@ -150,6 +154,7 @@ final class ChatMessage: Identifiable, Codable {
         wasStopped = try c.decodeIfPresent(Bool.self, forKey: .wasStopped)
         wasInterrupted = try c.decodeIfPresent(Bool.self, forKey: .wasInterrupted) ?? false
         taskElapsedSeconds = try c.decodeIfPresent(Double.self, forKey: .taskElapsedSeconds)
+        outputSpeedTPS = try c.decodeIfPresent(Double.self, forKey: .outputSpeedTPS)
         toolCallName = try c.decodeIfPresent(String.self, forKey: .toolCallName)
         toolCallResult = try c.decodeIfPresent(String.self, forKey: .toolCallResult)
         toolCallsData = try c.decodeIfPresent(Data.self, forKey: .toolCallsData)
@@ -169,6 +174,7 @@ final class ChatMessage: Identifiable, Codable {
         try c.encodeIfPresent(wasStopped, forKey: .wasStopped)
         try c.encode(wasInterrupted, forKey: .wasInterrupted)
         try c.encodeIfPresent(taskElapsedSeconds, forKey: .taskElapsedSeconds)
+        try c.encodeIfPresent(outputSpeedTPS, forKey: .outputSpeedTPS)
         try c.encodeIfPresent(toolCallName, forKey: .toolCallName)
         try c.encodeIfPresent(toolCallResult, forKey: .toolCallResult)
         try c.encodeIfPresent(toolCallsData, forKey: .toolCallsData)
@@ -317,7 +323,7 @@ struct ReasoningSegment: Codable, Identifiable, Equatable {
 /// [2026-09-15 缓存治本] 「易变段快照」拼进请求体的**唯一构造点**。
 ///
 /// 发送侧（`AgentRunService+Run.startRun` 落盘快照）与轮内增量（`AgentLoopEngine` 在
-/// `skill-load` 后追加）都从这里取文本，保证同一段快照在任何位置逐字节一致——
+/// `skill_load` 后追加）都从这里取文本，保证同一段快照在任何位置逐字节一致——
 /// 前缀缓存只认字节，任何"两处各拼一遍"的分叉都会重新打断嵌套。
 enum APIContextSuffix {
     /// 把易变段包成可直接追加到消息末尾的后缀（含"这不是用户指令"的显式标注）。

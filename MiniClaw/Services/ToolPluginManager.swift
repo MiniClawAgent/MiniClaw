@@ -16,7 +16,7 @@ struct ToolDefinition: Codable {
     /// 参数 JSON Schema（对象），原样下发给模型。
     var parameters: JSONSchema = JSONSchema(type: "object")
     /// shell 命令模板：在会话沙箱 shell 中执行，参数 JSON 经 stdin 传入。
-    /// POSIX sh 语法（BusyBox ash）；执行复用 shell-execute 同一运行时与安全面。
+    /// POSIX sh 语法（BusyBox ash）；执行复用 shell_execute 同一运行时与安全面。
     var command: String = ""
     /// 执行超时（秒），缺省 120（与工具调用铁律一致）。
     var timeout: Int = 120
@@ -62,7 +62,7 @@ struct ToolDefinition: Codable {
 }
 
 /// 声明式 shell 工具：把 `ToolDefinition` 适配为 AgentTool 挂进 ToolRouter。
-/// 执行复用 shell-execute 的运行时与会话隔离；参数 JSON 经 heredoc（单引号定界符，
+/// 执行复用 shell_execute 的运行时与会话隔离；参数 JSON 经 heredoc（单引号定界符，
 /// 内容零展开零转义）从 stdin 传入命令；stdout/stderr 即结果，隐私掩码/超限
 /// offloads/cwd 标注与内置 shell 同口径。
 struct DeclarativeShellTool: AgentTool {
@@ -70,13 +70,15 @@ struct DeclarativeShellTool: AgentTool {
     let definition: ToolDefinition
     let currentSessionID: UUID?
 
-    var name: String { definition.name }
+    /// [2026-11-21 命名统一·下划线] 插件声明的名字可能是旧写法（连字符），
+    /// 这里统一成规范名，保证「schema 里告诉模型的名字」==「注册表里的键」。
+    var name: String { ToolRouter.canonical(definition.name) }
 
     var schema: ToolSchema {
         ToolSchema(
             type: "function",
             function: ToolSchema.FunctionDef(
-                name: definition.name,
+                name: ToolRouter.canonical(definition.name),
                 description: definition.description,
                 parameters: definition.parameters
             )
@@ -84,7 +86,7 @@ struct DeclarativeShellTool: AgentTool {
     }
 
     func execute(_ parameters: [String: Any]) async throws -> ToolResult {
-        let settings = await SettingsStore.shared.snapshot()
+        let settings = SettingsStore.shared.snapshot()
         let environment = EnvVarStore.environmentDictionary(using: settings.envvars)
 
         // 参数 → stdin JSON（sortedKeys：同参同字节，保证请求与历史可复现）。
@@ -107,13 +109,13 @@ struct DeclarativeShellTool: AgentTool {
                 workingDirectory: nil,
                 timeout: TimeInterval(definition.timeout),
                 // 2026-09-05：接过程流 reporter——插件 shell 工具的执行输出
-                // 与 shell-execute 同口径实时写入工具快照（此前 onLine: nil 全丢）。
+                // 与 shell_execute 同口径实时写入工具快照（此前 onLine: nil 全丢）。
                 onLine: { line, _ in ToolProgressScope.reporter?(line) },
                 sessionID: currentSessionID
             )
             let output = result.stdout + (result.stderr.isEmpty ? "" : "\n[stderr]\n\(result.stderr)")
             let full = output.isEmpty ? String(localized: "no_output") : output
-            // 隐私掩码与超限转存：与 shell-execute 同口径（同一份设置快照）。
+            // 隐私掩码与超限转存：与 shell_execute 同口径（同一份设置快照）。
             var text = full
             if settings.envvarsPrivacyMode {
                 for v in settings.envvars where !v.value.isEmpty {
@@ -176,45 +178,45 @@ final class ToolPluginManager {
     /// schema/执行逻辑仍是 Swift 侧单一真相源，包只承载「归属 + 启停」。
     /// 未列出的 builtin 声明按非法项跳过并日志。
     private static let builtinFactories: [String: (UUID?) -> AgentTool] = [
-        "memory-write": { _ in MemoryWriteTool() },
-        "memory-get": { _ in MemoryGetTool() },
-        "apple-clipboard": { _ in AppleClipboardTool() },
-        "apple-device": { _ in AppleDeviceTool() },
-        "apple-nlp": { _ in AppleNLPTool() },
-        "apple-notification": { _ in AppleNotificationTool() },
-        "apple-open": { _ in AppleOpenTool() },
-        "open-in-safari": { _ in SafariOpenTool() },
-        "apple-speak": { _ in AppleSpeakTool() },
-        "miniclaw-config": { _ in ConfigTool() },
-        "miniclaw-model-use": { _ in MiniClawModelUseTool() },
+        "memory_write": { _ in MemoryWriteTool() },
+        "memory_get": { _ in MemoryGetTool() },
+        "apple_clipboard": { _ in AppleClipboardTool() },
+        "apple_device": { _ in AppleDeviceTool() },
+        "apple_nlp": { _ in AppleNLPTool() },
+        "apple_notification": { _ in AppleNotificationTool() },
+        "apple_open": { _ in AppleOpenTool() },
+        "open_in_safari": { _ in SafariOpenTool() },
+        "apple_speak": { _ in AppleSpeakTool() },
+        "miniclaw_config": { _ in ConfigTool() },
+        "miniclaw_model_use": { _ in MiniClawModelUseTool() },
         // 2026-08-31 新增：健康与定位。二者都是 iOS 原生能力，无法用 shell 后端表达。
         // 2026-09-18：健康/家庭都要吃会话 id —— 能力授权弹窗按会话记账（见 ensureCapability）。
-        "apple-healthkit": { AppleHealthKitTool(currentSessionID: $0) },
-        "apple-location": { _ in AppleLocationTool() },
+        "apple_healthkit": { AppleHealthKitTool(currentSessionID: $0) },
+        "apple_location": { _ in AppleLocationTool() },
         // 2026-08-31 新增：日历 / 提醒 / 相册 / HomeKit。
         // 这四个原本是「有 schema、有 i18n、execute 却返回 not_implemented」的占位工具，
         // 与本轮补齐的四个真实现同名，故删占位后在此按同名注册即可。
-        "apple-calendar": { _ in AppleCalendarTool() },
-        "apple-reminders": { _ in AppleRemindersTool() },
-        "apple-photos": { ApplePhotosTool(currentSessionID: $0) },
-        "apple-homekit": { AppleHomeKitTool(currentSessionID: $0) },
+        "apple_calendar": { _ in AppleCalendarTool() },
+        "apple_reminders": { _ in AppleRemindersTool() },
+        "apple_photos": { ApplePhotosTool(currentSessionID: $0) },
+        "apple_homekit": { AppleHomeKitTool(currentSessionID: $0) },
         // 2026-09-01 新增：通讯录 / 地图 / 媒体播放 / 语音识别。
-        "apple-contacts": { _ in AppleContactsTool() },
-        "apple-maps": { _ in AppleMapsTool() },
-        "apple-media": { _ in AppleMediaTool() },
+        "apple_contacts": { _ in AppleContactsTool() },
+        "apple_maps": { _ in AppleMapsTool() },
+        "apple_media": { _ in AppleMediaTool() },
         // [2026-09-13 路径统一] 语音工具也吃会话 id —— 它内部那套 `resolve` 原先对绝对路径
         // 直接 `URL(fileURLWithPath:)`，可读任意宿主路径（全库第三套同形解析器）。
-        "apple-speech": { AppleSpeechTool(currentSessionID: $0) },
+        "apple_speech": { AppleSpeechTool(currentSessionID: $0) },
         // 2026-09-01 新增：图片读取 / 端侧视觉分析。
         // 二者原名 read_image / vision_analyze，从 AgentRunService 的 toolRouter 迁来——
         // 归入 `apple-` 前缀族后应出现在插件列表。它们需要 sessionID 解析会话隔离路径，
         // 工厂闭包的入参就是 sessionID，故直接透传即可。
-        "apple-image": { ReadImageTool(currentSessionID: $0) },
-        "apple-vision": { VisionAnalyzeTool(currentSessionID: $0) },
+        "apple_image": { ReadImageTool(currentSessionID: $0) },
+        "apple_vision": { VisionAnalyzeTool(currentSessionID: $0) },
         // 2026-09-07 新增：远程主机控制（iSH SSH 通道；setup 引导 / connect 锁定参数 / exec 执行）。
-        "remote-host": { _ in RemoteHostTool() },
+        "remote_host": { _ in RemoteHostTool() },
         // 2026-11-12 新增：DeepSeek 联网搜索（Search API，复用 DeepSeek 服务商 Key）。
-        "web-search": { _ in WebSearchTool() },
+        "web_search": { _ in WebSearchTool() },
     ]
 
     /// 已启用插件的全部工具实例（shell 与 builtin 后端统一产出；非法项跳过并日志）。
@@ -228,7 +230,7 @@ final class ToolPluginManager {
             // 兜底：内置能力全量提供；但记忆工具仍受记忆总开关约束（单一真相源，
             // 总开关关闭时绝不注册记忆工具——否则与「设置-记忆」的语义打架）。
             return Self.builtinFactories.keys.sorted().compactMap { name in
-                if (name == "memory-write" || name == "memory-get") && !Self.memoryToolsEnabled() {
+                if (name == "memory_write" || name == "memory_get") && !Self.memoryToolsEnabled() {
                     return nil
                 }
                 return Self.builtinFactories[name]?(sessionID)
@@ -267,7 +269,8 @@ final class ToolPluginManager {
                 }
                 switch def.backend {
                 case "builtin":
-                    guard let factory = Self.builtinFactories[def.name] else {
+                    // 包内声明可能仍是旧的连字符写法（.mpk 已随包发布），查表前先规范化。
+                    guard let factory = Self.builtinFactories[ToolRouter.canonical(def.name)] else {
                         AppLogger.shared.warn(
                             "[ToolPlugin] builtin 声明无对应工厂，跳过: \(pkg.directoryName)/\(def.name)",
                             category: "Plugin", subsystem: "Tool"

@@ -14,12 +14,12 @@ private struct SpeechOutcome: Sendable {
     static func fail(_ text: String) -> SpeechOutcome { SpeechOutcome(success: false, text: text) }
 }
 
-// MARK: - apple-speech (Speech)
+// MARK: - apple_speech (Speech)
 
 /// 语音识别工具：把麦克风输入或音频文件转成文字。
 ///
-/// ## 与 `apple-speak` 的分工
-/// `apple-speak` 是文字 → 语音（TTS，输出给用户听）；本工具是语音 → 文字
+/// ## 与 `apple_speak` 的分工
+/// `apple_speak` 是文字 → 语音（TTS，输出给用户听）；本工具是语音 → 文字
 /// （STT，把用户说的话/音频文件变成模型能读的文本）。两者方向相反。
 ///
 /// ## 权限是两道，缺一不可
@@ -31,7 +31,7 @@ private struct SpeechOutcome: Sendable {
 /// 麦克风模式默认 10 秒、封顶 60 秒：语音识别按音频时长计费/配额，
 /// 且工具调用是同步阻塞的，不该让一次调用把会话挂死。
 struct AppleSpeechTool: AgentTool {
-    let name = "apple-speech"
+    let name = "apple_speech"
     /// [2026-09-13 路径统一] 当前会话 ID：会话独享目录（attachments/workspace/browser/offloads）
     /// 必须按它解析才能落到本会话目录；其余写法一律走 `FileSystemManager.resolveAgentPath`
     ///（强制 `/var/MiniClaw/` 前缀 + 拒绝目录穿越）。
@@ -44,7 +44,7 @@ struct AppleSpeechTool: AgentTool {
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "apple-speech",
+            name: "apple_speech",
             description: String(localized: "stt_tool_desc"),
             parameters: JSONSchema(
                 type: "object",

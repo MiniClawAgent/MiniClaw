@@ -36,7 +36,7 @@ final class AgentRunService {
         toolRouter.register(ListDirTool(currentSessionID: sessionID))
         toolRouter.register(FileWriteTool(currentSessionID: sessionID))
         toolRouter.register(FileEditTool(currentSessionID: sessionID))
-        // 注：`apple-image` / `apple-vision` 原在此注册，已迁至 ToolPluginManager 的
+        // 注：`apple_image` / `apple_vision` 原在此注册，已迁至 ToolPluginManager 的
         // builtinFactories——归入 `apple-` 前缀族后应出现在插件列表并受插件开关控制。
         // 工厂闭包可接收 sessionID，会话隔离路径解析能力不受影响。
         toolRouter.register(ReadDocumentTool(currentSessionID: sessionID))
@@ -49,7 +49,7 @@ final class AgentRunService {
         toolRouter.register(MiniClawDebugTool(currentSessionID: sessionID))
         // 4.4 渐进式技能加载工具（按需读入技能正文，避免每轮全量注入）
         toolRouter.register(SkillLoadTool(currentSessionID: sessionID))
-        // 4.5 子代理结果分页读取（dispatch-subagent 只回有界预览，本工具读完整回答）
+        // 4.5 子代理结果分页读取（dispatch_subagent 只回有界预览，本工具读完整回答）
         toolRouter.register(ReadSubagentResultTool(currentSessionID: sessionID))
         // 4.5b 插件管理（AI 自主安装/启停；install 受通用页确认开关守卫）
         toolRouter.register(PluginTool(currentSessionID: sessionID))
@@ -203,7 +203,7 @@ final class AgentRunService {
             let supported: Bool
             switch kind {
             case .image:    supported = endpoint.supportsImageInput
-            // 文档不再作为独立输入模态：统一经 read-document 工具读取，不入原生请求体。
+            // 文档不再作为独立输入模态：统一经 read_document 工具读取，不入原生请求体。
             case .document: supported = false
             case .audio:    supported = endpoint.supportsAudioInput
             case .video:    supported = endpoint.supportsVideoInput
@@ -307,25 +307,9 @@ final class AgentRunService {
             }
         }
         engine.onTokenUsage = { report in
-            // emitTokenUsage 已确保在主线程投递；直接落盘统计（全局 + 会话级）。
-            TokenUsageTracker.record(
-                modelId: report.modelId,
-                input: report.input,
-                output: report.output,
-                cachedRead: report.cachedRead,
-                cachedWrite: report.cachedWrite
-            )
-            TokenUsageTracker.recordSession(
-                sessionID: session.id,
-                modelId: report.modelId,
-                input: report.input,
-                output: report.output,
-                cachedRead: report.cachedRead,
-                cachedWrite: report.cachedWrite,
-                agentLoops: report.agentLoops,
-                ttftMs: report.ttftMs,
-                decodeMs: report.decodeMs
-            )
+            // [2026-11-21] 全局 + 会话级合并成一次写入：此前 record + recordSession 各 save 一次，
+            // 每次用量把整个 settings.json 全量重写两遍（审计 D9）。
+            TokenUsageTracker.recordCall(report, sessionID: session.id)
             // 上下文圆环占比由 engine.onContextUsage 单独驱动（与压缩判定同源），
             // 圆环已不再展示缓存数字，此处只做用量统计落盘。
         }
@@ -388,6 +372,12 @@ final class AgentRunService {
                 if !runtime.taskTimingInvalid, assistantMessage.taskElapsedSeconds == nil {
                     assistantMessage.taskElapsedSeconds = runtime.taskSettle()
                 }
+                // [2026-11-20] 本轮输出速度快照：整轮成功完成时写一次，之后不再变动。
+                // 口径 = 本轮所有调用 ΣdecodeTokens ÷ ΣdecodeMs，与设置里的会话统计同源；
+                // 只做消息级展示，不改动会话累计数据。
+                if let tps = engine?.runOutputSpeedTPS, tps > 0 {
+                    assistantMessage.outputSpeedTPS = tps
+                }
                 // 最终轮答复文本（区别于 content 拼接全文）：首页列表摘要优先用它。
                 if let finalText = engine?.finalReplyText, !finalText.isEmpty {
                     assistantMessage.previewText = finalText
@@ -410,10 +400,12 @@ final class AgentRunService {
                 AppState.shared?.chatRuntimes[sessionID] = nil
                 // P1-4 升级：整轮 Agent 跑完（成功）后才回跳 x-success，并把回复文本交给等待中的快捷指令。
                 if let cb = deepLinkCallback { AppState.shared?.fireDeepLinkSuccess(cb.xSuccess, replyText: assistantMessage.content) }
-                // 终态清检查点（2026-08-08 修复）：任务结束即不再保留 .running 检查点，
-                // 否则回会话页 recoverIfNeeded 误判为「中断续跑」→ 重建空 runtime 遮蔽落盘数据 + 引擎误重跑。
-                AgentTaskStore.shared.clear(sessionID: session.id)
-                // 方案A：终态落盘，进程被杀后回复文本/状态不丢，消除「空气泡」隐患。
+                // [2026-11-21] 先同步落「终态最小集」，成功后才清检查点：否则进程在
+                // "清检查点"与"异步全量写"之间被杀 ⇒ 整轮回复既没落库、也无从恢复（审计 D1）。
+                let terminalSaved = SessionManager.shared.persistTerminal(session: session,
+                                                                          assistantMessageID: assistantMessage.id)
+                if terminalSaved { AgentTaskStore.shared.clear(sessionID: session.id) }
+                // 全量对账仍异步（标题/摘要等会话级字段）。
                 SessionManager.shared.persist(session)
                 // [2026-09-11 审计修复] 排队消息续跑：与 onInterrupted 同口径——否则
                 // headless（快捷指令/Siri 后台）跑完或回复在后台完成时，队列永久滞留。
@@ -492,9 +484,10 @@ final class AgentRunService {
                 AppState.shared?.chatRuntimes[sessionID] = nil
                 // P1-4 升级：整轮 Agent 出错后才回跳 x-error。
                 if let cb = deepLinkCallback { AppState.shared?.fireDeepLinkError(cb.xError) }
-                // 终态清检查点（与 onComplete 一致，见其注释）。
-                AgentTaskStore.shared.clear(sessionID: session.id)
-                // 方案A：出错终态同样落盘。
+                // [2026-11-21] 与 onComplete 同序：先同步落终态最小集，成功后才清检查点（审计 D1）。
+                let terminalSaved = SessionManager.shared.persistTerminal(session: session,
+                                                                          assistantMessageID: assistantMessage.id)
+                if terminalSaved { AgentTaskStore.shared.clear(sessionID: session.id) }
                 SessionManager.shared.persist(session)
                 // [2026-09-11 审计修复] 排队消息续跑：与 onInterrupted 同口径（原仅中断路径有）。
                 AppState.shared?.drainPendingQueueIfNeeded(sessionID: sessionID)
@@ -516,6 +509,12 @@ final class AgentRunService {
                     assistantMessage.content = rt.streamingContent
                     assistantMessage.reasoningSegments = rt.streamingReasoningSegments
                     assistantMessage.reasoning = rt.streamingReasoningSegments.map { $0.text }.joined(separator: "\n\n")
+                    // [2026-11-21] 参数流到一半被打断的工具：LLMClient 不会补发 onToolCall 定稿，
+                    // 与 onError/onInterrupted 同口径标记「已中断」——否则落盘成红色失败、结果为空、
+                    // 参数半截的工具卡（审计 L8）。
+                    for exec in rt.streamingToolExecutions where exec.result == nil {
+                        exec.markInterrupted(text: String(localized: "interrupted"), at: Date())
+                    }
                     // 2026-08-12 治本:暂停必须与终态一样补全消息——工具调用一并落盘,
                     // 否则重启后"暂停前的工具使用"全部丢失。
                     assistantMessage.toolCalls = rt.streamingToolEvents
@@ -525,13 +524,18 @@ final class AgentRunService {
                 assistantMessage.isPaused = true
                 runtime?.isPaused = true
                 runtime?.isResponding = false
+                // [2026-11-21] 暂停本身就是用户主动中止重试：不清会让「重试失败」卡片与「已暂停」
+                // 并存到下一轮首个流事件为止（审计 L9）。
+                runtime?.retryState = nil
                 // 2026-08-12 治本:暂停如实写 status(.paused),首页行(@ObservedObject 订阅)
                 // 立即停止转圈,不再依赖 reload 时序;@Published statusRaw 自动驱动刷新。
                 session.status = .paused
                 session.updatedAt = Date()
                 // 暂停落盘必须同步完成——异步写会被"暂停后立刻退出 App"丢掉,
                 // 导致重启后只剩用户消息(2026-08-12 治本,同步变体与 AgentTaskStore 一致)。
-                SessionManager.shared.persistSynchronously(session)
+                // [2026-11-21] 改成「只同步写这条气泡 + 会话状态」：语义不变，但不再在主线程
+                // 全量 DELETE/INSERT 整个会话（审计 D8）。
+                SessionManager.shared.persistTerminal(session: session, assistantMessageID: assistantMessage.id)
             }
         }
         // 中断（无有效内容）：网络失败 / 工具熔断 / 无效工具连续失败等，明确标记为「已中断」，
@@ -604,9 +608,10 @@ final class AgentRunService {
                 AppState.shared?.chatRuntimes[sessionID] = nil
                 // P1-4 升级：整轮 Agent 被中断（无有效内容 / 工具熔断等）后回跳 x-error。
                 if let cb = deepLinkCallback { AppState.shared?.fireDeepLinkError(cb.xError) }
-                // 终态清检查点（与 onComplete 一致，见其注释）。
-                AgentTaskStore.shared.clear(sessionID: session.id)
-                // 方案A：中断终态落盘，保证半截回复（若有）也被持久化。
+                // [2026-11-21] 同上：先同步落终态最小集，成功后才清检查点（审计 D1）。
+                let terminalSaved = SessionManager.shared.persistTerminal(session: session,
+                                                                          assistantMessageID: assistantMessage.id)
+                if terminalSaved { AgentTaskStore.shared.clear(sessionID: session.id) }
                 SessionManager.shared.persist(session)
                 AppState.shared?.drainPendingQueueIfNeeded(sessionID: sessionID)
                 AppState.shared?.markIntentEngineFinished(sessionID: sessionID, result: .failure(AppState.DeepLinkAgentError.failed))
@@ -630,7 +635,7 @@ final class AgentRunService {
 
     /// 会话级 system stable 快照：首轮构建一次并缓存；同会话后续轮次（恢复/重试）复用 stable，
     /// volatile（时间戳/挂载列表）每轮重生成。
-    /// 目的：会话中记忆变化（agent 用 memory-write 写记忆 / 退出会话后的记忆总结）不会改写
+    /// 目的：会话中记忆变化（agent 用 memory_write 写记忆 / 退出会话后的记忆总结）不会改写
     /// 本会话的 system 前缀 → 各家提示词缓存（Anthropic 断点 / DeepSeek 自动前缀）不被破坏。
     /// extraSkillName 非 nil（技能注入）时强制重建（技能内容进入 stable）。
     /// 服务层持有缓存（原 ChatView @State 迁入）：类实例跨调用存活，UI 重建不丢缓存。

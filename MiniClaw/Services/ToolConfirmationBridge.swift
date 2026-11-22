@@ -28,8 +28,8 @@ enum AICapability: String, CaseIterable {
     /// 归属工具名（弹窗与日志用，说明"AI 想用哪条能力"）。
     var toolName: String {
         switch self {
-        case .healthRead, .healthWrite: return "apple-healthkit"
-        case .homeRead, .homeControl:   return "apple-homekit"
+        case .healthRead, .healthWrite: return "apple_healthkit"
+        case .homeRead, .homeControl:   return "apple_homekit"
         }
     }
 

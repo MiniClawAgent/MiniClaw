@@ -15,7 +15,7 @@ struct PermissionsSettingsView: View {
     @State private var tick: Bool = false
     /// 通知是否已授权（决定「通知」行显示开关还是「未授权」，2026-08-07 自后台页移入）。
     @State private var notifAuthorized: Bool = false
-    /// 定位授权状态（2026-08-07 自后台页移入；供 apple-location 取当前位置使用）。
+    /// 定位授权状态（2026-08-07 自后台页移入；供 apple_location 取当前位置使用）。
     @State private var locationState: PermissionState = .notDetermined
 
     /// 权限清单：系统授权状态类项目。健康数据与家庭配件**不在此列** ——

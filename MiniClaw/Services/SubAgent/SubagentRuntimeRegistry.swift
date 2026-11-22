@@ -91,7 +91,7 @@ final class SubagentRuntimeRegistry: @unchecked Sendable {
     }
 
     /// 仅更新「已存在」的记录（close 竞态防护）：runSubagent 尾处理调用——
-    /// 若该子代理已被 close-subagent 删除，则不重建（防止「关闭后记录复活」）。
+    /// 若该子代理已被 close_subagent 删除，则不重建（防止「关闭后记录复活」）。
     func updateIfPresent(sessionID: UUID, record: SubagentRuntimeRecord) {
         lock.lock()
         guard store[sessionID]?[record.id] != nil else {
@@ -103,7 +103,7 @@ final class SubagentRuntimeRegistry: @unchecked Sendable {
         persist(sessionID: sessionID)
     }
 
-    /// 移除单个子代理记录（close-subagent / 用户长按删除时调用，防止「关闭后又被复用」）。
+    /// 移除单个子代理记录（close_subagent / 用户长按删除时调用，防止「关闭后又被复用」）。
     func remove(sessionID: UUID, subagentID: UUID) {
         lock.lock()
         store[sessionID]?[subagentID] = nil
@@ -182,14 +182,30 @@ final class SubagentRuntimeRegistry: @unchecked Sendable {
                       let snap = try? JSONDecoder().decode(Snapshot.self, from: data),
                       let bySub = snap.records[sid.uuidString] else { continue }
                 var m: [UUID: SubagentRuntimeRecord] = [:]
+                var cancelledZombies = 0
                 for (k, v) in bySub where UUID(uuidString: k) != nil {
-                    m[UUID(uuidString: k)!] = v
+                    var record = v
+                    // [2026-11-22 阶段 4 · R13] 与 `SubagentStore.load` 对齐：
+                    // 启动时仍是 running 的记录说明进程被杀，统一改判 cancelled，
+                    // 否则重启后清单里出现永久「运行中」的僵尸子代理。
+                    if record.status == .running {
+                        record.status = .cancelled
+                        cancelledZombies += 1
+                    }
+                    m[UUID(uuidString: k)!] = record
+                }
+                if cancelledZombies > 0 {
+                    AppLogger.shared.info("[SubagentV2] 启动恢复：\(cancelledZombies) 个子代理 running→cancelled",
+                                          category: "Subagent", subsystem: "Registry")
                 }
                 if !m.isEmpty { recovered[sid] = m }
             }
             self.lock.lock()
             self.store = recovered
             self.lock.unlock()
+            #if DEBUG
+            Task { @MainActor in MainThreadStallProbe.mark("registryRebuilt") }
+            #endif
         }
     }
 

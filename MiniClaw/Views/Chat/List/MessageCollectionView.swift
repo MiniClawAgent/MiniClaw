@@ -644,6 +644,7 @@ extension MessageCollectionView {
                 let itemMsgId = Self.messageId(of: item)
                 let isStreamingCell = vm.isProcessing && itemMsgId != nil
                     && itemMsgId == messages.last?.id && messages.last?.role == .assistant
+                cell.isStreamingForPlanner = isStreamingCell
                 if isStreamingCell {
                     cell.contentKey = nil
                     layout.invalidateMemo(forKey: key)
@@ -1387,9 +1388,11 @@ public struct MessageCollectionView: UIViewControllerRepresentable {
             + floatingBarHeight
             + 8
             + safeContribution
-        AppLogger.shared.info("[ChatUI] build=0330 inset=\(String(format: "%.0f", bottomPadVal)) kb=\(String(format: "%.0f", coord.keyboardHeight)) safe=\(String(format: "%.0f", bottomSafe))", category: "ChatList.Keyboard")
         let baseChanged = abs(coord.baseBottomInset-bottomPadVal)>0.5
         if baseChanged {
+            // [2026-11-21] 只在 inset 真变化时打点：原先每次 update（~4.7 次/秒）都打，
+            // 单次还有 3 次 String(format:)（审计 P4）。
+            AppLogger.shared.info("[ChatUI] build=0330 inset=\(String(format: "%.0f", bottomPadVal)) kb=\(String(format: "%.0f", coord.keyboardHeight)) safe=\(String(format: "%.0f", bottomSafe))", category: "ChatList.Keyboard")
             let cv = vc.collectionView!
             let wasNearBottomBefore = coord.isNearBottom()
             coord.baseBottomInset = bottomPadVal

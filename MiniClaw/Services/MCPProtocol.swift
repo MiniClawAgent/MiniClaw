@@ -157,7 +157,8 @@ func expandMCPVars(_ input: String, in env: [String: String]) -> String {
 func resolveMCPEnv(for server: MCPServerConfig) -> [String: String] {
     var merged = server.envVars
     for v in SettingsStore.shared.settings.envvars where !v.key.isEmpty {
-        if merged[v.key] == nil { merged[v.key] = v.value }
+        // [2026-11-21 D5] 机密值从 Keychain 解析后再注入 MCP 子进程环境。
+        if merged[v.key] == nil { merged[v.key] = EnvVarStore.resolvedValue(v) }
     }
     return merged
 }

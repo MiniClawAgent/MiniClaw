@@ -228,6 +228,13 @@ final class LinuxShellRuntime: ShellRuntime, @unchecked Sendable {
     /// App 首次打开时在后台预热 iSH 内核（boot），严格在 rootfs 部署完成后。
     /// 异步、不阻塞 App 启动；boot 失败可重试（MiniClawiSH.m 可重置守卫）且不污染启动。
     static func prewarmBootInBackground() {
+        #if DEBUG
+        // [V6 受控实验] MINICLAW_ISH_OFF=1 时跳过 iSH 预热，用于判断它是否抢占 CPU 导致首屏停顿。
+        if ProcessInfo.processInfo.environment["MINICLAW_ISH_OFF"] == "1" {
+            AppLogger.shared.warn("[ColdStart] iSH 预热已跳过（MINICLAW_ISH_OFF=1）", category: "ColdStart")
+            return
+        }
+        #endif
         // 用 userInitiated 而非 utility：boot 直接决定终端/检测是否可用。
         // 关键修正：改用与「检测」相同的 MiniClawiSHEnsureBooted（同步 do_boot）而非
         // 异步 MiniClawiSHPrewarmBoot —— 实测冷启动早期异步 do_boot 易失败（进程/文件系统
@@ -238,6 +245,9 @@ final class LinuxShellRuntime: ShellRuntime, @unchecked Sendable {
                 let rootfs = try deployRootfsIfNeeded()   // 同步确保部署完成（已部署则秒回）
                 let err = MiniClawiSHEnsureBooted((rootfs as NSString).fileSystemRepresentation)
                 if err < 0 {
+                    #if DEBUG
+                    MainThreadStallProbe.mark("ishBootFailed")
+                    #endif
                     AppLogger.shared.error("iSH boot 失败（将在 App 激活/轮询中重试）: \(err)", category: "iSH", subsystem: "Runtime")
                 }
             } catch {

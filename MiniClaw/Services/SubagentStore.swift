@@ -1,4 +1,11 @@
 import Foundation
+
+/// 跨隔离域传递「已在后台构建好的不可变快照」的安全盒：
+/// 内容只在 detach 闭包尾部装箱、主线程开箱读取，装箱后不再被写入，因此 @unchecked 成立。
+private final class UncheckedSendableBox<T>: @unchecked Sendable {
+    let value: T
+    init(_ value: T) { self.value = value }
+}
 import Observation
 
 /// 会话级子代理仓库：按 `sessionID` 维护两类数据，二者都跨「主 智能体的一轮回复」存活，
@@ -46,47 +53,98 @@ final class SubagentStore: ObservableObject {
     /// App 启动时调用：从 SQLite 恢复全部会话的头像与对话。
     /// 须在 UI 使用该存储前于主线程执行一次。
     func load() {
-        // 冷启动全量读库 + JSON 解码移后台(线程治理 P0)：
-        // 主线程执行会阻塞首屏;回主线程仅一次性赋值(@Observable 隔离保持)。
+        // 冷启动全量读库 + 解码移后台（线程治理 P0）；主线程只做对象构建与一次性赋值。
         Task.detached(priority: .userInitiated) { [weak self] in
-            var c: [UUID: [SubagentCard]] = [:]
-            var conv: [UUID: [UUID: SubagentConversation]] = [:]
-            let blobs = SQLiteStore.shared.loadBlobs(kind: .subagentStore)
-            for (sid, payloadOpt) in blobs {
+            // [阶段 4 · 迁移] 只对「有 subagent_store blob、但行级没有任何子代理」的旧会话做一次性导入，
+            // 迁完即可删 blob；行级成为唯一真源。
+            let legacyBlobs = SQLiteStore.shared.loadBlobs(kind: .subagentStore)
+            let encoder = JSONEncoder()
+            let now = Date().timeIntervalSince1970
+            var migrated = 0
+            for (sid, payloadOpt) in legacyBlobs {
+                if !SQLiteStore.shared.loadSubagentSnapshots(parentID: sid).isEmpty { continue }
                 guard let data = payloadOpt,
-                      let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else { continue }
-                if let list = snap.cards[sid.uuidString] {
-                    c[sid] = list
-                }
-                if let sub = snap.conversations[sid.uuidString] {
-                    var m: [UUID: SubagentConversation] = [:]
-                    for (ik, v) in sub where UUID(uuidString: ik) != nil {
-                        m[UUID(uuidString: ik)!] = v
+                      let snap = try? JSONDecoder().decode(Snapshot.self, from: data),
+                      let sub = snap.conversations[sid.uuidString], !sub.isEmpty else { continue }
+                let mirrors: [SQLiteStore.DomainSubagentMirror] = sub.values.map { conv in
+                    let msgs = conv.messages.map { msg in
+                        let json = (try? encoder.encode(msg)).flatMap { String(data: $0, encoding: .utf8) }
+                        return SQLiteStore.DomainSubagentMirror.Message(
+                            id: msg.id, role: msg.role.rawValue, text: msg.text,
+                            createdAt: now, messageJSON: json
+                        )
                     }
-                    conv[sid] = m
+                    return SQLiteStore.DomainSubagentMirror(
+                        id: conv.id, name: conv.name, statusRaw: conv.status.rawValue,
+                        createdAt: now, updatedAt: now, messages: msgs
+                    )
                 }
+                SQLiteStore.shared.mirrorSubagentConversations(parentID: sid, conversations: mirrors)
+                migrated += 1
             }
+            if migrated > 0 {
+                AppLogger.shared.warn("[SubagentV2] 旧 blob 迁移完成 sessions=\(migrated)", category: "Session")
+            }
+
+            // [阶段 4] 行级快照是唯一读取来源（值类型 Sendable，可跨隔离域）。
+            var rowSnaps: [UUID: [SQLiteStore.DomainSubagentSnapshot]] = [:]
+            for sid in SQLiteStore.shared.subagentMirrorParentIDs() {
+                let rows = SQLiteStore.shared.loadSubagentSnapshots(parentID: sid)
+                if !rows.isEmpty { rowSnaps[sid] = rows }
+            }
+            // 迁移＋读取都完成后才清 blob：此后任何会话都不会再读 blob。
+            if !legacyBlobs.isEmpty {
+                SQLiteStore.shared.clearSubagentStoreBlobs()
+            }
+
+            let snapsBox = UncheckedSendableBox(rowSnaps)
             await MainActor.run {
                 guard let self else { return }
-                self.cards = c
-                self.conversations = conv
-                self.objectWillChange.send()
-                // 启动恢复：运行中被杀的子代理没有终态，统一标记「已取消」，
-                // 避免重启后出现永久的「处理中」僵尸卡片(P4)。
-                for sid in self.cards.keys {
-                    guard var list = self.cards[sid] else { continue }
-                    for i in list.indices where list[i].status == .running {
-                        list[i].status = .cancelled
-                    }
-                    self.cards[sid] = list
-                }
-                for sid in self.conversations.keys {
-                    if let conv = self.conversations[sid] {
-                        for c in conv.values where c.status == .running {
-                            c.status = .cancelled
+                var newCards: [UUID: [SubagentCard]] = [:]
+                var newConvs: [UUID: [UUID: SubagentConversation]] = [:]
+                for (sid, rows) in snapsBox.value {
+                    var cards: [SubagentCard] = []
+                    var convs: [UUID: SubagentConversation] = [:]
+                    for row in rows {
+                        let status = SubagentStatus(rawValue: row.statusRaw) ?? .cancelled
+                        cards.append(SubagentCard(id: row.id, name: row.name, status: status))
+                        let conversation = SubagentConversation(id: row.id, name: row.name, status: status)
+                        var msgs: [SubagentMsg] = []
+                        for msgRow in row.messages {
+                            if let json = msgRow.messageJSON, let d = json.data(using: .utf8),
+                               let decoded = try? JSONDecoder().decode(SubagentMsg.self, from: d) {
+                                msgs.append(decoded)
+                            } else {
+                                let role: SubagentMsgRole = msgRow.role == "user" ? .task : .response
+                                msgs.append(SubagentMsg(role: role, text: msgRow.text, isStreaming: false))
+                            }
                         }
+                        conversation.messages = msgs
+                        convs[row.id] = conversation
+                    }
+                    newCards[sid] = cards
+                    newConvs[sid] = convs
+                    #if DEBUG
+                    // DEBUG-only：行级读取核对日志，不进 Release。
+                    AppLogger.shared.warn("[SubagentV2] 行级读取 session=\(sid.uuidString.prefix(8)) convs=\(convs.count) msgs=\(convs.values.reduce(0) { $0 + $1.messages.count })",
+                                          category: "Session")
+                    #endif
+                }
+                // 启动恢复：运行中被杀的子代理没有终态 → 统一「已取消」，避免永久转圈。
+                for sid in newCards.keys {
+                    for i in newCards[sid]!.indices where newCards[sid]![i].status == .running {
+                        newCards[sid]![i].status = .cancelled
                     }
                 }
+                for convs in newConvs.values {
+                    for c in convs.values where c.status == .running { c.status = .cancelled }
+                }
+                self.cards = newCards
+                self.conversations = newConvs
+                self.objectWillChange.send()
+                #if DEBUG
+                MainThreadStallProbe.mark("subagentStoreLoaded")
+                #endif
             }
         }
     }
@@ -120,19 +178,13 @@ final class SubagentStore: ObservableObject {
     func flushNow() {
         saveTask?.cancel()
         pendingSave = false
-        commitPending()
+        streamCoalescer.flushNow()
         Task { await encodeAndWrite() }
     }
 
-    /// ~100ms 单窗口调度(与主会话 scheduleFlush 同构):一个窗口只起一次 sleep 任务。
+    /// ~100ms 单窗口调度（与主会话共用 `StreamCoalescer`）：窗口内多次增量只提交一次。
     private func scheduleFlush() {
-        guard !flushScheduled else { return }
-        flushScheduled = true
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            self?.flushScheduled = false
-            self?.commitPending()
-        }
+        streamCoalescer.request()
     }
 
     /// 批量提交缓冲到对话(先思考后正文,顺序与主会话一致);触发一次 @Observable 变更与一次落盘调度。
@@ -194,32 +246,56 @@ final class SubagentStore: ObservableObject {
         let dirty = dirtySessions
         dirtySessions.removeAll()
         guard !dirty.isEmpty else { return }
-        var jobs: [(UUID, Data)] = []
+        // [阶段 4 · 第四步] blob 双写已停：子代理真源只剩 v2 行级表（conversations/conversation_messages）。
+        // 历史 blob 仅用于「从未写过行级」的旧数据兜底（见 load 的 fallback），不再产生新写入。
         for sid in dirty {
-            guard let data = encodeSnapshot(for: sid) else { continue }
-            jobs.append((sid, data))
-        }
-        let jobsToWrite = jobs
-        ioQueue.async {
-            for (sid, data) in jobsToWrite {
-                SQLiteStore.shared.saveBlob(sessionID: sid, kind: .subagentStore, payload: data)
+            guard let mirrors = mirrorPayload(for: sid) else { continue }
+            SQLiteStore.shared.mirrorSubagentConversations(parentID: sid, conversations: mirrors)
+            #if DEBUG
+            // 写入后自查：行级读回的会话数/消息数应与内存快照一致；不一致说明镜像写漏/写迟。
+            let expectedMsgs = mirrors.reduce(0) { $0 + $1.messages.count }
+            let rows = SQLiteStore.shared.loadSubagentSnapshots(parentID: sid)
+            let actualMsgs = rows.reduce(0) { $0 + $1.messages.count }
+            if rows.count != mirrors.count || actualMsgs != expectedMsgs {
+                AppLogger.shared.error("[SubagentV2] 写入自查不一致 session=\(sid.uuidString.prefix(8)) convs=\(mirrors.count)/\(rows.count) msgs=\(expectedMsgs)/\(actualMsgs)",
+                                       category: "Session")
+            } else {
+                // DEBUG-only 且每次落盘一行：用于验证「blob 停写后行级写入完整」，量小不构成噪音。
+                AppLogger.shared.warn("[SubagentV2] 写入自查通过 session=\(sid.uuidString.prefix(8)) convs=\(rows.count) msgs=\(actualMsgs)",
+                                      category: "Session")
             }
+            #endif
         }
     }
 
-    /// 主线程构造「单个会话」的快照并编码（只含该会话的 cards/conversations）。
-    private func encodeSnapshot(for sessionID: UUID) -> Data? {
-        var sc: [String: [SubagentCard]] = [:]
-        if let list = cards[sessionID] { sc[sessionID.uuidString] = list }
-        var sconv: [String: [String: SubagentConversation]] = [:]
-        if let sub = conversations[sessionID] {
-            var m: [String: SubagentConversation] = [:]
-            for (ik, v) in sub { m[ik.uuidString] = v }
-            sconv[sessionID.uuidString] = m
+    /// [阶段 4] 把某会话下的子代理对话转成存储层镜像输入（主线程读取引用类型后即刻转值类型）。
+    private func mirrorPayload(for sessionID: UUID) -> [SQLiteStore.DomainSubagentMirror]? {
+        guard let sub = conversations[sessionID], !sub.isEmpty else { return [] }
+        let now = Date().timeIntervalSince1970
+        return sub.values.map { conv in
+            let encoder = JSONEncoder()
+            let messages = conv.messages.map { msg in
+                // [阶段 4] 完整消息 JSON：思考段/工具调用/中断标志都随行落库，读取侧可无损还原。
+                let json = (try? encoder.encode(msg)).flatMap { String(data: $0, encoding: .utf8) }
+                return SQLiteStore.DomainSubagentMirror.Message(
+                    id: msg.id,
+                    role: msg.role.rawValue,
+                    text: msg.text,
+                    createdAt: now,
+                    messageJSON: json
+                )
+            }
+            return SQLiteStore.DomainSubagentMirror(
+                id: conv.id,
+                name: conv.name,
+                statusRaw: conv.status.rawValue,
+                createdAt: now,
+                updatedAt: now,
+                messages: messages
+            )
         }
-        let snap = Snapshot(cards: sc, conversations: sconv)
-        return try? JSONEncoder().encode(snap)
     }
+
 
     // MARK: - 头像（仅供主聊天页悬浮条读取）
 
@@ -312,7 +388,10 @@ final class SubagentStore: ObservableObject {
     /// 思考 词元 节流缓冲（与正文共享同一提交窗口，先刷思考后刷正文，顺序同主会话）。
     private var pendingSubagentReasoning: [UUID: [UUID: [(piece: String, index: Int, order: Int)]]] = [:]
     /// 节流调度标志：一个窗口只起一次 sleep 任务（避免每 token 建 Task）。
-    private var flushScheduled = false
+    /// [阶段 4] 流式合批：与主会话共用 `StreamCoalescer`（窗口 100ms，终态 flushNow 立即提交）。
+    private lazy var streamCoalescer = StreamCoalescer(window: 0.1) { [weak self] in
+        self?.commitPending()
+    }
 
     func appendToken(sessionID: UUID, info: SubagentInfo, piece: String) {
         pendingSubagentText[sessionID, default: [:]][info.id, default: ""] += piece

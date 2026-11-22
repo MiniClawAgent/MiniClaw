@@ -32,10 +32,16 @@ extension MessageCollectionView.Coordinator {
         /// 本函数只统一**实现**，不改变各调用点的时间位置。
         func seedHeights(_ scope: SeedScope, rows: [MessageListItem],
                          messages: [RenderMessage], width: CGFloat) {
+            // [2026-11-21 审计 P9] 一次构建块索引，整批播种复用：此前每行都
+            // `blocks.first(where:)` 线性扫描（24 块的消息 × 24 行 ≈ 290 次比较/条）。
+            var blockIndex: [UUID: AssistantBlock] = [:]
+            blockIndex.reserveCapacity(messages.reduce(0) { $0 + $1.blocks.count })
+            for m in messages { for b in m.blocks { blockIndex[b.id] = b } }
             switch scope {
             case .all:
                 for (i, item) in rows.enumerated() {
-                    seedHeight(at: i, item: item, messages: messages, width: width)
+                    seedHeight(at: i, item: item, messages: messages, width: width,
+                               blockIndex: blockIndex)
                 }
             case .inserted(let items):
                 for item in items {
@@ -45,7 +51,7 @@ extension MessageCollectionView.Coordinator {
                     // 若连带剔 memo（`.withMemo`），种子会退化为粗估 ⇒ 上滑抖动（2026-09-06 真机）。
                     layout.invalidateHeight(at: idx, memo: .indexOnly)
                     seedHeight(at: idx, item: item, messages: messages,
-                               width: width, isReseed: true)
+                               width: width, isReseed: true, blockIndex: blockIndex)
                 }
             case .indices(let idxs):
                 guard let layout = viewController?.messageListLayout else { return }
@@ -54,7 +60,7 @@ extension MessageCollectionView.Coordinator {
                 for i in idxs where i >= 0 && i < rows.count
                     && !layout.hasMeasuredHeight(at: i) {
                     seedHeight(at: i, item: rows[i], messages: messages,
-                               width: width, isReseed: true)
+                               width: width, isReseed: true, blockIndex: blockIndex)
                 }
             }
         }
@@ -419,6 +425,14 @@ extension MessageCollectionView.Coordinator {
             (viewController?.collectionView as? NoAnimationCollectionView)?.isApplyingSnapshot = false
             viewController?.collectionView.setNeedsLayout()
 
+            // [2026-11-21] 队列接续时 isProcessing 可能 true→true（旧轮结束与新轮启动发生在同一
+            // runloop，Combine 的 removeDuplicates 把这次翻转吞掉）⇒ updateLastCellBridge 不触发
+            // ⇒ 上一条消息的「回复中」永久残留。每次快照后异步对账一次 active 标志（异步是为了
+            // 不在布局/更新事务里写 @Published）。
+            DispatchQueue.main.async { [weak self] in
+                self?.updateLastCellBridge()
+            }
+
             if let cv = viewController?.collectionView {
                 // [2026-09-13 空白根治] 原在此处的两段补播——「本次新增（inserted）补播」与
                 // 「按缺失条目全扫补播」——**已上移到 `dataSource.apply` 之前**（见上方同名
@@ -665,6 +679,16 @@ extension MessageCollectionView.Coordinator {
                         AppLogger.shared.info(
                             "[Reseed] TAIL-HIT blk=\(bid.uuidString.prefix(8)) h=\(Int(uH)) idx=\(j)",
                             category: "ChatList.Heights")
+                    } else if let attrStr = blk.cachedAttributedString, blk.hasFreshRenderedContent {
+                        // [2026-11-22 空白修复] 统一缓存 MISS 时，旧逻辑「保留流式实测高」，
+                        // 而流式期的实测高可能比终态内容高一行（真机：正文结束到状态行 ~52pt 空白）。
+                        // 终态只发生一次，这里用与初始播种同源的精确测量补算，避免把流式中间态高度留成终态。
+                        let measured = Self.measureAttributedStringHeight(attrStr, width: textWidth)
+                        layout.invalidateHeight(at: j, memo: .indexOnly)
+                        layout.setPrecalcHeight(measured + 4, provenance: "precalc.tailRemeasure", at: j)
+                        AppLogger.shared.info(
+                            "[Reseed] TAIL-MISS-REMEASURE blk=\(bid.uuidString.prefix(8)) idx=\(j) h=\(Int(measured))",
+                            category: "ChatList.Heights")
                     } else {
                         AppLogger.shared.info(
                             "[Reseed] TAIL-MISS-KEEP blk=\(bid.uuidString.prefix(8)) idx=\(j)（保留实测高）",
@@ -683,12 +707,14 @@ extension MessageCollectionView.Coordinator {
 
         private func seedHeight(at i: Int,item: MessageListItem,
                                 messages: [RenderMessage],width: CGFloat,
-                                isReseed: Bool = false) {
+                                isReseed: Bool = false,
+                                blockIndex: [UUID: AssistantBlock]? = nil) {
             guard let layout = viewController?.messageListLayout,let vm else { return }
             let cvWidth = width
             // Register the stable
             // estimate is a coarse char-count heuristic (±13–52pt offY),
-            let contentKey = Self.contentKey(for: item,messages: messages,messageIndex: messageIndex)
+            let contentKey = Self.contentKey(for: item,messages: messages,messageIndex: messageIndex,
+                                             blockIndex: blockIndex)
             layout.setContentKey(contentKey,at: i)
             // Content-aware spacing policy — must run
             // 2026-07-21). Mirrors BridgedAssistantFooter's sections.
@@ -716,14 +742,40 @@ extension MessageCollectionView.Coordinator {
 
             }
 
+            // [2026-11-21 空白治本] 无可见文本的块渲染时什么都不画，任何来源的高度都是空白。
+            // 必须在所有播种分支之前拦截（item.memo / measured memo / 估高都会给它高度）。
+            if case .assistantBlock(let mid, let bid) = item {
+                let block = blockIndex?[bid]
+                    ?? messages.first(where: { $0.id == mid })?.blocks.first(where: { $0.id == bid })
+                if let block, block.kind == .text, !block.hasVisibleText {
+                    layout.setEstimatedHeight(0, provenance: "est.invisible", at: i)
+                    return
+                }
+            }
+
             // 守卫语义 = 旧三字典的「仅实测高度跳过」。合并字典后
             // cachedHeight 对 estimated/precalc 也返回值，若用它挡守卫，
             // 流式文本块的首帧估高会永久冻结（重播种被跳过），正文
             // 停在首帧高度与下方内容重叠（2026-09-05 回归）。
             guard !layout.hasMeasuredHeight(at: i) else { return }
 
-            if let memo = layout.measuredHeight(forKey: contentKey,width: cvWidth) {
+            // [2026-11-21 修复裁尾] 计划高度模式下，正文块**不采信**屏上自测的 measured memo：
+            // 真机日志实测同一块 `1286/measured` vs `1302/precalc`（少 16pt），
+            // 再进会话时种子优先用 memo ⇒ 尾行被裁；杀进程清空 memo 后反而不裁。
+            let plannedTextBlock = MessageListLayout.plannedHeightsOnlyEnabled
+                && contentKey.hasPrefix("b:")
+            if !plannedTextBlock,
+               let memo = layout.measuredHeight(forKey: contentKey,width: cvWidth) {
                 layout.setPrecalcHeight(memo,provenance: "precalc.memo",at: i)
+                return
+            }
+            // [2026-11-21 阶段 3] item 级学习高度：用户气泡/头/尾等无独立测量器的条目，
+            // 用上次实测落盘值直接播种（重进会话不再估算→修正）。
+            // [2026-11-21] item 学习只服务用户气泡/头/尾；正文块高度必须由测量服务决定，
+            // 否则旧学到的值（含「无可见文本块」的 40pt）会抢先播种，直接变成屏上空白。
+            if !contentKey.hasPrefix("b:"),
+               let learned = ItemHeightMemory.shared.height(forKey: contentKey, width: cvWidth) {
+                layout.setPrecalcHeight(learned, provenance: "item.memo", at: i)
                 return
             }
 
@@ -780,6 +832,15 @@ extension MessageCollectionView.Coordinator {
 
                 switch block.kind {
                 case .text:
+                    // [2026-11-21 空白修复] 无可见文本的块（只含协议标记/空行）渲染时什么都不画，
+                    // 但旧逻辑仍给 36~40pt 估算高度 ⇒ 每块留一条 20–40pt 空白，多个叠起来就是
+                    // 真机看到的「大片空白」。这类块高度必须归零。
+                    if !block.hasVisibleText {
+                        layout.setEstimatedHeight(0, provenance: "est.invisible", at: i)
+                        return
+                    }
+                    // [2026-11-21 阶段 2] 优先用测量服务的落盘高度：与屏上渲染同源、
+                    // 冷启动零重测。没有命中才走下面的旧管线（CT/统一缓存等）。
                     // [2026-09-11 尾部行裁切修复] 陈旧渲染结果**不得**用于精确 precalc：
                     // 它按旧（短）内容算高 → 矮值播种 → 尾部行被裁，且会以「当前内容」
                     // 为 key 回写统一高度缓存形成跨会话污染（重进会话继续命中）。
@@ -920,9 +981,16 @@ extension MessageCollectionView.Coordinator {
 
         func reconfigureVisibleCells() {
             var snapshot = dataSource.snapshot()
-            let items = snapshot.itemIdentifiers
-            guard !items.isEmpty else { return }
-            snapshot.reconfigureItems(items)
+            let all = snapshot.itemIdentifiers
+            guard !all.isEmpty else { return }
+            // [2026-11-21] 本方法名为"可见"却重配全表：每次拖动 settle 都让 100+ 个 cell
+            // 丢掉高度缓存重新测量，表现为松手卡顿 + 高度收敛跳动（审计 P5）。
+            // 只重配真正可见的 item；需要全表失效时走 reconfigureAllCells()。
+            let visible = (viewController?.collectionView.indexPathsForVisibleItems ?? [])
+                .sorted()
+                .compactMap { $0.item < all.count ? all[$0.item] : nil }
+            guard !visible.isEmpty else { return }
+            snapshot.reconfigureItems(visible)
             (viewController?.collectionView as? NoAnimationCollectionView)?.isApplyingSnapshot = true
             dataSource.apply(snapshot,animatingDifferences: false)
             (viewController?.collectionView as? NoAnimationCollectionView)?.isApplyingSnapshot = false

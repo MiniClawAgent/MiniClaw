@@ -91,14 +91,15 @@ struct AssistantStatusRow: View {
     let wasStopped: Bool
     let wasInterrupted: Bool
     let taskElapsedSeconds: Double?
+    /// [2026-11-20] 本轮完成时的输出速度快照（tok/s）；nil 时不显示。
+    var outputSpeedTPS: Double? = nil
     let isStreaming: Bool
     let isPaused: Bool
-    /// 流式呼吸点（消息级路径传入；块级路径恒 false 不显示流式态）
-    var replyDotDimmed: Bool = false
     /// 智能体名（开源参考实现 TypingIndicator 文案用）
     var agentName: String = "MiniClaw"
 
-    @State private var dotDimmed = false
+    /// 回复中指示器旋转状态（0° → 360° 线性循环）。
+    @State private var replySpinning = false
     /// 三点弹跳（开源参考实现对齐：easeInOut 0.4s 错峰 0.15s，offset -3↔1）
 
     var body: some View {
@@ -120,17 +121,20 @@ struct AssistantStatusRow: View {
             }
             .padding(.top, 2)
         } else if isStreaming {
-            // 2026-09-05 TopFlow定稿：与主会话统一——黄色圆内绿色呼吸点 +「回复中」。
+            // 2026-11-20：与主会话统一——旋转的缺口环形 +「回复中」。
             HStack(spacing: 5) {
-                ZStack {
-                    Circle()
-                        .fill(Color.yellow)
-                        .frame(width: 10, height: 10)
-                    Circle()
-                        .fill(Color.green)
-                        .frame(width: 4, height: 4)
-                        .opacity(replyDotDimmed ? 0.2 : 1)
-                }
+                Circle()
+                    .trim(from: 0, to: 0.72)
+                    .stroke(Color.green, style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                    .frame(width: 8.5, height: 8.5)
+                    .rotationEffect(.degrees(replySpinning ? 360 : 0))
+                    .frame(width: 10, height: 10)
+                    .onAppear {
+                        replySpinning = false
+                        withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) {
+                            replySpinning = true
+                        }
+                    }
                 Text(String(localized: "replying"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -167,8 +171,19 @@ struct AssistantStatusRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 elapsedSuffix
+                speedSuffix
             }
             .padding(.top, 2)
+        }
+    }
+
+    /// [2026-11-20] 速度快照后缀：` · 200tok/s`（只在已完成且样本有效时出现，终态固定）。
+    @ViewBuilder
+    private var speedSuffix: some View {
+        if let tps = outputSpeedTPS, tps > 0 {
+            Text(" · \(Int(tps.rounded()))tok/s")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

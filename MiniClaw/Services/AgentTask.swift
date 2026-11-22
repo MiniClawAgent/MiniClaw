@@ -47,6 +47,10 @@ struct AgentTask: Codable, Identifiable {
     var loopIteration: Int
     /// 某条助手气泡的 ID：暂停/恢复时续写同一气泡，避免生成第二个回复气泡。
     var assistantMessageID: UUID?
+    /// [2026-11-21 审计 L7] 本轮 history 对应的 session 消息 id（与 messages 一一对应），
+    /// 自动压缩用它定位锚点。此前只在内存里存在 ⇒ 冷恢复后续跑时锚点恒 nil，
+    /// 压缩摘要永远写不回会话，长会话反复压缩烧 token。可选类型兼容旧检查点。
+    var historySourceIDs: [UUID]?
     /// 最后更新时间（用于排查与排序）。
     var updatedAt: Date
 
@@ -59,6 +63,7 @@ struct AgentTask: Codable, Identifiable {
         pendingUserInputs: [String],
         loopIteration: Int,
         assistantMessageID: UUID?,
+        historySourceIDs: [UUID]? = nil,
         updatedAt: Date = Date()
     ) {
         self.id = id
@@ -69,6 +74,7 @@ struct AgentTask: Codable, Identifiable {
         self.pendingUserInputs = pendingUserInputs
         self.loopIteration = loopIteration
         self.assistantMessageID = assistantMessageID
+        self.historySourceIDs = historySourceIDs
         self.updatedAt = updatedAt
     }
 }

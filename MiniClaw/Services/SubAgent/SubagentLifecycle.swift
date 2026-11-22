@@ -2,7 +2,7 @@ import Foundation
 
 /// 子代理生命周期管理（关闭等跨组件操作收口）。
 /// 按用户纪律归入 `Services/SubAgent/` 文件夹：子代理相关的配置与方法统一在此维护。
-/// 被 `close-subagent` 工具（引擎保留工具）与 UI 长按删除共用，两条路径行为一致。
+/// 被 `close_subagent` 工具（引擎保留工具）与 UI 长按删除共用，两条路径行为一致。
 enum SubagentLifecycle {
 
     /// 关闭一个子代理：取消运行中的引擎 → 移除复用记录（防「关闭后又复用」）→
@@ -28,6 +28,10 @@ enum SubagentLifecycle {
 
         // 4. 移除头像卡片 + 对话（落盘 subagent_store.json），与用户长按删除同一方法。
         SubagentStore.shared.removeSubagent(sessionID: sessionID, subagentID: subagentID)
+
+        // 4.5 [阶段 4] 同步清 v2 镜像行：关闭后 `conversations(kind=subagent)` 不应再有该代理，
+        // 否则重启后从镜像读回「已关闭」的子代理（与 Store/Registry 语义不一致）。
+        SQLiteStore.shared.deleteSubagentMirror(subagentID: subagentID)
 
         // 5. 释放该子代理独占的浏览器标签组（防止残留占资源）。
         // [2026-09-15 体系统一] 原为 BrowserContextManager.destroy（旧上下文体系，已删）；

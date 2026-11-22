@@ -964,7 +964,9 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
                     let driftTs = CFAbsoluteTimeGetCurrent()
                     if driftTs - Self.attachSizeDriftLastLogAt >= 1.0 {
                         Self.attachSizeDriftLastLogAt = driftTs
+if DiagnosticsGate.isEnabled {
                         AppLogger.shared.warning("[Stage0][M14] 附件视图尺寸漂移 driftHits=\(Self.attachSizeDriftCount) kind=\(type(of: attachment)) driftW=\(String(format: "%+.1f", driftW)) driftH=\(String(format: "%+.1f", driftH)) viewW=\(String(format: "%.1f", view.frame.width)) rectW=\(String(format: "%.1f", boundingRect.width)) viewH=\(String(format: "%.1f", view.frame.height)) rectH=\(String(format: "%.1f", boundingRect.height)) tcW=\(String(format: "%.1f", self.textContainer.size.width)) — 复用路径不更新尺寸，附件可能压到相邻文字", category: "ChatList.CellMetrics")
+                    }
                     }
                 }
                 #endif
@@ -1333,6 +1335,7 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
                 }
             }
         }
+
         let previousHeight = lastComputedHeight
         if abs(newHeight-previousHeight) <= 1 {
             lastSizedStorageFingerprint = ContentFingerprint.of(textStorage.string)

@@ -50,7 +50,7 @@ final class MemoryIndexer: @unchecked Sendable {
     ///   - topK: 最多返回条数
     func search(keyword: String, scope: MemorySearchScope = .all, topK: Int = 8) async -> [String] {
         // 设置快照：后台线程不裸读 SettingsStore（2026-08-13 竞争修复）。
-        let settings = await SettingsStore.shared.snapshot()
+        let settings = SettingsStore.shared.snapshot()
         // 记忆总开关关闭时直接走纯关键词检索（无向量、无 embedding 调用）。
         guard settings.memory.isEnabled else {
             return keywordSearch(keyword: keyword, scope: scope)
@@ -83,7 +83,7 @@ final class MemoryIndexer: @unchecked Sendable {
     /// 先确保索引就绪（内部会做 embedding 端点真实探测），再返回状态；开关未开/不可用时返回 false。
     func isEmbeddingAvailable() async -> Bool {
         // 设置快照：后台线程不裸读 SettingsStore（2026-08-13 竞争修复）。
-        let settings = await SettingsStore.shared.snapshot()
+        let settings = SettingsStore.shared.snapshot()
         guard settings.memory.isEnabled,
               settings.memory.embeddingEnabled else { return false }
         await ensureIndex()

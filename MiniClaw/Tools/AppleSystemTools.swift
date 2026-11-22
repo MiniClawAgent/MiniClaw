@@ -5,11 +5,11 @@ import NaturalLanguage
 import UserNotifications
 
 struct AppleNotificationTool: AgentTool {
-    let name = "apple-notification"
+    let name = "apple_notification"
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "apple-notification",
+            name: "apple_notification",
             description: String(localized: "send_local_notification"),
             parameters: JSONSchema(
                 type: "object",
@@ -45,14 +45,14 @@ struct AppleNotificationTool: AgentTool {
     }
 }
 
-// MARK: - 14. apple-open (UIKit UIApplication)
+// MARK: - 14. apple_open (UIKit UIApplication)
 
 struct AppleOpenTool: AgentTool {
-    let name = "apple-open"
+    let name = "apple_open"
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "apple-open",
+            name: "apple_open",
             description: String(localized: "apple_open_tool_desc"),
             parameters: JSONSchema(
                 type: "object",
@@ -83,14 +83,14 @@ struct AppleOpenTool: AgentTool {
     }
 }
 
-// MARK: - 14b. open-in-safari (显式外部 Safari 打开)
+// MARK: - 14b. open_in_safari (显式外部 Safari 打开)
 
 struct SafariOpenTool: AgentTool {
-    let name = "open-in-safari"
+    let name = "open_in_safari"
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "open-in-safari",
+            name: "open_in_safari",
             description: String(localized: "safari_open_tool_desc"),
             parameters: JSONSchema(
                 type: "object",
@@ -116,27 +116,27 @@ struct SafariOpenTool: AgentTool {
     }
 }
 
-// MARK: - 15. apple-photos (Photos)
+// MARK: - 15. apple_photos (Photos)
 
-// 注：apple-photos 的真实现已迁至 PhotosTools.swift（此处占位实现已删除）。
+// 注：apple_photos 的真实现已迁至 PhotosTools.swift（此处占位实现已删除）。
 
 // MARK: - 16. apple-player (AVFoundation)
 
 // 注：apple-player 已移除——App 内没有持久播放器实例，其能力已被已注册的
-// `apple-speak`（TTS 朗读）与新增的 `apple-media`（系统播放控制）覆盖。
+// `apple_speak`（TTS 朗读）与新增的 `apple_media`（系统播放控制）覆盖。
 
-// MARK: - 17. apple-reminders (EventKit)
+// MARK: - 17. apple_reminders (EventKit)
 
-// 注：apple-reminders 的真实现已迁至 ReminderTools.swift（此处占位实现已删除）。
+// 注：apple_reminders 的真实现已迁至 ReminderTools.swift（此处占位实现已删除）。
 
-// MARK: - 18. apple-speak (AVSpeechSynthesizer)
+// MARK: - 18. apple_speak (AVSpeechSynthesizer)
 
 struct AppleSpeakTool: AgentTool {
-    let name = "apple-speak"
+    let name = "apple_speak"
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "apple-speak",
+            name: "apple_speak",
             description: String(localized: "tts_tool_desc"),
             parameters: JSONSchema(
                 type: "object",
@@ -168,13 +168,13 @@ struct AppleSpeakTool: AgentTool {
     }
 }
 
-// MARK: - 19. apple-speech (Speech)
+// MARK: - 19. apple_speech (Speech)
 
-// 注：apple-speech 的真实现已迁至 SpeechTools.swift（此处占位实现已删除）。
+// 注：apple_speech 的真实现已迁至 SpeechTools.swift（此处占位实现已删除）。
 
-// MARK: - 20. apple-vision (Vision)
+// MARK: - 20. apple_vision (Vision)
 
-// 注：apple-vision 的真实现就在 MediaTools.swift 的 `VisionAnalyzeTool`（原名
+// 注：apple_vision 的真实现就在 MediaTools.swift 的 `VisionAnalyzeTool`（原名
 // vision_analyze，统一到 apple- 前缀族后更名并迁入 builtinFactories），
 // 此处不再保留任何占位——避免模型看到两个功能重复的工具。
 

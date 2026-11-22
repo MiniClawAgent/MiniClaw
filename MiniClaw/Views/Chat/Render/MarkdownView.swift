@@ -94,6 +94,9 @@ final class MarkdownRenderCache {
         touch(key)  // LRU 续期（2026-09-11 审计发现：日志化改造时遗失 touch，缓存退化为 FIFO——已恢复）
         let now = CFAbsoluteTimeGetCurrent()
         if let t = hitLogAt[key],now-t < 1.0 { return }
+        // [2026-11-21 审计 P10] 节流表只增不删：key 随内容增长，长跑下无界。超过 512 条直接清空
+        // （它只影响日志节流，清空的代价仅为下一轮可能多打几条 HIT）。
+        if hitLogAt.count > 512 { hitLogAt.removeAll(keepingCapacity: true) }
         hitLogAt[key] = now
         Self.cacheLogger.info("[RC] HIT-\(kind) key=\(key)")
     }
@@ -147,6 +150,7 @@ final class MarkdownRenderCache {
     private static var m6Miss: [Int: Int] = [:]
     private static var m6LastLogAt: CFAbsoluteTime = 0
     private static func noteM6(width: Int,hit: Bool) {
+        guard DiagnosticsGate.isEnabled else { return }
         if hit { m6Hit[width,default: 0] &+= 1 } else { m6Miss[width,default: 0] &+= 1 }
         let now = CFAbsoluteTimeGetCurrent()
         guard now-m6LastLogAt >= 5.0 else { return }
@@ -564,7 +568,7 @@ struct MarkdownView: UIViewRepresentable {
         // 同口径（剔除语法符/数字行，宁漏不误）。
         // [2026-09-13 终态收敛·治本] 原判据要求 `markdown == lastMarkdown`（"内容没变、
         // 只是显示落后"）。**漏了一类真机形态**：最后一段正文是在**最后一个工具轮之后**才写出的
-        //（`… → shell-execute → 最终总结`），它在流式期被**正常**渲染过一次 —— 那一刻内容
+        //（`… → shell_execute → 最终总结`），它在流式期被**正常**渲染过一次 —— 那一刻内容
         // 确实只有那么长（真机停在 `![](miniclaw`，即 offset ~140/197）；随后流结束、内容不再
         // 增长 ⇒ 既没有新 markdown 触发的更新，也不满足任何"脏态"条件 ⇒ **没人再喊一次**，
         // storage 永久停在中间快照，直到退出重进（终态路径重渲一次才正常）。
@@ -1724,6 +1728,7 @@ struct MarkdownView: UIViewRepresentable {
     private static var m6bCounts: [String: [Int: Int]] = [:]
     private static var m6bLastLogAt: CFAbsoluteTime = 0
     static func noteCachedSizes(kind: String,width: Int,remaining: [Int] = []) {
+        guard DiagnosticsGate.isEnabled else { return }
         m6bCounts[kind,default: [:]][width,default: 0] &+= 1
         let now = CFAbsoluteTimeGetCurrent()
         guard now-m6bLastLogAt >= 5.0 else { return }
@@ -1765,6 +1770,7 @@ struct MarkdownView: UIViewRepresentable {
     private static var m5LastLogAt: CFAbsoluteTime = 0
     @discardableResult
     static func noteM5(site: String,ms: Double) -> Double {
+        guard DiagnosticsGate.isEnabled else { return ms }
         m5Count[site,default: 0] &+= 1
         m5Ms[site,default: 0] += ms
         let now = CFAbsoluteTimeGetCurrent()
@@ -1805,6 +1811,7 @@ struct MarkdownView: UIViewRepresentable {
         // [假阳修正 2026-09-17] 离屏测量实例（`cellH=-1`，没挂进任何 cell）**不计入**：
         // 它不上屏，`tailCut` 对它没有意义（真机实证两条 `⚠BAD` 都是这个形状）。
         guard attached else { return }
+        guard DiagnosticsGate.isEnabled else { return }
         m20Total &+= 1
         var d = m20ByPath[path] ?? [:]
         d["n",default: 0] &+= 1

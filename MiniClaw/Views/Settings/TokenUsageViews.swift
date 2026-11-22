@@ -225,7 +225,12 @@ struct SessionTokenUsageView: View {
                     }
 
                     Section(String(localized: "agent_loop")) {
-                        UsageRow(label: String(localized: "total_loop_count"), value: "\(d.agentLoops)", color: .red)
+                        // [2026-11-21] 由单一「总循环次数」改为「xxx轮xxx步」：
+                        // 轮 = 用户发出并完成回复的回合（按会话内用户消息计数）；
+                        // 步 = 引擎累计的模型调用次数（原 agentLoops，口径不变）。
+                        UsageRow(label: String(localized: "total_loop_count"),
+                                 value: loopRoundsSteps(steps: d.agentLoops),
+                                 color: .red)
                     }
                 } else {
                     Section {
@@ -320,7 +325,7 @@ struct SessionTokenUsageView: View {
             }
             .padding(.vertical, 4)
             UsageRow(label: String(localized: "cache_reads"), value: compact(d.cachedRead ?? 0), color: .purple)
-            UsageRow(label: String(localized: "cache_write"), value: compact(d.cachedWrite ?? 0), color: .indigo)
+            UsageRow(label: String(localized: "cache_write"), value: compact(cacheWriteValue(d)), color: .indigo)
         } header: {
             Text(String(localized: "cache_session_total"))
         }
@@ -370,10 +375,24 @@ struct SessionTokenUsageView: View {
         }
     }
 
+    /// [2026-11-21] 「xxx轮xxx步」：轮 = 用户发出并完成回复的回合（按会话内用户消息计数）；
+    /// 步 = 引擎累计的模型调用次数（原 agentLoops 口径不变）。
+    private func loopRoundsSteps(steps: Int) -> String {
+        let rounds = session.messages.filter { $0.role == .user }.count
+        return String(format: String(localized: "loop_rounds_steps"), "\(rounds)", "\(steps)")
+    }
+
     private func sessionHitRate(_ d: SessionTokenUsageData) -> String {
         guard d.input > 0 else { return "—" }
         let cr = d.cachedRead ?? 0
         return String(format: "%.1f%%", Double(cr) / Double(d.input) * 100)
+    }
+
+    /// [2026-11-21] 缓存写入展示值：口径与解析层/全局页同源。
+    /// 上游只报命中（或旧数据没有写入字段）时，用「输入 − 命中」估算本次新写入的 token。
+    private func cacheWriteValue(_ d: SessionTokenUsageData) -> Int {
+        TokenUsageTracker.cachedWriteValue(input: d.input, cachedRead: d.cachedRead ?? 0,
+                                           reportedWrite: d.cachedWrite ?? 0)
     }
 
     /// [2026-09-15 DSH 对齐] 输出吞吐 = **ΣdecodeTokens ÷ ΣdecodeMs**（求和后相除的 token 加权聚合，

@@ -9,25 +9,25 @@ import UserNotifications
 
 // 注：apple-alarm 已移除——iOS 没有第三方读写系统闹钟的公开 API
 // （macOS/快捷指令侧另有通路，iOS 照搬不了）。
-// 定时提醒需求走 `apple-notification`（本地通知）或 `apple-reminders`。
+// 定时提醒需求走 `apple_notification`（本地通知）或 `apple_reminders`。
 
 // MARK: - 2. apple-bluetooth (CoreBluetooth)
 
 // 注：apple-bluetooth 已移除——BLE 中心态机（扫描/连接/特征读写/订阅）工作量大，
 // v1 用不上，且会额外索取蓝牙权限、易引审核问询。
 
-// MARK: - 3. apple-calendar (EventKit)
+// MARK: - 3. apple_calendar (EventKit)
 
-// 注：apple-calendar 的真实现已迁至 CalendarTools.swift（此处占位实现已删除）。
+// 注：apple_calendar 的真实现已迁至 CalendarTools.swift（此处占位实现已删除）。
 
-// MARK: - 4. apple-clipboard (UIKit UIPasteboard)
+// MARK: - 4. apple_clipboard (UIKit UIPasteboard)
 
 struct AppleClipboardTool: AgentTool {
-    let name = "apple-clipboard"
+    let name = "apple_clipboard"
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "apple-clipboard",
+            name: "apple_clipboard",
             description: String(localized: "clipboard_tool_desc"),
             parameters: JSONSchema(
                 type: "object",
@@ -63,14 +63,14 @@ struct AppleClipboardTool: AgentTool {
     }
 }
 
-// MARK: - 5. apple-device (UIKit UIDevice)
+// MARK: - 5. apple_device (UIKit UIDevice)
 
 struct AppleDeviceTool: AgentTool {
-    let name = "apple-device"
+    let name = "apple_device"
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "apple-device",
+            name: "apple_device",
             description: String(localized: "device_info_tool_desc"),
             parameters: JSONSchema(
                 type: "object",

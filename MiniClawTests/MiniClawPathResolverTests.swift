@@ -114,7 +114,7 @@ final class MiniClawPathResolverTests: XCTestCase {
     // MARK: - 5 resolveAgentPath 兼容回落（改造前后行为一致）
 
     func testResolveAgentPathRootStillResolvesToFlatRoot() throws {
-        // ① `/var/MiniClaw/` 根：miniclaw-debug 不传 path 时列根目录依赖它
+        // ① `/var/MiniClaw/` 根：miniclaw_debug 不传 path 时列根目录依赖它
         let root = try FileSystemManager.shared.resolveAgentPath("/var/MiniClaw/")
         XCTAssertEqual(root.standardizedFileURL.path,
                        FileSystemManager.shared.miniClawRoot.standardizedFileURL.path)

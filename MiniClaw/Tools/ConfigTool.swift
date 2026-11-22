@@ -1,16 +1,16 @@
 import Foundation
 
-// MARK: - miniclaw-config Tool（对齐 spec 9.2）
+// MARK: - miniclaw_config Tool（对齐 spec 9.2）
 
-/// 让 Agent 通过 Tool Protocol 读写运行时配置，等价于 spec 的 `miniclaw-config` 工具。
+/// 让 Agent 通过 Tool Protocol 读写运行时配置，等价于 spec 的 `miniclaw_config` 工具。
 /// 子命令：get / set / add / audit-list / audit-revert / list-topics / topic-help
 struct ConfigTool: AgentTool {
-    let name = "miniclaw-config"
+    let name = "miniclaw_config"
 
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(
-            name: "miniclaw-config",
+            name: "miniclaw_config",
             description: String(localized: "config_tool_desc"),
             parameters: JSONSchema(
                 type: "object",
@@ -230,7 +230,14 @@ struct ConfigTool: AgentTool {
     private func loadDomainObject(topic: String) -> [String: Any]? {
         let s = SettingsStore.shared.settings
         switch topic {
-        case "envvars":     return enc(s.envvars)
+        case "envvars":
+            // [2026-11-21 D5] 机密值绝不进入模型上下文：读接口只返回空值。
+            let masked = s.envvars.map { v -> EnvVariable in
+                var c = v
+                if c.isSecret { c.value = "" }
+                return c
+            }
+            return enc(masked)
         case "soul":        return enc(s.soul)
         case "session":     return enc(s.session)
         case "chat":        return enc(s.chat)

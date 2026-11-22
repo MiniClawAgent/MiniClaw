@@ -288,6 +288,9 @@ public final class MessageListLayout: UICollectionViewLayout {
     private var totalHeight: CGFloat = 0
     /// 上次上报的贴底垫高（仅用于探针去重，避免每次布局刷一条日志）
     private var lastReportedTotal: CGFloat = -1
+    /// [2026-11-21 审计 P8] 上一次 [Geom] 打点时每行的高度。只为"只打变化的行"，
+    /// 避免每次布局对 100+ 行各做一次 String(format:) + 拼 2KB 日志。
+    private var lastReportedHeights: [CGFloat] = []
     /// 贴底/几何专用日志（不参与诊断静默，见使用处说明）。
     private static let bottomPadLogger = AppLogger(category: "BottomPad")
 
@@ -296,6 +299,24 @@ public final class MessageListLayout: UICollectionViewLayout {
         let width = collectionView?.bounds.width ?? 0
         return CGSize(width: width,height: totalHeight)
     }
+
+    /// [2026-11-21 阶段 3] 「正文块只认计划高度」实验开关。
+    /// 由哨兵文件 `logs/.planner-only-on` 打开（DEBUG）；打开后：
+    ///  · PLAF 不再改写正文块高度；
+    ///  · `shouldInvalidateLayout(forPreferredLayoutAttributes:)` 对正文块恒返回 false。
+    /// 高度来源只剩 seed（测量服务落盘值 / 旧估算兜底）。
+    static var plannedHeightsOnlyEnabled: Bool = {
+        #if DEBUG
+        // 默认开启；存在 `.planner-off` 时回退到旧的 cell 自适应路径（故障排查用）。
+        let off = FileManager.default.fileExists(
+            atPath: AppLogger.shared.logsDirectory.appendingPathComponent(".planner-off").path)
+        return !off
+        #else
+        // [2026-11-21 阶段 3] Release 同样启用：终态正文块只认计划高度。
+        return true
+        #endif
+    }()
+
 
     public override func prepare() {
         let t0 = CACurrentMediaTime()
@@ -403,14 +424,27 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 之前打在赋值前，`total` 显示的是上一轮的值，导致误判为"contentSize 虚高"。
         if abs(totalHeight - lastReportedTotal) > 1 {
             lastReportedTotal = totalHeight
-            var pieces: [String] = []
-            for idx in 0..<itemAttributes.count {
-                let e = currentEntry(at: idx)
-                pieces.append("\(idx):h=\(String(format: "%.0f", itemAttributes[idx].frame.height))"
-                              + "/\(e?.source.rawValue ?? "nil")")
+            let count = itemAttributes.count
+            if lastReportedHeights.count != count {
+                // 行数变化（新增/删除消息）时全部视为变化，但下面的条数上限仍然生效。
+                lastReportedHeights = Array(repeating: -1, count: count)
             }
+            var pieces: [String] = []
+            var changed = 0
+            for idx in 0..<count {
+                let h = itemAttributes[idx].frame.height
+                guard abs(h - lastReportedHeights[idx]) > 0.5 else { continue }
+                changed += 1
+                lastReportedHeights[idx] = h
+                if pieces.count < 60 {
+                    let e = currentEntry(at: idx)
+                    pieces.append("\(idx):h=\(String(format: "%.0f", h))"
+                                  + "/\(e?.source.rawValue ?? "nil")")
+                }
+            }
+            let more = changed > pieces.count ? " …(+\(changed - pieces.count))" : ""
             Self.bottomPadLogger.info(
-                "[Geom] bh=\(String(format: "%.0f", cv.bounds.height)) contentH=\(String(format: "%.0f", y)) total=\(String(format: "%.0f", totalHeight)) items=\(itemCount) offY=\(String(format: "%.0f", collectionView?.contentOffset.y ?? .nan)) adjT=\(String(format: "%.0f", cv.adjustedContentInset.top)) adjB=\(String(format: "%.0f", cv.adjustedContentInset.bottom)) ‖ \(pieces.joined(separator: " "))")
+                "[Geom] bh=\(String(format: "%.0f", cv.bounds.height)) contentH=\(String(format: "%.0f", y)) total=\(String(format: "%.0f", totalHeight)) items=\(itemCount) changed=\(changed) offY=\(String(format: "%.0f", collectionView?.contentOffset.y ?? .nan)) adjT=\(String(format: "%.0f", cv.adjustedContentInset.top)) adjB=\(String(format: "%.0f", cv.adjustedContentInset.bottom)) ‖ \(pieces.joined(separator: " "))\(more)")
         }
         #if DEBUG
         // [Stage 0 · M13] **帧重叠终审探针**（只观测，不改返回值、不改几何）。
@@ -728,11 +762,57 @@ public final class MessageListLayout: UICollectionViewLayout {
     private static var gateBypassLastLogAt: CFAbsoluteTime = 0
     #endif
 
+    #if DEBUG
+    // [阶段 3 · V2/V3] PLAF 计数：`should` 调用/返回 true 的次数（按内容键前缀），
+    // 以及 `.measured` 写入次数。仅 `DiagnosticsGate` 打开时统计与打日志，零常态开销。
+    private static var diagShouldCalls = 0
+    private static var diagShouldTrue = 0
+    private static var diagTrueByPrefix: [String: Int] = [:]
+    private static var diagMeasuredWrites = 0
+    private static var diagPlafLastLog: CFAbsoluteTime = 0
+
+    private static func notePLAFShould(prefix: String?, returns isTrue: Bool) {
+        guard DiagnosticsGate.isEnabled else { return }
+        diagShouldCalls &+= 1
+        if isTrue {
+            diagShouldTrue &+= 1
+            let p = prefix?.prefix(2) ?? "nil"
+            diagTrueByPrefix[String(p), default: 0] &+= 1
+        }
+        let now = CFAbsoluteTimeGetCurrent()
+        guard now - diagPlafLastLog >= 2.0 else { return }
+        diagPlafLastLog = now
+        let byPrefix = diagTrueByPrefix.sorted { $0.value > $1.value }
+            .prefix(6).map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+        AppLogger.shared.info("[PLAF] calls=\(diagShouldCalls) true=\(diagShouldTrue) byPrefix{\(byPrefix)} measuredWrites=\(diagMeasuredWrites)",
+                              category: "ChatList.PLAF")
+    }
+
+    private static func notePLAFMeasuredWrite() {
+        guard DiagnosticsGate.isEnabled else { return }
+        diagMeasuredWrites &+= 1
+    }
+    #endif
+
     public override func shouldInvalidateLayout(
         forPreferredLayoutAttributes preferredAttributes: UICollectionViewLayoutAttributes,
         withOriginalAttributes originalAttributes: UICollectionViewLayoutAttributes
     ) -> Bool {
         let index = preferredAttributes.indexPath.item
+        if Self.plannedHeightsOnlyEnabled, !isStreamingCell(index),
+           let key = contentKey(at: index), key.hasPrefix("b:") {
+            // [2026-11-22 空白修复] 终态块默认恒等（不采信 cell 自适应），但**大幅偏差**必须放行：
+            // 折叠/展开思考、图片异步加载完成等「终态内容尺寸真实变化」会带来 >20pt 的差值，
+            // 若继续拦截，旧高度就成为永久空白（真机实证：思考折叠后影像上方残留 ~90pt）。
+            // 小差值（≤20pt）仍拦截，避免滚动/复用时的高度抖动回潮。
+            let delta = abs(preferredAttributes.size.height - originalAttributes.size.height)
+            if delta <= 20 {
+                #if DEBUG
+                Self.notePLAFShould(prefix: contentKey(at: index), returns: false)
+                #endif
+                return false
+            }
+        }
         let prefH = preferredAttributes.size.height
         let origH = originalAttributes.size.height
 
@@ -855,6 +935,9 @@ public final class MessageListLayout: UICollectionViewLayout {
         } else {
             mustInvalidate = delta>0.5
         }
+        #if DEBUG
+        Self.notePLAFShould(prefix: contentKey(at: index), returns: mustInvalidate)
+        #endif
         if mustInvalidate && delta>100 {
             // [2026-09-09] key 从 2 字符前缀扩为完整 contentKey（含 messageId/blockId/
             // contentCount）——高度裁切类「丢字」复盘时直接指认块，不再需要反查。
@@ -924,7 +1007,17 @@ public final class MessageListLayout: UICollectionViewLayout {
         // [2026-09-12 写入口收敛] 写入统一走 `setEntry`（优先级 + 有限非负闸门单一入口），
         // 不再直接对字典赋值 —— 此处曾是绕过闸门的「第四写入口」，9-09 的 -40 负高度
         // （SwiftUI hosting 损坏测量）就是从这里回流进布局的。
-        if !setEntry(newH, source: .measured, at: index) {
+        #if DEBUG
+        Self.notePLAFMeasuredWrite()
+        #endif
+        let measuredEntryOK = setEntry(newH, source: .measured, at: index)
+        // [阶段 3] 学习实测 item 高度（流式条目不记：内容仍在增长）。
+        if measuredEntryOK, !isStreamingCell(index),
+           let cv = collectionView,
+           let key = contentKey(at: index) {
+            ItemHeightMemory.shared.record(contentKey: key, width: cv.bounds.width, height: newH)
+        }
+        if !measuredEntryOK {
             // 两种拒绝原因要分开报，否则日志会把"流式期拒绝收缩"误标成"负高度"。
             let reason: String
             if !newH.isFinite || newH < 0 {

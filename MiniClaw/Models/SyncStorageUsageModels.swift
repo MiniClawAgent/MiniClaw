@@ -6,14 +6,6 @@ struct SyncConfig: Codable {
     var lastSyncDate: Date?
 }
 
-/// 存储配置
-struct StorageConfig: Codable {
-    var totalUsage: Int64 = 0
-    var workspaceSize: Int64 = 0
-    var attachmentsSize: Int64 = 0
-    var cacheSize: Int64 = 0
-}
-
 /// 词元 用量统计（对齐 spec：设置 → 词元 用量）
 /// - `daily`：按天累计，key 为 "yyyy-MM-dd"，供「今日 / 本月」聚合。
 /// - `byModel`：按模型累计，key 为模型 ID（如 "deepseek-chat"），含调用次数。

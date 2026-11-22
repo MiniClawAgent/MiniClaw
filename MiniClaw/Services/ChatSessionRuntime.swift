@@ -83,7 +83,12 @@ final class ChatSessionRuntime: ObservableObject, @MainActor Identifiable {
     /// `streamingContent`，把「每 词元 一次主线程重绘」降到约 10fps，消除流式期卡顿。
     @Published var pendingText: String = ""
     /// 节流调度标志：避免每个 词元 都起一个 sleep 任务，仅在一个批次窗口内起一次。
-    private var flushScheduled = false
+    /// [阶段 4] 与子代理共用同一合批器实现（100ms 单窗口；刷思考与正文的顺序保持原语义）。
+    private lazy var flushCoalescer = StreamCoalescer(window: 0.1) { [weak self] in
+        // 先刷思考：position 在正文提交前记录，避免偏移（沿用原有注释语义）。
+        self?.commitReasoningBuffer()
+        self?.commitStreamBuffer()
+    }
     /// 直接引用架构的执行注册表（挂载顺序即展示顺序）；
     /// ToolExecution 内持 AssistantBlock 引用，UI 经 @ObservedObject block 自驱动刷新。
     @Published var streamingToolExecutions: [ToolExecution] = []
@@ -339,14 +344,7 @@ final class ChatSessionRuntime: ObservableObject, @MainActor Identifiable {
 
     /// 一个调度窗口内只起一个 sleep 任务；触发时同时刷正文与思考缓冲（约 10fps）。
     private func scheduleFlush() {
-        guard !flushScheduled else { return }
-        flushScheduled = true
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            self?.flushScheduled = false
-            self?.commitReasoningBuffer()   // 先刷思考：position 在正文提交前记录，避免偏移
-            self?.commitStreamBuffer()      // 后刷正文
-        }
+        flushCoalescer.request()
     }
 
     /// 把缓冲文本提交到流式内容（节流任务触发，或收尾/暂停前手动调用保证不丢尾包）。

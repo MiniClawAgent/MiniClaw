@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <signal.h>
+#include <execinfo.h>
 // NOTE: On the iOS 26.x SDK, <ucontext.h> is gated behind _XOPEN_SOURCE and
 // emits "#error The deprecated ucontext routines require _XOPEN_SOURCE".
 // <sys/ucontext.h> exposes the same `ucontext_t` / mcontext register layout
@@ -172,6 +173,16 @@ static void crash_handler(int sig, siginfo_t *info, void *ctx) {
                    uc->uc_mcontext->__ss.__x[7], uc->uc_mcontext->__ss.__x[28]);
     write(STDERR_FILENO, buf, len);
 #endif
+    // [2026-11-21 诊断增强] 打印 host 调用栈，再把信号交还系统默认处理：
+    // 此前直接 _exit(139) 会吞掉系统崩溃报告，非 JIT 崩溃只能看到寄存器，无法定位调用方。
+    // 保留该行为：任何经 iSH 信号处理器捕获的崩溃都会多一份可读栈，且系统仍会生成 .ips。
+    {
+        void *frames[40];
+        int nframes = backtrace(frames, 40);
+        if (nframes > 0) backtrace_symbols_fd(frames, nframes, STDERR_FILENO);
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
     _exit(139);
 }
 
