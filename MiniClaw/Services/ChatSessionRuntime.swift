@@ -82,13 +82,18 @@ final class ChatSessionRuntime: ObservableObject, @MainActor Identifiable {
     /// 节流缓冲：每个 词元 先追加进 `pendingText`，由 ~100ms 定时器批量提交到
     /// `streamingContent`，把「每 词元 一次主线程重绘」降到约 10fps，消除流式期卡顿。
     @Published var pendingText: String = ""
-    /// 节流调度标志：避免每个 词元 都起一个 sleep 任务，仅在一个批次窗口内起一次。
-    /// [阶段 4] 与子代理共用同一合批器实现（100ms 单窗口；刷思考与正文的顺序保持原语义）。
-    private lazy var flushCoalescer = StreamCoalescer(window: 0.1) { [weak self] in
-        // 先刷思考：position 在正文提交前记录，避免偏移（沿用原有注释语义）。
-        self?.commitReasoningBuffer()
-        self?.commitStreamBuffer()
+    /// [P5] 流式收口：单一调度器 + 快照代际（`StreamPipeline`）。
+    /// - 一个 tick 只有一个 generation；下游可用 `lastStreamGeneration` 判定过期帧；
+    /// - 终态经 `finishStreaming()` 显式置 `isFinal`，不再依赖「数组最后一块」推断。
+    /// 刷缓冲顺序保持原语义：先思考（position 在正文提交前），后正文。
+    private lazy var streamPipeline = StreamPipeline(window: 0.1) { [weak self] snap in
+        guard let self else { return }
+        self.lastStreamGeneration = snap.generation
+        self.commitReasoningBuffer()
+        self.commitStreamBuffer()
     }
+    /// 最近一次产出的流式代际（下游丢弃陈旧帧用）。
+    private(set) var lastStreamGeneration: UInt64 = 0
     /// 直接引用架构的执行注册表（挂载顺序即展示顺序）；
     /// ToolExecution 内持 AssistantBlock 引用，UI 经 @ObservedObject block 自驱动刷新。
     @Published var streamingToolExecutions: [ToolExecution] = []
@@ -344,7 +349,12 @@ final class ChatSessionRuntime: ObservableObject, @MainActor Identifiable {
 
     /// 一个调度窗口内只起一个 sleep 任务；触发时同时刷正文与思考缓冲（约 10fps）。
     private func scheduleFlush() {
-        flushCoalescer.request()
+        streamPipeline.request()
+    }
+
+    /// 终态：立即提交最后一帧并标记 `isFinal`（替代 `blocks.last` 推断）。
+    func finishStreaming() {
+        streamPipeline.finish()
     }
 
     /// 把缓冲文本提交到流式内容（节流任务触发，或收尾/暂停前手动调用保证不丢尾包）。

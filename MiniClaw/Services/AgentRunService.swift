@@ -384,6 +384,7 @@ final class AgentRunService {
                 }
                 assistantMessage.reasoningSegments = runtime.streamingReasoningSegments
                 assistantMessage.reasoning = runtime.streamingReasoningSegments.map { $0.text }.joined(separator: "\n\n")
+                (runtime as ChatSessionRuntime?)?.finishStreaming()   // [P5] 显式终态：提交最后一帧并置 isFinal
                 assistantMessage.isStreaming = false
                 let toolEvents = runtime.streamingToolEvents
                 if !toolEvents.isEmpty {
@@ -463,6 +464,7 @@ final class AgentRunService {
                 }
                 assistantMessage.reasoningSegments = runtime.streamingReasoningSegments
                 assistantMessage.reasoning = runtime.streamingReasoningSegments.map { $0.text }.joined(separator: "\n\n")
+                (runtime as ChatSessionRuntime?)?.finishStreaming()   // [P5] 显式终态：提交最后一帧并置 isFinal
                 assistantMessage.isStreaming = false
                 assistantMessage.wasInterrupted = true
                 // 终态落盘前把仍在执行的工具标记「已中断」：否则落空结果文本且 wasInterrupted=false，
@@ -519,6 +521,7 @@ final class AgentRunService {
                     // 否则重启后"暂停前的工具使用"全部丢失。
                     assistantMessage.toolCalls = rt.streamingToolEvents
                 }
+                (runtime as ChatSessionRuntime?)?.finishStreaming()   // [P5] 显式终态：提交最后一帧并置 isFinal
                 assistantMessage.isStreaming = false
                 // 2026-08-12 治本:消息级暂停标志落盘,重启后指示器据此恢复。
                 assistantMessage.isPaused = true
@@ -588,6 +591,7 @@ final class AgentRunService {
                 AppLogger.shared.info(String(format: String(localized: "agent_persist_oninterrupted"), assistantMessage.content.count, assistantMessage.toolCalls.count, assistantMessage.reasoningSegments.count), category: "Agent", subsystem: "Persist")
                 assistantMessage.reasoningSegments = runtime.streamingReasoningSegments
                 assistantMessage.reasoning = runtime.streamingReasoningSegments.map { $0.text }.joined(separator: "\n\n")
+                (runtime as ChatSessionRuntime?)?.finishStreaming()   // [P5] 显式终态：提交最后一帧并置 isFinal
                 assistantMessage.isStreaming = false
                 assistantMessage.wasInterrupted = true
                 // 终态落盘前把仍在执行的工具标记「已中断」：否则落空结果文本且 wasInterrupted=false，
