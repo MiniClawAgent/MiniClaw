@@ -1152,24 +1152,6 @@ extension MessageCollectionView {
                 }
                 .store(in: &subscriptions)
 
-            // re-measures height after transitioning from empty to non-empty.
-            vm.blockContentFilledSignal
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] (messageId,blockId) in
-                    guard let self,
-                          let ds = self.dataSource else { return }
-                    let item = MessageListItem.assistantBlock(messageId,blockId)
-                    var snapshot = ds.snapshot()
-                    let items = snapshot.itemIdentifiers
-                    guard let idx = items.firstIndex(of: item) else { return }
-
-                    self.viewController?.messageListLayout?.invalidateHeight(at: idx)
-
-                    snapshot.reconfigureItems([item])
-                    ds.apply(snapshot,animatingDifferences: false)
-                }
-                .store(in: &subscriptions)
-
 
             NotificationCenter.default.publisher(for: .messageListNeedsResnapshot)
                 .receive(on: DispatchQueue.main)

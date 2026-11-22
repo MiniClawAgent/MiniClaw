@@ -344,7 +344,6 @@ public final class MessageListModel: ObservableObject {
     public let forceScrollToTop = PassthroughSubject<Void,Never>()
     public let contentOffsetYSignal = PassthroughSubject<CGFloat,Never>()
     public let contentSizeDeltaSignal = PassthroughSubject<CGFloat,Never>()
-    public let blockContentFilledSignal = PassthroughSubject<(UUID,UUID),Never>()
     public let retrySnapshotReloadSignal = PassthroughSubject<Void,Never>()
     /// 流式 UI 挂起恢复回调(宿主注入;恢复时由列表组件调用)
     public var onStreamingUIUpdatesResumed: (() -> Void)?
