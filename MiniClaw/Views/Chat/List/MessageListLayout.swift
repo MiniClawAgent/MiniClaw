@@ -4,7 +4,8 @@ import os
 ///
 ///
 public final class MessageListLayout: UICollectionViewLayout {
-    public var estimatedItemHeight: CGFloat = 200
+    // [P3g 2026-11-23] 删除 `estimatedItemHeight = 200` 兜底常量（A11/A12 最大误差源）。
+    // 未知行高度改由真实测量 + 首屏对账（P3d）提供；无条目时取 0。
 
     // [2026-09-13 重构·删除死机制] 此处原有 `private var lastHeightByKey: [String: CGFloat]`
     //（注释自称「按内容键记住上次真实高度」，作为条目丢失的兜底）。
@@ -756,7 +757,7 @@ public final class MessageListLayout: UICollectionViewLayout {
         var aboveSum: CGFloat = 0,insideSum: CGFloat = 0,dropped = 0
         var detail: [String] = []
         for (idx,h) in deferredHeights {
-            let old = currentEntry(at: idx)?.height ?? estimatedItemHeight
+            let old = currentEntry(at: idx)?.height ?? 0   // [P3g] 兜底常量已删
             // [2026-09-12 修复「延后即丢弃」] 闸门只在 `currentEntry(at: idx)?.source == .measured`
             // （**已有条目**）时才延后，而这里原先只在 `currentEntry(at: idx) == nil`（**没有条目**）
             // 时才应用 —— 两条件互斥 ⇒ **每一条延后项都被丢弃**：浏览期间该收缩的 cell 会一直
