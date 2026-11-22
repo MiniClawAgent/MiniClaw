@@ -22,5 +22,35 @@ enum RewriteP0 {
     }
 
     static func f(_ v: CGFloat) -> String { String(format: "%.1f", v) }
+
+    // MARK: - I2 对账统计（P3c）
+    // 注：仅主线程（布局/提交）调用；`nonisolated(unsafe)` 是对 Swift 6 全局可变状态的显式声明。
+    nonisolated(unsafe) private static var reconCount = 0
+    nonisolated(unsafe) private static var reconAbsSum: CGFloat = 0
+    nonisolated(unsafe) private static var reconMax: CGFloat = 0
+    nonisolated(unsafe) private static var reconOver1 = 0
+    nonisolated(unsafe) private static var reconOver20 = 0
+
+    /// 记录一次「计划高度 vs 屏上实测」的偏差（只在 P3a 的首次对账时调用）。
+    static func reconcile(key: String, delta: CGFloat) {
+        guard isEnabled else { return }
+        reconCount += 1
+        let a = abs(delta)
+        reconAbsSum += a
+        reconMax = max(reconMax, a)
+        if a > 1 { reconOver1 += 1 }
+        if a > 20 { reconOver20 += 1 }
+        if reconCount % 10 == 0 {
+            let mean = reconAbsSum / CGFloat(reconCount)
+            event("reconΣ", [
+                ("n", "\(reconCount)"),
+                ("meanAbs", f(mean)),
+                ("maxAbs", f(reconMax)),
+                (">1pt", "\(reconOver1)"),
+                (">20pt", "\(reconOver20)"),
+            ])
+        }
+        event("recon", [("key", key), ("d", f(delta))])
+    }
 }
 #endif

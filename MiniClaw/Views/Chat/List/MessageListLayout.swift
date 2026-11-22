@@ -290,6 +290,11 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 清空时机：宽度变化 / clearHeightCache / 字体切换。
     private var reconciledKeys: Set<String> = []
 
+    #if DEBUG
+    /// [P3c] 跨布局实例的「已统计过对账」集合，避免 P0 统计被重复计数。
+    private static var RewriteP0ReconciledOnce: Set<String> = []
+    #endif
+
     private var totalHeight: CGFloat = 0
     /// 上次上报的贴底垫高（仅用于探针去重，避免每次布局刷一条日志）
     private var lastReportedTotal: CGFloat = -1
@@ -1079,6 +1084,13 @@ public final class MessageListLayout: UICollectionViewLayout {
         if measuredEntryOK, let firedKey = contentKey(at: index) {
             // [P3] 标记已对账：同一内容键不再重复测量（滚动期保持冻结）。
             reconciledKeys.insert(firedKey)
+            #if DEBUG
+            // [P3c · I2 统计] 首次对账的偏差分布，用于决定能否收紧 20pt 门/删估算兜底。
+            if !Self.RewriteP0ReconciledOnce.contains(firedKey) {
+                Self.RewriteP0ReconciledOnce.insert(firedKey)
+                RewriteP0.reconcile(key: String(firedKey.prefix(12)), delta: delta)
+            }
+            #endif
         }
         // [阶段 3] 学习实测 item 高度（流式条目不记：内容仍在增长）。
         if measuredEntryOK, !isStreamingCell(index),
