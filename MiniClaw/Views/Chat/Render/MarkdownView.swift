@@ -792,68 +792,55 @@ struct MarkdownView: UIViewRepresentable {
             if cachedAttributedString != nil, let fp = prebuiltFingerprint, fp != ContentFingerprint.of(markdown) {
                 AppLogger.shared.warning("[Prebuilt] REJECT stale cache cachedFp=\(fp) mdFp=\(ContentFingerprint.of(markdown)) block=\(blockId?.uuidString.prefix(8) ?? "?") — 全量重渲染追赶", category: "MarkdownSTF")
             }
-            if isStreaming,
-              let prev = context.coordinator.lastStreamPending,
-              CACurrentMediaTime() - context.coordinator.lastStreamRenderAt < Coordinator.streamThrottleWindow {
-            // [2026-09-08 修复] 与 sizeThatFits 的测量节流**同频同源码**：
-            // 此前渲染每 token 全量、测量节流复用旧 pending →「显示新内容、
-            // 测旧内容」→ 高度系统性滞后 ≤节流窗并呈台阶跳。这里复用同一份
-            // lastStreamPending，显示与测量必然同源（均滞后 ≤节流窗，下个 token 追上）。
-            attributed = prev
-            // [尾包修复 2026-09-10] 快照的渲染输入比当前内容短 = 本次显示**缺尾**。
-            // 置脏让后续 updateUIView 放行（内容停止增长后守卫本来会把它拦死）并排追赶渲染。
-            if context.coordinator.lastStreamPendingSourceLen < markdown.count {
-                context.coordinator.streamSnapshotStale = true
+
+        renderer.messageId = messageId
+        renderer.blockId = blockId
+        let renderedBody = autoreleasepool {
+            renderer.render(blocks: content.blocks)
+        }
+        // [2026-09-09 渲染输入观测] 全量渲染路径的判凶观测。probe 只取**纯散文行**
+        //（完全不含语法符 *|`#~[]()>+-· 与数字的行）末 12 字做包含判定——
+        // 此前「过滤后比对」有两类系统性误报（20:19 日志 9 条 TAIL-MISS 全误报）：
+        // ① 数字在 markdown 侧被滤掉但渲染输出里还在（「按 17:45 确立」）；
+        // ② 行内代码渲染为 \u{200A}code\u{200A}（发丝空格包裹），普通空格匹配不上。
+        // 找不到纯散文行 → probe 置空跳过判凶（宁漏不误）。
+        var _probe = ""
+        var _mdTailLine = ""
+        let _syntaxChars = "*|`#~[]()>+-·0123456789"
+        for line in markdown.split(whereSeparator: { $0.isNewline }).reversed() {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { continue }
+            guard !t.contains(where: { _syntaxChars.contains($0) }) else { continue }
+            if t.count >= 6 {
+                _probe = String(t.suffix(12))
+                _mdTailLine = String(t.suffix(40))
+                break
             }
+        }
+        let _tailHit = _probe.isEmpty || renderedBody.string.contains(_probe)
+        if !_tailHit {
+            AppLogger.shared.warning(
+                "[Render] TAIL-MISS block=\(blockId?.uuidString.prefix(8) ?? "?") mdCnt=\(markdown.count) attrCnt=\(renderedBody.length) — 渲染输出缺少 markdown 结尾（截短实锤）mdTail=\"\(_mdTailLine)\" probe=\"\(_probe)\"", category: "MarkdownSTF")
+        }
+        if isStreaming {
+            context.coordinator.lastStreamPending = renderedBody
+            context.coordinator.lastStreamRenderAt = CACurrentMediaTime()
+            context.coordinator.lastStreamPendingSourceLen = markdown.count
+        }
+        // 全量渲染落地 = storage 追平内容，脏标记清除。
+        context.coordinator.streamSnapshotStale = false
+        if _hasPlainSuffix {
+            let mut = NSMutableAttributedString(attributedString: renderedBody)
+            let suffixAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: FontSettings.shared.scaledMessage(16.5)),
+                .foregroundColor: UIColor.label,
+            ]
+            mut.append(NSAttributedString(string: _splitForUpdate.plainSuffix,attributes: suffixAttrs))
+            attributed = mut
         } else {
-            renderer.messageId = messageId
-            renderer.blockId = blockId
-            let renderedBody = autoreleasepool {
-                renderer.render(blocks: content.blocks)
-            }
-            // [2026-09-09 渲染输入观测] 全量渲染路径的判凶观测。probe 只取**纯散文行**
-            //（完全不含语法符 *|`#~[]()>+-· 与数字的行）末 12 字做包含判定——
-            // 此前「过滤后比对」有两类系统性误报（20:19 日志 9 条 TAIL-MISS 全误报）：
-            // ① 数字在 markdown 侧被滤掉但渲染输出里还在（「按 17:45 确立」）；
-            // ② 行内代码渲染为 \u{200A}code\u{200A}（发丝空格包裹），普通空格匹配不上。
-            // 找不到纯散文行 → probe 置空跳过判凶（宁漏不误）。
-            var _probe = ""
-            var _mdTailLine = ""
-            let _syntaxChars = "*|`#~[]()>+-·0123456789"
-            for line in markdown.split(whereSeparator: { $0.isNewline }).reversed() {
-                let t = line.trimmingCharacters(in: .whitespaces)
-                if t.isEmpty { continue }
-                guard !t.contains(where: { _syntaxChars.contains($0) }) else { continue }
-                if t.count >= 6 {
-                    _probe = String(t.suffix(12))
-                    _mdTailLine = String(t.suffix(40))
-                    break
-                }
-            }
-            let _tailHit = _probe.isEmpty || renderedBody.string.contains(_probe)
-            if !_tailHit {
-                AppLogger.shared.warning(
-                    "[Render] TAIL-MISS block=\(blockId?.uuidString.prefix(8) ?? "?") mdCnt=\(markdown.count) attrCnt=\(renderedBody.length) — 渲染输出缺少 markdown 结尾（截短实锤）mdTail=\"\(_mdTailLine)\" probe=\"\(_probe)\"", category: "MarkdownSTF")
-            }
-            if isStreaming {
-                context.coordinator.lastStreamPending = renderedBody
-                context.coordinator.lastStreamRenderAt = CACurrentMediaTime()
-                context.coordinator.lastStreamPendingSourceLen = markdown.count
-            }
-            // 全量渲染落地 = storage 追平内容，脏标记清除。
-            context.coordinator.streamSnapshotStale = false
-            if _hasPlainSuffix {
-                let mut = NSMutableAttributedString(attributedString: renderedBody)
-                let suffixAttrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: FontSettings.shared.scaledMessage(16.5)),
-                    .foregroundColor: UIColor.label,
-                ]
-                mut.append(NSAttributedString(string: _splitForUpdate.plainSuffix,attributes: suffixAttrs))
-                attributed = mut
-            } else {
-                attributed = renderedBody
-            }
-            }
+            attributed = renderedBody
+        }
+        
         }
         // [每轮落盘 2026-09-10] TopFlow要求：AI 每轮循环的正文在**全量渲染落地瞬间**
         // 即写入进程级缓存（key=markdown+字号，内容敏感不存在陈旧），此后的测量/
