@@ -351,6 +351,7 @@
 		EB6987B5D4F96426B67166CAFA9221B2 /* utf8.c in Sources */ = {isa = PBXBuildFile; fileRef = D95B2865CAB7D1785473216DE83E3AE9 /* utf8.c */; };
 		EB758DFC30B31741005DD53C /* StreamCoalescer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758DFB30B31741005DD53C /* StreamCoalescer.swift */; };
 		EB758E0930B361F2005DD53C /* RewriteP0.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E0830B361F2005DD53C /* RewriteP0.swift */; };
+		EB758E1D30B387DE005DD53C /* StreamPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E1C30B387DE005DD53C /* StreamPipeline.swift */; };
 		EB9E47FF30B20792008B453F /* SubagentMirrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */; };
 		EB9E480130B23660008B453F /* SubagentBlockListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480030B23660008B453F /* SubagentBlockListView.swift */; };
 		EB9E480330B23AC2008B453F /* DiagnosticsGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */; };
@@ -829,6 +830,7 @@
 		EB58F0E7305C2CD0008DF8C1 /* 鸣谢.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "鸣谢.md"; sourceTree = "<group>"; };
 		EB758DFB30B31741005DD53C /* StreamCoalescer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamCoalescer.swift; sourceTree = "<group>"; };
 		EB758E0830B361F2005DD53C /* RewriteP0.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteP0.swift; sourceTree = "<group>"; };
+		EB758E1C30B387DE005DD53C /* StreamPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamPipeline.swift; sourceTree = "<group>"; };
 		EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentMirrorTests.swift; sourceTree = "<group>"; };
 		EB9E480030B23660008B453F /* SubagentBlockListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentBlockListView.swift; sourceTree = "<group>"; };
 		EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsGate.swift; sourceTree = "<group>"; };
@@ -1392,6 +1394,7 @@
 				EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */,
 				EB758DFB30B31741005DD53C /* StreamCoalescer.swift */,
 				EB758E0830B361F2005DD53C /* RewriteP0.swift */,
+				EB758E1C30B387DE005DD53C /* StreamPipeline.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -2072,6 +2075,7 @@
 				DDFF1644F4C8F88D5EA5EE169A1CE33C /* MessageCollectionCoordinator+Bindings.swift in Sources */,
 				5D028031B3EDD99D8059628D313FB43A /* MessageCollectionCoordinator+Heights.swift in Sources */,
 				B030164246E2EAC81E87D2F98251D50C /* MessageCollectionCoordinator+Scrolling.swift in Sources */,
+				EB758E1D30B387DE005DD53C /* StreamPipeline.swift in Sources */,
 				D1F28BD1E77228A32F5D12958958041E /* MessageCollectionCoordinator+Snapshot.swift in Sources */,
 				BF77BD586EC65ABD471AE533406F9EE7 /* MessageCollectionOverlays.swift in Sources */,
 				4ECAFF8A43FED9B27F51F1CD843309E7 /* MessageCollectionView.swift in Sources */,
