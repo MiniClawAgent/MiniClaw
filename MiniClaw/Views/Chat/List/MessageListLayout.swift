@@ -285,6 +285,11 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     private var itemAttributes: [UICollectionViewLayoutAttributes] = []
 
+    /// [P3 · 终态首屏必对账] 已对过账的 b: 行内容键。
+    /// 语义：每个内容键**允许一次**屏上实测回写；之后重新冻结，避免滚动期反复测量。
+    /// 清空时机：宽度变化 / clearHeightCache / 字体切换。
+    private var reconciledKeys: Set<String> = []
+
     private var totalHeight: CGFloat = 0
     /// 上次上报的贴底垫高（仅用于探针去重，避免每次布局刷一条日志）
     private var lastReportedTotal: CGFloat = -1
@@ -863,6 +868,8 @@ public final class MessageListLayout: UICollectionViewLayout {
             // 折叠/展开思考、图片异步加载完成等「终态内容尺寸真实变化」会带来 >20pt 的差值，
             // 若继续拦截，旧高度就成为永久空白（真机实证：思考折叠后影像上方残留 ~90pt）。
             // 小差值（≤20pt）仍拦截，避免滚动/复用时的高度抖动回潮。
+            // [P3] 首屏必对账：该内容键从未对过账 ⇒ 放行一次，让实测写回布局。
+            if !reconciledKeys.contains(key) { return true }
             let delta = abs(preferredAttributes.size.height - originalAttributes.size.height)
             if delta <= 20 {
                 #if DEBUG
@@ -1069,6 +1076,10 @@ public final class MessageListLayout: UICollectionViewLayout {
         Self.notePLAFMeasuredWrite()
         #endif
         let measuredEntryOK = setEntry(newH, source: .measured, at: index)
+        if measuredEntryOK, let firedKey = contentKey(at: index) {
+            // [P3] 标记已对账：同一内容键不再重复测量（滚动期保持冻结）。
+            reconciledKeys.insert(firedKey)
+        }
         // [阶段 3] 学习实测 item 高度（流式条目不记：内容仍在增长）。
         if measuredEntryOK, !isStreamingCell(index),
            let cv = collectionView,
