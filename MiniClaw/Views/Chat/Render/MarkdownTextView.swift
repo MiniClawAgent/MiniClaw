@@ -1458,18 +1458,18 @@ if DiagnosticsGate.isEnabled {
             // rawMarkdown 完整长度当指纹写入 cachedSizes——否则 sizeThatFits 的
             // sizeThatFits 的代际守卫（`bindingFingerprint == cachedSizeFingerprint`）会
             // 次次命中矮高度，尾部行被裁。脏态期跳过写入，追赶渲染落地后自然重测。
-            if !coord.streamSnapshotStale {
-                // REPLACE the whole bucket dict
-                let widthKey = Int(measureWidth.rounded())
-                coord.cachedSizes.removeAll(keepingCapacity: true)
-                coord.cachedSizes[widthKey] = newHeight
-                // Key the cache generation by the
-                // [2026-09-13 指纹统一] 代际键改用内容指纹（原为 `bindingLenForKey` 长度）：
-                // 长度不辨等长改写。来源口径与 `MarkdownView.sizeThatFits` 侧一致 ——
-                // 有 `rawMarkdown` 就用它，否则用当前 storage 的实际内容。
-                coord.cachedSizeFingerprint = ContentFingerprint.of(
-                    rawMarkdown.isEmpty ? textStorage.string : rawMarkdown)
-            }
+   // [P5e] 条件已删（stale 状态不再存在），下一步拆掉该包装
+            // REPLACE the whole bucket dict
+            let widthKey = Int(measureWidth.rounded())
+            coord.cachedSizes.removeAll(keepingCapacity: true)
+            coord.cachedSizes[widthKey] = newHeight
+            // Key the cache generation by the
+            // [2026-09-13 指纹统一] 代际键改用内容指纹（原为 `bindingLenForKey` 长度）：
+            // 长度不辨等长改写。来源口径与 `MarkdownView.sizeThatFits` 侧一致 ——
+            // 有 `rawMarkdown` 就用它，否则用当前 storage 的实际内容。
+            coord.cachedSizeFingerprint = ContentFingerprint.of(
+                rawMarkdown.isEmpty ? textStorage.string : rawMarkdown)
+        
         }
 
         if previousHeight <= 0 {

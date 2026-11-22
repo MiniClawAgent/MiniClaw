@@ -605,7 +605,7 @@ struct MarkdownView: UIViewRepresentable {
             return
         }
         guard markdown != context.coordinator.lastMarkdown || fontChanged
-            || context.coordinator.streamSnapshotStale else {
+            else {
             let shouldRecover = textView.window != nil
                 && textView.needsAttachmentRecovery
                 && !textView.hasScheduledRecoveryForCurrentContent
@@ -745,7 +745,7 @@ struct MarkdownView: UIViewRepresentable {
         // [尾包修复 2026-09-10] 跳过脏态下的去重：上一轮显示的是落后快照，其内容哈希
         // 已按**当前内容**记录，直接命中去重会把缺尾状态永久固化（正是本 bug 的帮凶）。
         if contentHash == context.coordinator.lastRenderedContentHash,
-           !context.coordinator.streamSnapshotStale {
+           true {
             if textView.textContainer.size.width>1 {
                 textView.refreshAttachViews()
             }
@@ -785,7 +785,6 @@ struct MarkdownView: UIViewRepresentable {
            // **必须弃用**落全量渲染（此前指纹判定只打日志、旧缓存仍被采用，等于没修）。
            prebuiltFingerprint == nil || prebuiltFingerprint == ContentFingerprint.of(markdown) {
             attributed = prebuilt
-            context.coordinator.streamSnapshotStale = false
         } else {
             // [Prebuilt] 指纹不匹配被上层弃用的现场（低频：内容边界才触发）。
             // 覆盖式回写随后把缓存追平。
@@ -828,7 +827,6 @@ struct MarkdownView: UIViewRepresentable {
             context.coordinator.lastStreamPendingSourceLen = markdown.count
         }
         // 全量渲染落地 = storage 追平内容，脏标记清除。
-        context.coordinator.streamSnapshotStale = false
         if _hasPlainSuffix {
             let mut = NSMutableAttributedString(attributedString: renderedBody)
             let suffixAttrs: [NSAttributedString.Key: Any] = [
@@ -850,7 +848,7 @@ struct MarkdownView: UIViewRepresentable {
         if attributed.length > 0,_splitForUpdate.plainSuffix.isEmpty,
            // 脏态（本条显示的是落后快照）不入库：快照短于当前 markdown，
            // 存进新内容的 key 就是投毒（同测量侧，2026-09-10）。
-           !context.coordinator.streamSnapshotStale {
+           true {
             if !attributed.hasAnyAttachment {
                 MarkdownRenderCache.shared.store(
                     attributed: attributed,
@@ -961,12 +959,6 @@ struct MarkdownView: UIViewRepresentable {
         // 这种情况下内容已停止增长，绝不会有下一次带新 markdown 的更新来追平。
         // [2026-09-13 回退 `storageMissingTail`] 只保留 `streamSnapshotStale`：后者是**真落后**
         //（本条复用了更旧的快照），而前者是误报判据，参与排期会形成"每帧重渲"的循环。
-        if context.coordinator.streamSnapshotStale {
-            context.coordinator.scheduleStreamCatchUp { [weak textView] in
-                guard let textView else { return }
-                self.updateUIView(textView,context: context)
-            }
-        }
         // 记录本次的流式态：供下一次 updateUIView 判定"流是否刚刚结束"（终态收敛的触发点）。
         context.coordinator.lastWasStreaming = isStreaming
         textView.rawMarkdown = markdown
@@ -2091,7 +2083,6 @@ struct MarkdownView: UIViewRepresentable {
         /// 全被早退守卫拦下 → storage 永久停在缺尾的旧快照上（表现：AI 回复结尾少一截，
         /// 滑动离开/重进会话才恢复，因为那时才换到新 textView 重新全量渲染）。
         /// 置位 = 当前 storage 与内容不一致：早退守卫必须放行，追赶渲染必须跳过节流。
-        var streamSnapshotStale = false
         private var streamCatchUpScheduled = false
 
         /// [尾包修复 2026-09-10] 追赶渲染：本条 updateUIView 显示的是落后快照时排一次
