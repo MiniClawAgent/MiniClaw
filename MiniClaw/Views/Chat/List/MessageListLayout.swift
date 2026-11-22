@@ -880,7 +880,9 @@ public final class MessageListLayout: UICollectionViewLayout {
             // [P3] 首屏必对账：该内容键从未对过账 ⇒ 放行一次，让实测写回布局。
             if !reconciledKeys.contains(key) { return true }
             let delta = abs(preferredAttributes.size.height - originalAttributes.size.height)
-            if delta <= 20 {
+            // [P3f 2026-11-23] 20pt 门收紧为 1pt：P3d 之后 delta 已是**真实测量差**，
+            // 保留 20pt 会让 1–20pt 的真实尺寸变化（折叠/图片/公式）永远不纠正。
+            if delta <= 1 {
                 #if DEBUG
                 Self.notePLAFShould(prefix: contentKey(at: index), returns: false)
                 #endif
