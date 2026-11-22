@@ -272,7 +272,11 @@ extension MessageCollectionView.Coordinator {
                     reason = "GROW (overflowH=\(String(format: "%.0f", overflowH)))"
                 }
                 AppLogger.shared.info("[CHANGE] from=\(caller) bottomInset \(String(format: "%.1f", prevBottomInset))→\(String(format: "%.1f", desiredBottomInset)) Δ\(String(format: "%+.1f", desiredBottomInset - prevBottomInset)) — \(reason)", category: "ChatList.SubViewport")
-                cv.contentInset.bottom = desiredBottomInset
+                // [P4c 2026-11-23] **删除最后一个 contentInset.bottom 写者**：
+                // 底部留白已由 ChatView 的容器 padding（inputBar 高度）单一负责，
+                // 这里再抬 inset 就是第二套来源（doc: G26「只增不减」）。
+                // 保留计算与日志，便于观察该路径是否仍有触发；仅不再写 inset。
+                _ = desiredBottomInset
             }
             // [Stage 1 · §6.3.1 A7] 此处原有 `if scrollMode == .autoScrolling { … }` 整块。
             // 去掉注释后块内只有 6 个纯读取的 `let` 绑定与一个**空体 `if`**，且 `offsetBefore`
