@@ -420,6 +420,38 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 见下方 [GiantRow] 探针定位。
         totalHeight = y
 
+        #if DEBUG
+        // [P0] 观测（只读）：I1 帧和 vs total；I4 底部间隙；逐行 plan 采样。不改任何几何。
+        if RewriteP0.isEnabled {
+            var frameSum: CGFloat = 0
+            for attrs in itemAttributes { frameSum += attrs.frame.height }
+            let offY = collectionView?.contentOffset.y ?? 0
+            let visibleBottom = offY + cv.bounds.height - cv.adjustedContentInset.bottom
+            RewriteP0.event("inv", [
+                ("items", "\(itemAttributes.count)"),
+                ("sum", RewriteP0.f(frameSum)),
+                ("total", RewriteP0.f(totalHeight)),
+                ("spacing", RewriteP0.f(totalHeight - frameSum)),
+                ("bh", RewriteP0.f(cv.bounds.height)),
+                ("adjT", RewriteP0.f(cv.adjustedContentInset.top)),
+                ("adjB", RewriteP0.f(cv.adjustedContentInset.bottom)),
+            ])
+            RewriteP0.event("bottom", [
+                ("gap", RewriteP0.f(totalHeight - visibleBottom)),
+                ("offY", RewriteP0.f(offY)),
+                ("lastMaxY", RewriteP0.f(itemAttributes.last.map { $0.frame.maxY } ?? 0)),
+            ])
+            var rows: [String] = []
+            for idx in 0..<min(itemAttributes.count, 60) {
+                let key = contentKey(at: idx) ?? "?"
+                let kind = String(key.prefix(2))
+                let e = currentEntry(at: idx)
+                rows.append("\(idx)\(kind):\(RewriteP0.f(itemAttributes[idx].frame.height))/\(e?.source.rawValue ?? "nil")")
+            }
+            RewriteP0.event("rows", [("n", "\(itemAttributes.count)"), ("list", rows.joined(separator: ","))])
+        }
+        #endif
+
         // [2026-11-15 空白定位] 赋值**之后**再打，且内容高度一变就打全部行。
         // 之前打在赋值前，`total` 显示的是上一轮的值，导致误判为"contentSize 虚高"。
         if abs(totalHeight - lastReportedTotal) > 1 {

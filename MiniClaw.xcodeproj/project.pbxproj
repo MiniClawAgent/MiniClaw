@@ -350,6 +350,7 @@
 		EB58F0E8305C2CD0008DF8C1 /* 鸣谢.md in Resources */ = {isa = PBXBuildFile; fileRef = EB58F0E7305C2CD0008DF8C1 /* 鸣谢.md */; };
 		EB6987B5D4F96426B67166CAFA9221B2 /* utf8.c in Sources */ = {isa = PBXBuildFile; fileRef = D95B2865CAB7D1785473216DE83E3AE9 /* utf8.c */; };
 		EB758DFC30B31741005DD53C /* StreamCoalescer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758DFB30B31741005DD53C /* StreamCoalescer.swift */; };
+		EB758E0930B361F2005DD53C /* RewriteP0.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E0830B361F2005DD53C /* RewriteP0.swift */; };
 		EB9E47FF30B20792008B453F /* SubagentMirrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */; };
 		EB9E480130B23660008B453F /* SubagentBlockListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480030B23660008B453F /* SubagentBlockListView.swift */; };
 		EB9E480330B23AC2008B453F /* DiagnosticsGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */; };
@@ -827,6 +828,7 @@
 		EA91705FFD79378F4690030D702769F5 /* ShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		EB58F0E7305C2CD0008DF8C1 /* 鸣谢.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "鸣谢.md"; sourceTree = "<group>"; };
 		EB758DFB30B31741005DD53C /* StreamCoalescer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamCoalescer.swift; sourceTree = "<group>"; };
+		EB758E0830B361F2005DD53C /* RewriteP0.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteP0.swift; sourceTree = "<group>"; };
 		EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentMirrorTests.swift; sourceTree = "<group>"; };
 		EB9E480030B23660008B453F /* SubagentBlockListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentBlockListView.swift; sourceTree = "<group>"; };
 		EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsGate.swift; sourceTree = "<group>"; };
@@ -1389,6 +1391,7 @@
 				EB9E47F530B1B494008B453F /* Layout */,
 				EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */,
 				EB758DFB30B31741005DD53C /* StreamCoalescer.swift */,
+				EB758E0830B361F2005DD53C /* RewriteP0.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -2090,6 +2093,7 @@
 				D2A89ED6C1F04E7502EDE0D5C5F2431F /* MiniClawIntents.swift in Sources */,
 				BD451A93C91864A0AE5EF07B454CC17F /* MiniClawLiveActivityAttributes.swift in Sources */,
 				FBC6D5AD036307851BCE6403D1FD1632 /* MiniClawMarkdownParser.swift in Sources */,
+				EB758E0930B361F2005DD53C /* RewriteP0.swift in Sources */,
 				B470E35F4054696DFA66119471CF1BF5 /* MiniClawResourceMonitor.swift in Sources */,
 				55B78F5BA4CA2DE12509442B2200AA93 /* MiniClawTabPool.swift in Sources */,
 				12AC01164A31B736D8134BD877F47259 /* MiniClawWebLoadError.swift in Sources */,
