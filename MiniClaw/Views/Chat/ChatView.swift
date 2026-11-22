@@ -918,62 +918,20 @@ struct ChatView: View {
             .onGeometryChange(for: CGSize.self) { proxy in
                 proxy.size
             } action: { size in
+                // [P4a 2026-11-23] 删除「>120pt 跳变需连续两次一致」过滤与 380/320ms 二级防抖：
+                // 它们让 inset 最长 ~700ms 停在旧值（语音面板/多行输入时内容就压在输入栏下），
+                // 且对大跳变可能永不采纳。现在改为「单一来源 + 立即生效」：
+                // 输入栏是布局的唯一报告者，收到即写 inputBarHeight，由布局侧统一算 inset。
                 let newH = size.height
                 guard newH > 0 else { return }
-                let previous = latestInputBarFrameH
-                if previous > 0, abs(newH - previous) > 120 {
-                    // 可疑跳变：要求连续两次一致（过滤动画中间帧/布局错帧）。
-                    if abs(newH - suspiciousInputBarH) < 1 {
-                        suspiciousInputBarCount += 1
-                    } else {
-                        suspiciousInputBarH = newH
-                        suspiciousInputBarCount = 1
-                    }
-                    if suspiciousInputBarCount < 2 {
-                        AppLogger.shared.info(
-                            "[InputBar] ignore suspicious h=\(String(format: "%.0f", newH)) prev=\(String(format: "%.0f", previous))",
-                            category: "ChatList.Keyboard")
-                        return
-                    }
-                }
-                suspiciousInputBarCount = 0
-                suspiciousInputBarH = 0
-                // 本地尺寸下没有全局坐标，onscreen 判定退化为"宽度接近窗口宽"。
                 let hostWindow = inputBarWindowBounds()
                 let onscreen = size.width > 1 ? abs(size.width - hostWindow.width) <= hostWindow.width * 0.25 : false
-                if onscreen { latestInputBarFrameH = newH }
-                // [KbdDiag 2026-08-11] 输入栏测高全链路日志(照 InputBarLayout):
-                // 每次上报打 frame.height + onscreen,seed/commit 时打结果。
-                if newH != lastLoggedInputBarH {
-                    lastLoggedInputBarH = newH
-                }
-                if !didSeedInputBarHeight, onscreen {
+                guard onscreen else { return }
+                latestInputBarFrameH = newH
+                if !didSeedInputBarHeight || abs(newH - inputBarHeight) > 0.5 {
                     didSeedInputBarHeight = true
                     inputBarHeightDebounce?.cancel()
                     inputBarHeight = newH
-                    inputBarHeightDebounce = Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(380))
-                        guard !Task.isCancelled else { return }
-                        let settled = latestInputBarFrameH
-                        if settled > 0, abs(settled - newH) > 0.5 {
-                            inputBarHeight = settled
-                        }
-                    }
-                    return
-                }
-                guard onscreen else { return }
-                inputBarHeightDebounce?.cancel()
-                inputBarHeightDebounce = Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(380))
-                    guard !Task.isCancelled else { return }
-                    let committed = latestInputBarFrameH > 0 ? latestInputBarFrameH : newH
-                    inputBarHeight = committed
-                    try? await Task.sleep(for: .milliseconds(320))
-                    guard !Task.isCancelled else { return }
-                    let settled = latestInputBarFrameH
-                    if settled > 0, abs(settled - committed) > 0.5 {
-                        inputBarHeight = settled
-                    }
                 }
             }
         }
