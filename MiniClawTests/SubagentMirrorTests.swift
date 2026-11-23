@@ -93,6 +93,21 @@ final class SubagentMirrorTests: XCTestCase {
                        "本会话名下的子代理镜像必须清空")
     }
 
+    /// [T4 · 2026-11-23 回归] 主会话加载必须**排除子代理**。
+    ///
+    /// 切读时引入过这个回归：`loadDomainConversations()` 不过滤 kind ⇒ 子代理会话被当成
+    /// 普通会话灌进首页列表（实测启动加载 84 个 = main 55 + subagent 31）。
+    func testMainLoadExcludesSubagents() {
+        mirror(["A1"], ["B1"])
+        let mainOnly = SQLiteStore.shared.loadDomainConversations()
+        let all = SQLiteStore.shared.loadDomainConversations(includeSubagents: true)
+
+        XCTAssertTrue(mainOnly.contains(where: { $0.id == parentID }), "主会话必须在")
+        XCTAssertFalse(mainOnly.contains(where: { $0.kind == .subagent }), "主加载不得包含任何子代理")
+        XCTAssertTrue(all.contains(where: { $0.kind == .subagent }), "显式请求时应能看到子代理")
+        XCTAssertGreaterThan(all.count, mainOnly.count)
+    }
+
     /// V7：外键一致 + schema 版本正确（迁移后不得有孤儿镜像行）。
     func testForeignKeyCheckAndSchemaVersion() {
         mirror(["A1"], ["B1", "B2"])

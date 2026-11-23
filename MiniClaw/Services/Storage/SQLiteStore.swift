@@ -517,15 +517,6 @@ final class SQLiteStore: @unchecked Sendable {
 
     /// 读取某主会话下的子代理会话（阶段 4 统一读路径）。
     /// [阶段 4] 清掉历史 `subagent_store` blob（迁移到行级之后调用；幂等）。
-    func clearSubagentStoreBlobs() {
-        queue.sync {
-            openIfNeeded()
-            guard let db else { return }
-            exec("DELETE FROM session_blobs WHERE kind='subagent_store'")
-            _ = db
-        }
-    }
-
     /// [阶段 4] 镜像里有子代理的主会话 id 列表。
     /// blob 停写后，新会话没有 blob 行；读取迭代必须以「镜像存在」为准，否则会整段漏加载。
     func subagentMirrorParentIDs() -> [UUID] {
@@ -1068,16 +1059,26 @@ extension SQLiteStore {
     }
 
     /// 读回全部会话（供往返校验与将来的切读）。
-    func loadDomainConversations() -> [Conversation] {
+    /// 读取会话。
+    ///
+    /// - Parameter includeSubagents: 默认 **false**，只返回 `kind='main'`。
+    ///   为什么必须过滤：子代理会话与主会话同表存放（T4 统一模型），而首页/会话列表只认主会话。
+    ///   2026-11-23 实测：不过滤时 App 启动加载 84 个会话（main 55 + subagent 31），
+    ///   子代理会作为普通会话出现在首页列表里 —— 切读时引入的回归。
+    func loadDomainConversations(includeSubagents: Bool = false) -> [Conversation] {
         queue.sync {
             openIfNeeded()
             guard let db else { return [] }
             var result: [Conversation] = []
             var stmt: OpaquePointer?
-            let sql = """
+            let sql = includeSubagents ? """
             SELECT id, kind, parent_id, title, title_is_placeholder, model_name, agent_name, source,
                    run_state, is_pinned, created_at, updated_at, metadata_json
             FROM conversations
+            """ : """
+            SELECT id, kind, parent_id, title, title_is_placeholder, model_name, agent_name, source,
+                   run_state, is_pinned, created_at, updated_at, metadata_json
+            FROM conversations WHERE kind = 'main'
             """
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
             while sqlite3_step(stmt) == SQLITE_ROW {

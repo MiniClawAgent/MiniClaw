@@ -55,46 +55,15 @@ final class SubagentStore: ObservableObject {
     func load() {
         // 冷启动全量读库 + 解码移后台（线程治理 P0）；主线程只做对象构建与一次性赋值。
         Task.detached(priority: .userInitiated) { [weak self] in
-            // [阶段 4 · 迁移] 只对「有 subagent_store blob、但行级没有任何子代理」的旧会话做一次性导入，
-            // 迁完即可删 blob；行级成为唯一真源。
-            let legacyBlobs = SQLiteStore.shared.loadBlobs(kind: .subagentStore)
-            let encoder = JSONEncoder()
-            let now = Date().timeIntervalSince1970
-            var migrated = 0
-            for (sid, payloadOpt) in legacyBlobs {
-                if !SQLiteStore.shared.loadSubagentSnapshots(parentID: sid).isEmpty { continue }
-                guard let data = payloadOpt,
-                      let snap = try? JSONDecoder().decode(Snapshot.self, from: data),
-                      let sub = snap.conversations[sid.uuidString], !sub.isEmpty else { continue }
-                let mirrors: [SQLiteStore.DomainSubagentMirror] = sub.values.map { conv in
-                    let msgs = conv.messages.map { msg in
-                        let json = (try? encoder.encode(msg)).flatMap { String(data: $0, encoding: .utf8) }
-                        return SQLiteStore.DomainSubagentMirror.Message(
-                            id: msg.id, role: msg.role.rawValue, text: msg.text,
-                            createdAt: now, messageJSON: json
-                        )
-                    }
-                    return SQLiteStore.DomainSubagentMirror(
-                        id: conv.id, name: conv.name, statusRaw: conv.status.rawValue,
-                        createdAt: now, updatedAt: now, messages: msgs
-                    )
-                }
-                SQLiteStore.shared.mirrorSubagentConversations(parentID: sid, conversations: mirrors)
-                migrated += 1
-            }
-            if migrated > 0 {
-                AppLogger.shared.warn("[SubagentV2] 旧 blob 迁移完成 sessions=\(migrated)", category: "Session")
-            }
-
+            // [T4 · 2026-11-23] 旧 `subagent_store` blob 迁移通道**已删除**。
+            // 真机实测：`session_blobs` 表为空、子代理会话行 30 条 ⇒ 行级早已是唯一真源，
+            // 迁移代码只会每次启动多读一次空表。删掉后 blob 通道再无读者（表本身仍服务
+            // 检查点/待发队列等其它 kind，不在此列）。
             // [阶段 4] 行级快照是唯一读取来源（值类型 Sendable，可跨隔离域）。
             var rowSnaps: [UUID: [SQLiteStore.DomainSubagentSnapshot]] = [:]
             for sid in SQLiteStore.shared.subagentMirrorParentIDs() {
                 let rows = SQLiteStore.shared.loadSubagentSnapshots(parentID: sid)
                 if !rows.isEmpty { rowSnaps[sid] = rows }
-            }
-            // 迁移＋读取都完成后才清 blob：此后任何会话都不会再读 blob。
-            if !legacyBlobs.isEmpty {
-                SQLiteStore.shared.clearSubagentStoreBlobs()
             }
 
             let snapsBox = UncheckedSendableBox(rowSnaps)
@@ -538,9 +507,7 @@ final class SubagentStore: ObservableObject {
         objectWillChange.send()
         dirtySessions.remove(sessionID)
         saveTask?.cancel()
-        ioQueue.async {
-            SQLiteStore.shared.deleteBlob(sessionID: sessionID, kind: .subagentStore)
-        }
+        // [T4] 旧 blob 通道已删除：这里不再删 `subagent_store` blob（本来也没有写者了）。
     }
 
     // MARK: - 内部辅助
