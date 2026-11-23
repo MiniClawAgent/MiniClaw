@@ -110,10 +110,34 @@ final class SessionManager: ObservableObject {
                     let messageCount = snapshots.reduce(0) { $0 + $1.messages.count }
                     AppLogger.shared.info("[P6][store] conversations=\(snapshots.count) messages=\(messageCount) "
                                           + "nextSeq=\(self.domainStore.nextSeq)", category: "Session")
+                    // [T3 读侧] store 能否原样还原首页列表（切读前置条件）。
+                    // 关键差异：store 的 `allSnapshots()` 按首条消息 seq 排，而首页要
+                    // 「置顶在前 + updatedAt 降序」——直接切会让列表顺序莫名其妙地变。
+                    let listSnapshots = ConversationSnapshot.sortForList(
+                        self.domainStore.allSnapshots().map(ConversationSnapshot.init))
+                    let legacyOrdered = loaded.sorted { lhs, rhs in
+                        if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+                        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
+                        return lhs.id.uuidString < rhs.id.uuidString
+                    }
+                    let listCheck = ListReadCheck.compare(legacy: legacyOrdered, snapshot: listSnapshots)
+                    let listLine = ListReadCheck.line(listCheck)
+                    if listCheck.agree {
+                        AppLogger.shared.info(listLine, category: "Session")
+                    } else {
+                        AppLogger.shared.error(listLine, category: "Session")
+                    }
                     Self.writeDomainHealth([
                         "storeConversations": snapshots.count,
                         "storeMessages": messageCount,
                         "storeNextSeq": self.domainStore.nextSeq,
+                        "listRead": listCheck.agree ? "AGREE" : "MISMATCH",
+                        "listReadDetail": [
+                            "orderMismatch": listCheck.orderMismatch,
+                            "missing": listCheck.missingInStore,
+                            "extra": listCheck.extraInStore,
+                            "fields": listCheck.fieldMismatch,
+                        ],
                         "at": ISO8601DateFormatter().string(from: Date()),
                     ])
                 }
