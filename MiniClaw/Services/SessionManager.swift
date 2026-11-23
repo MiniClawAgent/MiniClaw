@@ -279,6 +279,23 @@ final class SessionManager: ObservableObject {
 
     // MARK: - CRUD(保持原方法签名)
 
+    #if DEBUG
+    /// [T1 验证基建] 用**固定 id** 插入一条预制会话（仅供 `FixtureHarness` 播种夹具）。
+    ///
+    /// 与 `createSession` 的差别只有两点：id 由调用方给定（夹具要求跨构建不变），
+    /// 且已存在的同 id 会话就地替换（重复播种幂等）。其余侧效完全一致（落盘 + 建隔离目录）。
+    func insertFixtureSession(_ session: ChatSession) {
+        if let idx = sessions.firstIndex(where: { $0.id == session.id }) {
+            sessions[idx] = session
+        } else {
+            sessions.insert(session, at: 0)
+        }
+        objectWillChange.send()
+        persist(session)
+        SessionFileRouter.shared.ensureHostDirs(for: session.id)
+    }
+    #endif
+
     func createSession(title: String = String(localized: "new_chat_title"), model: String = String(localized: "not_configured"), agentName: String = "MiniClaw", source: String = "app") -> ChatSession? {
         let session = ChatSession(
             title: title,

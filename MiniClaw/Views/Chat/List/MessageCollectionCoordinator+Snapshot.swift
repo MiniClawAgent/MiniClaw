@@ -478,6 +478,11 @@ extension MessageCollectionView.Coordinator {
                     }
                 }
                 syncScrollFlags()
+                #if DEBUG
+                // [T1 验证基建] 夹具：进入会话后按哨兵把视口**精确**停在 top/mid/bottom 并落盘截图。
+                // 无 `logs/.fixture` 哨兵时是空操作（见 `FixtureHarness.noteSnapshotApplied`）。
+                FixtureHarness.noteSnapshotApplied(cv: cv, vm: vm)
+                #endif
                 // [T-perf 2026-09-08 渲染架构专项] 首帧稳定后后台预测量：把全部
                 // 文本块的精确高度预先写入统一缓存——滑动到任何位置（含消息边界）
                 // 时 PLAF 直接命中缓存，消除「首次进入视口 hosting 实测 60-144ms/

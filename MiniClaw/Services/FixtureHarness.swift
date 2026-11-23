@@ -1,0 +1,426 @@
+#if DEBUG
+import CryptoKit
+import UIKit
+
+/// [T1 · 验证基建] 确定性会话夹具 + 像素采集（**仅 DEBUG**，无哨兵时完全不生效）
+///
+/// 为什么需要它：像素基线要求「同一会话 × 同一滚动位置」两次采集**逐位相同**。
+/// 手势驱动的滚动（鼠标拖动 / 滚轮）停不到同一个 offset 上（惯性、加速度、帧合并），
+/// 方案 §9.11/§9.12 实测两次采集差异 0.85% / 1.22% 且**贯穿整屏**，就是"整体位移几像素"。
+/// 故把「打开哪个会话、滚到哪个位置、何时截图」全部搬进 App 内部，由**文件哨兵**驱动：
+/// 位置由 `setContentOffset` 精确给定，与手势无关 ⇒ 可重复；截图由 App 自己落盘，
+/// 不依赖 iPhone 镜像（镜像断线时也能取到证据）。
+///
+/// 开关：`Documents/MiniClaw/logs/.fixture` 存在且内容不是 `off` 即生效（JSON，见 `Config`）。
+/// 删掉该文件即完全回到日常行为；本文件没有任何自动触发点会绕过哨兵。
+///
+/// 边界：只做「选会话 / 设 offset / 展开思考 / 截一张图」四件事，
+/// **不写高度缓存、不改布局参数、不动滚动标志**（与 `LayoutHarness` 同一安全口径）。
+@MainActor
+enum FixtureHarness {
+    static let category = "Fixture"
+
+    /// 哨兵 JSON。全部可选：缺什么就少做什么。
+    struct Config: Decodable {
+        /// 播种两套固定夹具会话（固定 UUID、固定内容、固定时间戳）
+        var seed: Bool?
+        /// 删除夹具会话（与 seed 互斥，先 clean 再 seed 可得到干净状态）
+        var clean: Bool?
+        /// 打开哪个会话：`text-long` / `thinking-tools` / 直接给 UUID
+        var open: String?
+        /// 滚动位置：`top` / `mid` / `bottom` / `0..1` 的小数
+        var scroll: String?
+        /// 展开所有「思考过程」块（T1 的第四个采集点）
+        var expandThinking: Bool?
+        /// 输出文件名（不含扩展名），写到 `logs/fixture/<shot>.png`
+        var shot: String?
+        /// 截图前额外等待（秒），默认 1.0
+        var shotDelay: Double?
+        /// 强制外观：`light` / `dark`（跨构建比较必须一致，否则颜色差异会把布局差异淹掉）
+        var appearance: String?
+    }
+
+    private static var config: Config?
+    private static var bootstrapped = false
+    private static var scrollScheduled = false
+    private static var captureDone = false
+
+    static var sentinelURL: URL {
+        FileSystemManager.shared.miniClawRoot
+            .appendingPathComponent("logs", isDirectory: true)
+            .appendingPathComponent(".fixture")
+    }
+
+    static var shotDir: URL {
+        FileSystemManager.shared.miniClawRoot
+            .appendingPathComponent("logs", isDirectory: true)
+            .appendingPathComponent("fixture", isDirectory: true)
+    }
+
+    /// 固定 UUID：跨构建不变，脚本可硬编码；与用户会话互不干扰（标题带 `[FIXTURE]`）。
+    static let textLongSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000001")!
+    static let thinkingToolsSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000002")!
+    /// 固定时间基准：夹具消息时间戳全部基于此，保证「同一内容 × 任意时刻采集」都一致。
+    static let epoch = Date(timeIntervalSince1970: 1_766_000_000)
+
+    // MARK: - 启动入口
+
+    /// 由 `MiniClawApp` 在 `appState` 就绪后调用一次。
+    static func bootstrap(appState: AppState) {
+        guard !bootstrapped else { return }
+        bootstrapped = true
+        guard let cfg = loadConfig() else { return }
+        config = cfg
+        AppLogger.shared.warn("[Fixture] 哨兵生效 \(summary(cfg))", category: category)
+        Task { @MainActor in
+            await SessionManager.shared.waitForLoaded()
+            if cfg.clean == true { cleanFixtures() }
+            if cfg.seed == true { seedFixtures() }
+            guard let key = cfg.open, let session = resolveSession(key) else {
+                AppLogger.shared.warn("[Fixture] 未打开会话 open=\(cfg.open ?? "-")", category: category)
+                return
+            }
+            appState.selectedSession = session
+            AppLogger.shared.warn("[Fixture] 已打开 sid=\(session.id.uuidString) title=\(session.title) msgs=\(session.messages.count)",
+                                  category: category)
+        }
+    }
+
+    private static func loadConfig() -> Config? {
+        let url = sentinelURL
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let raw = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if raw == "off" { return nil }
+        guard let cfg = try? JSONDecoder().decode(Config.self, from: data) else {
+            AppLogger.shared.warn("[Fixture] 哨兵 JSON 解析失败 path=\(url.path)", category: category)
+            return nil
+        }
+        return cfg
+    }
+
+    private static func summary(_ c: Config) -> String {
+        "seed=\(c.seed ?? false) clean=\(c.clean ?? false) open=\(c.open ?? "-") "
+            + "scroll=\(c.scroll ?? "top") expand=\(c.expandThinking ?? false) shot=\(c.shot ?? "-")"
+    }
+
+    private static func resolveSession(_ key: String) -> ChatSession? {
+        let lower = key.lowercased()
+        if lower == "text-long" { return SessionManager.shared.session(id: textLongSessionID) }
+        if lower == "thinking-tools" { return SessionManager.shared.session(id: thinkingToolsSessionID) }
+        if let uuid = UUID(uuidString: key) { return SessionManager.shared.session(id: uuid) }
+        return nil
+    }
+
+    // MARK: - 播种
+
+    static func seedFixtures() {
+        let a = buildTextLong()
+        let b = buildThinkingTools()
+        SessionManager.shared.insertFixtureSession(a)
+        SessionManager.shared.insertFixtureSession(b)
+        AppLogger.shared.warn("[Fixture] 播种完成 text-long=\(a.messages.count) msgs / thinking-tools=\(b.messages.count) msgs",
+                              category: category)
+    }
+
+    static func cleanFixtures() {
+        for id in [textLongSessionID, thinkingToolsSessionID] where SessionManager.shared.session(id: id) != nil {
+            SessionManager.shared.deleteSession(id: id)
+        }
+        AppLogger.shared.warn("[Fixture] 夹具会话已删除", category: category)
+    }
+
+    /// 固定 id + 固定时间戳地造一条消息（不经过 SessionManager.addMessage，避免"现在"混进内容）。
+    private static func makeMessage(_ session: ChatSession, role: MessageRole, _ content: String,
+                                    at offset: TimeInterval, idSeed: Int) -> ChatMessage {
+        let m = ChatMessage(role: role, content: content)
+        m.id = UUID(uuidString: String(format: "F1C0AAAA-0000-4000-8000-%012X", idSeed))!
+        m.createdAt = epoch.addingTimeInterval(offset)
+        m.session = session
+        return m
+    }
+
+    // MARK: - 夹具 A：纯文本长文（≥6 屏，全部为正文段落 + 小标题 + 列表，无表格/无思考）
+
+    static func buildTextLong() -> ChatSession {
+        let s = ChatSession(id: textLongSessionID, title: "[FIXTURE] 长文本",
+                            modelName: "fixture", agentName: "MiniClaw", source: "fixture")
+        s.createdAt = epoch
+        s.updatedAt = epoch.addingTimeInterval(900)
+        s.status = .completed
+        s.titleIsPlaceholder = false
+        var msgs: [ChatMessage] = []
+        var t: TimeInterval = 0
+        for i in 0..<8 {
+            msgs.append(makeMessage(s, role: .user, textLongQuestion(i), at: t, idSeed: 0x101 + i * 2))
+            t += 30
+            msgs.append(makeMessage(s, role: .assistant, textLongAnswer(i), at: t, idSeed: 0x102 + i * 2))
+            t += 30
+        }
+        s.attachMessages(msgs)
+        return s
+    }
+
+    private static func textLongQuestion(_ i: Int) -> String {
+        "第 \(i + 1) 个问题：用固定的段落长度和固定的行距，说明「高度缓存」为什么必须由单一来源负责。"
+    }
+
+    /// 4 段固定正文轮转组合 ⇒ 每次生成的内容逐字节一致，且足够长（约 20 行/条）。
+    private static let prosePool: [String] = [
+        "行高的唯一事实来源必须是布局本身，而不是任何一处「顺手记住的数字」。缓存一旦成为第二个事实来源，它就会在内容、宽度、字号、语言任何一项变化时与布局分叉，而分叉的第一现场永远在屏幕之外，等到用户滚到那里才被发现。",
+        "对账的意义不在于把误差压到零，而在于让误差在可观测的窗口里出现。一旦误差只在「用户抱怨」这个窗口里出现，它就已经从工程问题退化为运气问题：既无法复现，也无法证伪，最后只能靠改阈值和加开关来掩盖。",
+        "流式渲染把这个问题放大了一个量级。同一块内容在一次回复里会被测量几十上百次，每次测量都可能落在一个还没定型的中间态上；如果中间态被当成终态写进缓存，界面就会稳定地显示一个错误的答案，而且滚开再滚回也不会自愈。",
+        "确定性不是测试的奢侈品，而是判据的前提。同一次采集如果换一个时刻重跑就得到另一张图，那么「改前 / 改后」的比较就不再指向代码差异，而是指向采集噪声；此时任何结论都不可信，包括「看起来没变」。",
+    ]
+
+    private static func textLongAnswer(_ i: Int) -> String {
+        let a = prosePool[i % prosePool.count]
+        let b = prosePool[(i + 1) % prosePool.count]
+        let c = prosePool[(i + 2) % prosePool.count]
+        return """
+        ## 第 \(i + 1) 节 · 观测量与守恒
+
+        \(a)
+
+        \(b)
+
+        ### 三条约束
+
+        - 测量只能发生在终态：任何"计划值"都不允许冒充实测值，否则终态永远等不到校正。
+        - 失效必须显式：宽度、字号、内容指纹三者任一变化都要让旧高度立即作废，而不是降级使用。
+        - 缓存只做加速：把它整块删掉，界面应当变慢，但不应变错。
+
+        \(c)
+
+        > 第 \(i + 1) 节的结论：可观测性优先于性能，性能优先于"看起来对"。
+        """
+    }
+
+    // MARK: - 夹具 B：含思考 / 工具 / 表格（T1 要求的第二套采集面）
+
+    static func buildThinkingTools() -> ChatSession {
+        let s = ChatSession(id: thinkingToolsSessionID, title: "[FIXTURE] 思考与工具",
+                            modelName: "fixture", agentName: "MiniClaw", source: "fixture")
+        s.createdAt = epoch
+        s.updatedAt = epoch.addingTimeInterval(1200)
+        s.status = .completed
+        s.titleIsPlaceholder = false
+        var msgs: [ChatMessage] = []
+        msgs.append(makeMessage(s, role: .user, thinkingToolsQuestion(0), at: 0, idSeed: 0x201))
+        msgs.append(thinkingToolsAnswer(s, index: 0, at: 20, idSeed: 0x202))
+        msgs.append(makeMessage(s, role: .user, thinkingToolsQuestion(1), at: 120, idSeed: 0x203))
+        msgs.append(thinkingToolsAnswer(s, index: 1, at: 140, idSeed: 0x204))
+        s.attachMessages(msgs)
+        return s
+    }
+
+    private static func thinkingToolsQuestion(_ i: Int) -> String {
+        i == 0
+            ? "帮我统计这三个目录的文件数，并把结果整理成表格。"
+            : "表格里第二行那个数字对不上，重新核对一遍，顺便给个能复现的命令。"
+    }
+
+    /// 一次完整回复：思考段 ×2 + 工具调用 ×2 + 正文（含表格与代码块）。
+    private static func thinkingToolsAnswer(_ s: ChatSession, index: Int, at offset: TimeInterval,
+                                            idSeed: Int) -> ChatMessage {
+        let m = makeMessage(s, role: .assistant, thinkingToolsBody(index), at: offset, idSeed: idSeed)
+        // 思考段：与 `reasoning` 同时写入，保证「单段兜底」与「分段」两条渲染路径都走得到。
+        m.reasoning = "先确认目录是否存在，再分别统计；如果某个目录不存在，要在结果里显式说明，而不是当成 0。"
+        m.reasoningSegments = [
+            ReasoningSegment(index: 0, text: "先确认目录是否存在，再分别统计；如果某个目录不存在，要在结果里显式说明，而不是当成 0。",
+                             position: 0, timelineOrder: 1),
+            ReasoningSegment(index: 1, text: "数字对不上时，优先核对统计口径（是否包含隐藏文件），口径一致再怀疑数据。",
+                             position: 0, timelineOrder: 3),
+        ]
+        let t0 = ToolCallEvent(name: "shell",
+                               arguments: "{\"activity\":\"统计文件数\",\"command\":\"ls -1 | wc -l\"}",
+                               resultText: "128", success: true,
+                               timestamp: epoch.addingTimeInterval(offset + 4),
+                               position: 0, duration: 1.4, timelineOrder: 2)
+        let t1 = ToolCallEvent(name: "shell",
+                               arguments: "{\"activity\":\"核对隐藏文件\",\"command\":\"ls -1a | wc -l\"}",
+                               resultText: "131", success: true,
+                               timestamp: epoch.addingTimeInterval(offset + 12),
+                               position: 0, duration: 2.1, timelineOrder: 4)
+        m.toolCalls = [t0, t1]
+        m.previewText = "三个目录的文件数已整理成表格，第二行口径差异来自隐藏文件。"
+        m.taskElapsedSeconds = 18.5
+        m.outputSpeedTPS = 42.0
+        return m
+    }
+
+    /// 正文：表格 + 代码块 + 短段落。表格和代码块是最容易受高度变化影响的两种块，必须进基线。
+    private static func thinkingToolsBody(_ i: Int) -> String {
+        let note = i == 0
+            ? "下面是三个目录的统计结果（口径：不含隐藏文件）。"
+            : "核对后差异来自 `ls -1` 不统计隐藏文件；第二行的 131 才是包含隐藏文件的数字。"
+        return """
+        \(note)
+
+        | 目录 | 文件数 | 备注 |
+        | --- | ---: | --- |
+        | `/tmp/a` | 128 | 常规文件 |
+        | `/tmp/b` | 131 | 含 3 个隐藏文件 |
+        | `/tmp/c` | 64 | 空目录已跳过 |
+
+        复现命令：
+
+        ```sh
+        for d in /tmp/a /tmp/b /tmp/c; do
+          printf '%s\\t' "$d"
+          ls -1a "$d" | wc -l
+        done
+        ```
+
+        结论：口径写进命令里，结论才可复现；否则同一句话在两次核对之间就会自相矛盾。
+        """
+    }
+
+    // MARK: - 滚动与截图
+
+    /// 由 `applySnapshot` 在 `layoutIfNeeded()` 之后调用。只在配置了 `open` 时动作，且每次进程只跑一次。
+    static func noteSnapshotApplied(cv: UICollectionView, vm: MessageListModel?) {
+        guard let cfg = config, cfg.open != nil, !scrollScheduled else { return }
+        scrollScheduled = true
+        if cfg.expandThinking == true { expandThinking(vm) }
+        if let mode = cfg.appearance?.lowercased() {
+            cv.window?.overrideUserInterfaceStyle = (mode == "dark") ? .dark : .light
+            AppLogger.shared.warn("[Fixture] 强制外观 \(mode)", category: category)
+        }
+        AppLogger.shared.warn("[Fixture] 会话快照已应用，开始定位 scroll=\(cfg.scroll ?? "top")", category: category)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak cv] in
+            guard let cv else {
+                AppLogger.shared.warn("[Fixture] collectionView 已释放，放弃采集", category: category)
+                return
+            }
+            tick(cv: cv, tries: 0, lastHeight: -1, stableTicks: 0)
+        }
+    }
+
+    /// 每 0.25s 复述一次目标 offset（吸收迟到的内容高度校正），高度连续 6 次不变即认为定型。
+    private static func tick(cv: UICollectionView, tries: Int, lastHeight: CGFloat, stableTicks: Int) {
+        guard tries < 60 else {
+            AppLogger.shared.warn("[Fixture] 等待定型超时 tries=\(tries)，按当前状态截图", category: category)
+            capture(cv)
+            return
+        }
+        let target = targetOffset(cv)
+        cv.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+        cv.layoutIfNeeded()
+        let h = cv.contentSize.height
+        // 定型判据：contentSize **连续 3.0s（12 tick）不动** 才算定型。
+        // 实测 1.5s 不够：后台高度预排版会把总高再修 5–10pt（7502.5 → 7496.2 → 7492.5），
+        // 若在中间态截图，mid 预置会因 offset=maxOff/2 随总高漂移而整屏错位（§T1 首次实测 10.8% 差异）。
+        let stable = abs(h - lastHeight) < 0.5 ? stableTicks + 1 : 0
+        if abs(h - lastHeight) >= 0.5 {
+            AppLogger.shared.warn("[Fixture] contentH 变化 \(fmt(lastHeight)) → \(fmt(h)) tick=\(tries)", category: category)
+        }
+        if stable >= 12 && tries >= 12 {
+            AppLogger.shared.warn("[Fixture] 位置定型 offset=\(fmt(cv.contentOffset.y)) contentH=\(fmt(h)) "
+                                  + "maxOff=\(fmt(maxOffset(cv))) ticks=\(tries)", category: category)
+            let delay = config?.shotDelay ?? 1.0
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak cv] in
+                guard let cv else { return }
+                cv.setContentOffset(CGPoint(x: 0, y: targetOffset(cv)), animated: false)
+                cv.layoutIfNeeded()
+                capture(cv)
+            }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak cv] in
+            guard let cv else { return }
+            tick(cv: cv, tries: tries + 1, lastHeight: h, stableTicks: stable)
+        }
+    }
+
+    private static func maxOffset(_ cv: UICollectionView) -> CGFloat {
+        max(0, cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom)
+    }
+
+    private static func targetOffset(_ cv: UICollectionView) -> CGFloat {
+        let insetTop = cv.adjustedContentInset.top
+        let maxOff = maxOffset(cv)
+        let preset = (config?.scroll ?? "top").lowercased()
+        switch preset {
+        case "top": return -insetTop
+        case "bottom": return maxOff
+        case "mid": return maxOff / 2
+        default:
+            if let f = Double(preset) { return maxOff * CGFloat(min(max(f, 0), 1)) }
+            return -insetTop
+        }
+    }
+
+    private static func fmt(_ v: CGFloat) -> String { String(format: "%.1f", v) }
+
+    /// 展开所有思考块（只改渲染模型上的 UI 状态，不碰高度缓存；下一次快照自然按展开态投产）。
+    private static func expandThinking(_ vm: MessageListModel?) {
+        guard let vm else { return }
+        var n = 0
+        for msg in vm.messages {
+            for blk in msg.blocks where blk.kind == .thinking {
+                blk.isThinkingExpanded = true
+                blk.thinkingUserToggled = true
+                n += 1
+            }
+        }
+        AppLogger.shared.warn("[Fixture] 展开思考块 n=\(n)", category: category)
+    }
+
+    /// 把整个 App 窗口画进 PNG（`drawHierarchy` 走渲染服务器快照，blur/material 也在内）。
+    /// 状态栏属于系统独立窗口，不在其中 ⇒ 系统时钟不会污染像素基线（这是刻意的）。
+    private static func capture(_ cv: UICollectionView) {
+        guard !captureDone else { return }
+        captureDone = true
+        guard let window = cv.window else {
+            AppLogger.shared.warn("[Fixture] 窗口已释放，无法截图", category: category)
+            return
+        }
+        let bounds = window.bounds
+        let fmtImage = UIGraphicsImageRendererFormat()
+        fmtImage.scale = window.screen.scale
+        fmtImage.opaque = true
+        fmtImage.preferredRange = .standard
+        let renderer = UIGraphicsImageRenderer(size: bounds.size, format: fmtImage)
+        let image = renderer.image { _ in
+            window.drawHierarchy(in: bounds, afterScreenUpdates: true)
+        }
+        guard let png = image.pngData() else {
+            AppLogger.shared.warn("[Fixture] PNG 编码失败", category: category)
+            return
+        }
+        let dir = shotDir
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let name = (config?.shot ?? "shot").replacingOccurrences(of: "/", with: "_")
+        let url = dir.appendingPathComponent("\(name).png")
+        do {
+            try png.write(to: url, options: .atomic)
+            let sha = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
+            writeSidecar(name: name, bytes: png.count, sha256: sha,
+                         offset: cv.contentOffset.y, contentH: cv.contentSize.height,
+                         size: "\(Int(bounds.width))x\(Int(bounds.height))", scale: fmtImage.scale)
+            AppLogger.shared.warn("[Fixture] SHOT ok name=\(name) bytes=\(png.count) sha256=\(sha.prefix(12)) "
+                                  + "size=\(Int(bounds.width))x\(Int(bounds.height))@\(Int(fmtImage.scale))x "
+                                  + "offset=\(fmt(cv.contentOffset.y)) contentH=\(fmt(cv.contentSize.height))",
+                                  category: category)
+        } catch {
+            AppLogger.shared.warn("[Fixture] SHOT 写入失败 \(error.localizedDescription)", category: category)
+        }
+    }
+
+    /// 每次采集覆盖写 `logs/fixture/latest.json`：宿主机凭 `writtenAtEpoch` 判断"这一张是本次运行产生的"，
+    /// 不需要依赖文件 mtime（`devicectl` 的 mtime 只到分钟，且没有删除能力，文件名会堆积）。
+    private static func writeSidecar(name: String, bytes: Int, sha256: String,
+                                     offset: CGFloat, contentH: CGFloat, size: String, scale: CGFloat) {
+        let meta: [String: Any] = [
+            "name": name, "file": "\(name).png", "bytes": bytes, "sha256": sha256,
+            "offset": Double(offset), "contentH": Double(contentH),
+            "size": size, "scale": Double(scale),
+            "writtenAt": ISO8601DateFormatter().string(from: Date()),
+            "writtenAtEpoch": Date().timeIntervalSince1970,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted]) else { return }
+        try? data.write(to: shotDir.appendingPathComponent("latest.json"), options: .atomic)
+    }
+}
+#endif
