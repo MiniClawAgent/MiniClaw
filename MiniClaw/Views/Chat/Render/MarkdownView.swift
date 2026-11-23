@@ -582,8 +582,9 @@ struct MarkdownView: UIViewRepresentable {
         // 已整块删除：含链接 / 行内代码的收尾行渲染后只剩显示文本 ⇒ **恒判缺失（误报判据）**，
         // 且曾在探针里"行动"造成每帧重渲（真机 23:22：22ms 一条、连打 14 次、日志 1.2MB→12.3MB）。
         let streamJustEnded = (context.coordinator.lastWasStreaming == true) && !isStreaming
-        // [尾包修复 2026-09-10] `streamSnapshotStale` 必须放行：内容没变但 storage 停在
-        // 缺尾旧快照（上一轮走了流式节流复用，窗长见 Coordinator.streamThrottleWindow）时，正是本条 updateUIView 要追平。
+        // [T2] 本节原先还要放行「上一轮走了节流复用、storage 停在缺尾旧快照」的情形。
+        // 节流已在 T2 整体删除（`lastStreamPending` / `lastStreamRenderAt` /
+        // `streamThrottleWindow` 均不再存在），该释放条件随之消失——不会再有"旧快照"来源。
         // [2026-09-13 回退] 不再放行 `storageMissingTail`：它是**误报判据**（含链接 / 行内代码的
         // 收尾行渲染后只剩显示文本 ⇒ 永远找不到），放行它只会让整条链多跑一次渲染、解决不了任何问题。
         // [Fix 2026-09-14 「尾部被旧短快照覆盖」治本]
@@ -821,11 +822,6 @@ struct MarkdownView: UIViewRepresentable {
             AppLogger.shared.warning(
                 "[Render] TAIL-MISS block=\(blockId?.uuidString.prefix(8) ?? "?") mdCnt=\(markdown.count) attrCnt=\(renderedBody.length) — 渲染输出缺少 markdown 结尾（截短实锤）mdTail=\"\(_mdTailLine)\" probe=\"\(_probe)\"", category: "MarkdownSTF")
         }
-        if isStreaming {
-            context.coordinator.lastStreamPending = renderedBody
-            context.coordinator.lastStreamRenderAt = CACurrentMediaTime()
-            context.coordinator.lastStreamPendingSourceLen = markdown.count
-        }
         // 全量渲染落地 = storage 追平内容，脏标记清除。
         if _hasPlainSuffix {
             let mut = NSMutableAttributedString(attributedString: renderedBody)
@@ -926,8 +922,8 @@ struct MarkdownView: UIViewRepresentable {
         if !fastPathTaken {
             // [FadeLeak 2026-09-10] 内容与 storage 完全一致时跳过赋值：full-assign
             // 会重置全部属性，把在途 fade 的渐变状态抹掉（视觉=字突然变实再重新淡入），
-            // 且 storage 若因此缩短会让 in-flight word 越界（STALE-DROP）。流式节流
-            // 复用 lastStreamPending 时 attributed 与 storage 完全相同——典型触发场景。
+            // 且 storage 若因此缩短会让 in-flight word 越界（STALE-DROP）。内容与 storage
+            // 文字完全一致（仅属性变化）时就属典型触发场景。
             let sameAsStorage = attributed.length == textView.textStorage.length
                 && attributed.string == textView.textStorage.string
             if !sameAsStorage {
@@ -1399,8 +1395,6 @@ struct MarkdownView: UIViewRepresentable {
                 return found
             }()
             let pending: NSAttributedString
-            // [高度投毒修复 2026-09-10] 本次测量输入是否为落后快照（见下方节流分支）。
-            var measuredFromStaleSnapshot = false
             if let pre = cachedAttributedString,!preHasTable {
                 pending = pre
             } else {
@@ -1426,23 +1420,9 @@ struct MarkdownView: UIViewRepresentable {
                 if let memo = MarkdownRenderCache.shared.cachedAttributed(for: renderCacheKey) {
                     pending = memo
                 } else {
-                // [T-perf 2026-09-08] 流式渲染节流：距上次全量渲染 <节流窗时直接复用
-                // 上次结果（显示滞后 ≤节流窗，下个 token 到达自然追上）。全量渲染是
-                // O(当前长度)——长消息后期单次 0.5-1.1s（真机 SizeFit #32=1112ms），
-                // 每 token 都渲染 = 主线程饱和 = 思考/流式期间没法滑动。
-                if _isFinalisedSTF == false,
-                   let prev = coord.lastStreamPending,
-                   CACurrentMediaTime()-coord.lastStreamRenderAt < Coordinator.streamThrottleWindow {
-                    pending = prev
-                    // [高度投毒修复 2026-09-10] 节流复用的旧快照可能**落后于当前
-                    // markdown**（下个 token 已到、渲染还没追上）。此时 renderCacheKey
-                    // 是**新内容**的 key，用旧快照测出的矮高度一旦写入，就会以新内容
-                    // 的 key 永久命中（:1051/:1088 直接 return，不再重测）→ 文字全在、
-                    // 高度没长 → 上滑回看尾部行被裁（两天「块错位/丢字」的根因）。
-                    // 快照落后时置位，下方所有缓存写入全部跳过；返回值照旧（显示
-                    // 滞后 ≤节流窗是节流的既有语义，下个 chunk 自然追平）。
-                    measuredFromStaleSnapshot = coord.lastStreamPendingSourceLen < markdown.count
-                } else {
+                // [T2] 此处原有"节流窗内复用上次渲染结果"的分支，P5c 把窗口置 0 后已成
+                // 不可达代码，本节连同 `lastStreamPending/lastStreamRenderAt` 一并删除。
+                // 现状：每次都是最新内容直渲；节流由 StreamPipeline 在调度侧负责。
                 let blocks = MarkdownContent(preparedPrefix).blocks
                 coord.renderer.messageId = messageId
                 coord.renderer.blockId = blockId
@@ -1458,17 +1438,12 @@ struct MarkdownView: UIViewRepresentable {
                     mut.append(NSAttributedString(string: split.plainSuffix,attributes: suffixAttrs))
                     pending = mut
                 }
-                if _isFinalisedSTF == false {
-                    coord.lastStreamPending = pending
-                    coord.lastStreamRenderAt = CACurrentMediaTime()
-                }
                 // block 级缓存写回（供 precalc 精确种子）：统一缓存在测量分支写入。
                 if _isFinalisedSTF, split.plainSuffix.isEmpty {
                     // 第二参数必须是**本次渲染输入**的内容指纹：回调方以它当缓存指纹，
                     // 保证指纹与 pending 同源（见 onRendered 声明处注释）。
                     onRendered?(pending, ContentFingerprint.of(markdown))
                 }
-            }
             }
             }
             if !pending.hasAnyAttachment {
@@ -1511,23 +1486,18 @@ struct MarkdownView: UIViewRepresentable {
                     Self.noteM5(site: "measure.setAttributedString", ms: (CFAbsoluteTimeGetCurrent()-_m5t)*1000)
                     #endif
                     h = ceil(mtv.sizeThatFits(CGSize(width: width,height: .greatestFiniteMagnitude)).height)
-                    if !measuredFromStaleSnapshot {
-                        MarkdownRenderCache.shared.store(height: h, key: renderCacheKey, width: widthKey, grade: .engine)  // S3.1：离屏 mtv 实测
-                    }
+                    MarkdownRenderCache.shared.store(height: h, key: renderCacheKey, width: widthKey, grade: .engine)  // S3.1：离屏 mtv 实测
                 } else {
                     let textHeight = Self.ctFramesetterHeight(for: pending,width: width)
                     let inset = uiView.textContainerInset.top+uiView.textContainerInset.bottom
                     h = textHeight+inset
-                    if !measuredFromStaleSnapshot {
-                        MarkdownRenderCache.shared.store(height: h, key: renderCacheKey, width: widthKey, grade: .ct)  // S3.1：CT 后备栈
-                    }
+                    MarkdownRenderCache.shared.store(height: h, key: renderCacheKey, width: widthKey, grade: .ct)  // S3.1：CT 后备栈
                 }
-                if !measuredFromStaleSnapshot {
-                    // [高度投毒修复] 落后快照测出的高度一律不入任何缓存——否则短高度
-                    // 挂在完整内容的 key/指纹下，回看时 :902/:1051 永久命中矮高度。
-                    coord.cachedSizes[widthKey] = h
-                    coord.cachedSizeFingerprint = bindingFingerprint
-                }
+                // [P5c/T2] 此处原有 `if !measuredFromStaleSnapshot` 门：节流复用旧快照时
+                // 不得把矮高度写进新内容的 key。节流已整体删除（单一调度器 + 最新内容直渲），
+                // 测量输入恒等于当前内容 ⇒ 门失去意义，直接写。
+                coord.cachedSizes[widthKey] = h
+                coord.cachedSizeFingerprint = bindingFingerprint
                 let _renderW = uiView.bounds.width
                 if _renderW <= 0 || abs(width-_renderW)<0.5 {
                     uiView.lastComputedHeight = h
@@ -2071,40 +2041,6 @@ struct MarkdownView: UIViewRepresentable {
         /// [2026-09-13 指纹统一] 原为 `cachedSizeMarkdownCount`（只比 NSString 长度）。
         /// 等长改写会被判"未变" ⇒ sizeThatFits 直接返回陈旧高度（尾部被裁）。改用 `ContentFingerprint`。
         var cachedSizeFingerprint: Int = 0
-        // [T-perf 2026-09-08] 流式渲染节流状态（见渲染分支注释）：节流窗内的
-        // sizeThatFits/updateUIView 直接复用上次渲染结果，把流式渲染频率锁到 ~4 次/秒。
-        var lastStreamPending: NSAttributedString? = nil
-        var lastStreamRenderAt: CFTimeInterval = 0
-        /// [尾包修复 2026-09-10] 上面这份节流快照所对应的**渲染输入长度**（markdown.count）。
-        /// 判定「显示所依据的快照是否已落后于当前内容」——只有落后的快照才需要追赶。
-        var lastStreamPendingSourceLen: Int = 0
-        /// [尾包修复 2026-09-10 真机实证] 节流复用旧快照的那一次 updateUIView 会把
-        /// `lastMarkdown` 记成**最新内容**，于是内容停止增长后（回复结束）后续 updateUIView
-        /// 全被早退守卫拦下 → storage 永久停在缺尾的旧快照上（表现：AI 回复结尾少一截，
-        /// 滑动离开/重进会话才恢复，因为那时才换到新 textView 重新全量渲染）。
-        /// 置位 = 当前 storage 与内容不一致：早退守卫必须放行，追赶渲染必须跳过节流。
-        private var streamCatchUpScheduled = false
-
-        /// [尾包修复 2026-09-10] 追赶渲染：本条 updateUIView 显示的是落后快照时排一次
-        /// 「出窗即全量渲染」。必须显式排期——内容停止增长后不会再有带新 markdown 的
-        /// SwiftUI 更新，否则尾包永远落不了地。延迟取节流窗剩余时间，保证追赶那次
-        /// 真正走全量。后台不渲染（与 deferRender 同口径）且**保留脏标记**，
-        /// 回前台由 applyDeferredRenderNow 的那次 replay 顺带追平。
-        func scheduleStreamCatchUp(replay: @escaping () -> Void) {
-            guard !streamCatchUpScheduled else { return }
-            streamCatchUpScheduled = true
-            let remaining = max(0,Self.streamThrottleWindow - (CACurrentMediaTime() - lastStreamRenderAt)) + 0.02
-            DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
-                guard let self else { return }
-                self.streamCatchUpScheduled = false
-                guard UIApplication.shared.applicationState == .active else { return }
-                replay()
-            }
-        }
-
-        /// 流式渲染/测量统一节流窗（TopFlow定 2026-09-10：250ms → 150ms）。
-        /// 全库节流判定与追赶排期必须引用本常量，禁止散落字面量。
-        static let streamThrottleWindow: CFTimeInterval = 0   // [P5c] 快照复用已停用：单一调度器（StreamPipeline）+ 最新内容直渲
         var lastRenderedWidth: CGFloat = -1
         /// [FadeLeak] 尾部透明残留扫描的节流时间戳（early-return 分支，2s/次）。
         var lastFadeResidueScanAt: CFTimeInterval = 0

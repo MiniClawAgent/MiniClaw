@@ -1492,8 +1492,9 @@ func renderMarkdownBlocks(_ blocks: [BlockNode]) -> NSAttributedString {
 ///   当前**未**兑现，故不得据此论证可以删除消费方的 `!= 0` 判据。
 ///
 /// **使用边界（重要）**：只用于**相等性**判据。**序关系**判据（如
-/// `lastStreamPendingSourceLen < markdown.count` 的"快照是否落后"）语义是"谁更短"，
+/// 「某份快照是否落后于当前内容」）语义是"谁更短"，
 /// 必须继续用长度比较，换成指纹会直接破坏语义。
+/// （注：原先举的例子 `lastStreamPendingSourceLen` 已在 T2 随节流一并删除，规则本身不变。）
 enum ContentFingerprint {
     static func of(_ s: String) -> Int {
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
