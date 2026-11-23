@@ -53,6 +53,17 @@ final class SessionManager: ObservableObject {
             // ChatSession / ChatMessage 一律在主线程构造，跨隔离域传送由类型系统保证。
             guard let self else { return }
             let rows = self.store.loadSessionRows()
+            // [T3/P6 影子调查] 把 v1 行映射进 Domain 并统计"切读会丢什么"。纯读、只写一行日志。
+            // 开关是代码常量 `RewritePhase.shadowDomainSurvey`，不涉及任何 UserDefaults。
+            if RewritePhase.shadowDomainSurvey {
+                let fidelity = V1DomainMapper.check(rows)
+                let line = V1DomainMapper.fidelityLine(fidelity)
+                if fidelity.agree {
+                    AppLogger.shared.info(line, category: "Session")
+                } else {
+                    AppLogger.shared.error(line, category: "Session")
+                }
+            }
             // [2026-11-21 阶段 1] 首次启动把旧表数据回填进 Domain v2 镜像（幂等，只跑一次）
             self.store.mirrorDomainIfNeeded(rows)
             // [阶段 5] 影子一致性校验属诊断，默认关闭（4 次 COUNT 虽轻，但没必要每次启动刷日志）。

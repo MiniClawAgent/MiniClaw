@@ -41,6 +41,30 @@ struct Conversation: Sendable, Hashable, Identifiable {
     /// 消息按「数组顺序」保存（store 只追加、不重排），seq 是持久化排序键。
     var messages: [Message]
 
+    // MARK: 会话元数据（T3 补齐）
+    //
+    // 为什么补：P1 的初版只留了「运行结果」相关字段，首页/设置页真正读的
+    // title / updatedAt / 置顶 / 图标 / 摘要 / 压缩锚点全在 v1 行里。
+    // 切读后 UI 只能拿 `Conversation`，这些字段必须进模型，否则首页列表无法渲染。
+    // 一律给默认值 ⇒ 既有构造点零改动。
+
+    var title: String = ""
+    var titleIsPlaceholder: Bool = false
+    var createdAt: Date = .distantPast
+    var updatedAt: Date = .distantPast
+    var modelName: String = ""
+    var agentName: String = ""
+    var source: String = "app"
+    var isPinned: Bool = false
+    var reviewedMessageCount: Int = 0
+    var icon: String?
+    var iconColor: String?
+    var thinkingLevel: String?
+    var summary: String?
+    var compactAnchorID: UUID?
+    var compactSummary: String?
+    var disabledMCPServerIDs: [UUID]?
+
     init(id: UUID = UUID(),
          kind: Kind = .main,
          rootID: UUID? = nil,
@@ -78,6 +102,20 @@ struct Message: Sendable, Hashable, Identifiable {
     var blocks: [Block]
     /// 终态；nil = 仍在进行（流式未收尾）。
     var outcome: Outcome?
+
+    // MARK: 迁移必需字段（T3 补齐）
+
+    /// 消息时间戳。v1 每条都有；首页排序与导出都依赖它。
+    var createdAt: Date = .distantPast
+    /// **提示词缓存前缀的逐字回放载体**。v1 里 142 条消息中 57 条非空；
+    /// 丢了它，下一轮请求就不再以上一轮逐字节开头，缓存命中率直接归零。
+    /// 它属于「运行结果」而非 UI 态，因此进 Domain 是合理的。
+    var apiContextSuffix: String?
+    /// 首页摘要优先取它（最终轮答复正文）。
+    var previewText: String?
+    /// 本轮总耗时 / 输出速度：终态快照，旧数据为 nil。
+    var taskElapsedSeconds: Double?
+    var outputSpeedTPS: Double?
 
     init(id: UUID = UUID(),
          seq: Int64,
