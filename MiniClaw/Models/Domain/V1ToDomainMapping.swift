@@ -36,6 +36,12 @@ enum RewritePhase {
     /// 前置已满足：`[P6][projection] AGREE`（投影与 v1 加载逐字段一致）。
     /// 回滚 = 置 false，读路径立即回到 v1，无需动数据。
     static let domainIsTruth = true
+    /// T3 停写 v1：落盘只写 v2（v1 冻结为只读备份）。
+    ///
+    /// 前提：写投影 `SessionToDomain` 已就位、启动时 v2 优先、回滚只需置 false 并重启
+    /// （重启会用 v1 的一次性回填路径重建 v2 —— 但注意：停写期间新产生的会话 v1 里没有，
+    /// 回滚会丢这部分数据，所以这一项不是"无代价回滚"）。
+    static let v1WriteEnabled = false
 }
 
 // MARK: - 映射

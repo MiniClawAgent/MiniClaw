@@ -88,8 +88,15 @@ final class SessionManager: ObservableObject {
             }
             // [2026-11-21 阶段 1] 首次启动把旧表数据回填进 Domain v2 镜像（幂等，只跑一次）
             // [T3] 双写期改由新模型投影，两套 blocks_json 编码不能混；旧回填随之让位。
+            //
+            // ⚠️ [T3 停写 v1 · 2026-11-23] 这里**必须只在 v2 为空时**回填。
+            // 停写 v1 之后 v1 是冻结的旧快照，而 v2 还在长新会话；若每次启动都
+            // 「用 v1 重建 v2 + 剪孤儿」，就会把 v2 里新增的会话当孤儿删掉 —— 静默丢数据。
             if RewritePhase.domainDualWrite {
-                Self.reconcileDomainRows(rows)
+                if SQLiteStore.shared.loadDomainConversations().isEmpty {
+                    AppLogger.shared.warn("[P6][cutover] v2 为空 ⇒ 用 v1 行做一次性回填", category: "Session")
+                    Self.reconcileDomainRows(rows)
+                }
             } else {
                 self.store.mirrorDomainIfNeeded(rows)
             }
@@ -360,10 +367,12 @@ final class SessionManager: ObservableObject {
 
     /// 写盘(SQLite 串行落库)。失败时进重投队列并退避重试。
     func persist(_ session: ChatSession) {
+        // [T3 停写 v1] 落盘来源改为**内存对象**（`SessionToDomain`），不再经 v1 行往返。
+        // v1 行只剩"停写前的历史备份 + 首次升级的一次性回填"，随 P8 一起删除。
+        if RewritePhase.domainDualWrite { adoptIntoDomainStore(session) }
+        guard RewritePhase.v1WriteEnabled else { return }
         // 主线程提取值类型行快照(避免非 Sendable 对象进异步闭包),后台队列落库。
         let rows = SQLiteStore.SessionPersistRows.extract(from: session)
-        // [T3] 同一份快照投影进领域 store（内存真源）；v2 落盘由 store 的持久化端口排队完成。
-        if RewritePhase.domainDualWrite { adoptIntoDomainStore(rows) }
         ioQueue.async { [weak self] in
             guard let self else { return }
             if self.persistRowsLocked(rows) {
@@ -419,14 +428,14 @@ final class SessionManager: ObservableObject {
         store.saveSessionRows(rows)
     }
 
-    /// [T3] 把 v1 行投影进领域 store。必须在主线程调用（store 是 @MainActor）。
+    /// [T3] 把内存会话投影进领域 store（也是唯一的落盘来源）。必须在主线程调用。
     @MainActor
-    private func adoptIntoDomainStore(_ rows: SQLiteStore.SessionPersistRows) {
-        let conversation = V1DomainMapper.conversation(from: rows)
+    private func adoptIntoDomainStore(_ session: ChatSession) {
+        let conversation = SessionToDomain.conversation(from: session)
         do {
             try domainStore.apply(.adopt(conversation))
         } catch {
-            AppLogger.shared.error("[P6][store] adopt 失败 sid=\(rows.id.uuidString.prefix(8)) \(error.localizedDescription)",
+            AppLogger.shared.error("[P6][store] adopt 失败 sid=\(session.id.uuidString.prefix(8)) \(error.localizedDescription)",
                                    category: "Session")
         }
     }
@@ -435,6 +444,8 @@ final class SessionManager: ObservableObject {
     /// 异步写会被"暂停后立刻退出 App"丢掉(ioQueue 未执行),导致重启后
     /// 只剩用户消息——暂停/终态是数据完整性关键点,必须等落库完成再返回。
     func persistSynchronously(_ session: ChatSession) {
+        if RewritePhase.domainDualWrite { adoptIntoDomainStore(session) }
+        guard RewritePhase.v1WriteEnabled else { return }
         let rows = SQLiteStore.SessionPersistRows.extract(from: session)
         ioQueue.sync {
             if !persistRowsLocked(rows) {
