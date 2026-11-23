@@ -51,6 +51,22 @@ struct SQLiteConversationPersistence: ConversationPersistence {
     }
 }
 
+/// 把落盘**排到调用方给定的队列**上，而不是在调用线程同步写。
+///
+/// 为什么需要它：`ConversationStore` 是 @MainActor，`commit()` 会同步调用 `persist`。
+/// 若直接用 `SQLiteConversationPersistence`，每次流式增量都会在主线程上做一次
+/// 「BEGIN + upsert + DELETE + N×INSERT + COMMIT」，那就是新的卡顿源。
+/// 交给 SessionManager 的串行 ioQueue 之后：①不阻塞主线程；②与 v1 写同队列 FIFO，
+/// 顺序稳定（v1 先、v2 后）。
+struct DeferredConversationPersistence: ConversationPersistence {
+    let enqueue: @Sendable (Conversation) -> Void
+    let enqueueRemove: @Sendable (UUID) -> Void
+
+    func loadAll() throws -> [Conversation] { SQLiteStore.shared.loadDomainConversations() }
+    func persist(_ conversation: Conversation) throws { enqueue(conversation) }
+    func remove(_ conversationID: UUID) throws { enqueueRemove(conversationID) }
+}
+
 // MARK: - 往返校验
 
 /// 「写进 SQLite 再读回来」是否与源快照逐字段一致。

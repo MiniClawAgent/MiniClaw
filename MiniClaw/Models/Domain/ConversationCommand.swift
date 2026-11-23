@@ -34,6 +34,15 @@ enum ConversationCommand: Sendable {
     case deleteMessages(conversationID: UUID, messageIDs: Set<UUID>)
     /// 整会话删除。
     case deleteConversation(conversationID: UUID)
+    /// 用一份**持久化快照**装载/对账整个会话（T3 桥接用）。
+    ///
+    /// 为什么需要它：v1 行是所有既有数据的来源，投影出的快照要能进 store，
+    /// 而 `appendMessage` 会**新分配消息 id**——对既有消息来说那是错的（id 必须稳定）。
+    /// `adopt` 只做「整份替换 + 领号推进」，不改写任何 id/seq，因此可以反复对账
+    /// （同一快照重复 adopt 是幂等的）。
+    ///
+    /// 约束：`adopt` 不是业务写操作，**不得**被 UI/引擎用来改内容；业务变更仍走上面五条命令。
+    case adopt(Conversation)
 }
 
 /// 块的写入描述。

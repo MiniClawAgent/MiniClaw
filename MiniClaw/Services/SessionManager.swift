@@ -25,6 +25,28 @@ final class SessionManager: ObservableObject {
     /// [阶段 4] 存储抽象注入点：默认即既有单库，行为零变更；后续子代理迁移与测试可替换。
     private let store: any SessionStoreProtocol = SQLiteStore.shared
 
+    /// [T3/P6] 领域内存真源（新模型）。当前只做「与落盘同步的读模型」，
+    /// 还没有任何 UI 读它；切读时把读方换到这里即可。
+    ///
+    /// 持久化走 `DeferredConversationPersistence`：`commit()` 在 MainActor 上同步调用，
+    /// 若直接写库会阻塞主线程（流式期每 chunk 一次），故排进 ioQueue 与 v1 写同队列 FIFO。
+    private lazy var domainStore: ConversationStore = {
+        let persist: DeferredConversationPersistence = DeferredConversationPersistence(
+            enqueue: { [weak self] conversation in
+                guard let self else { return }
+                self.ioQueue.async {
+                    _ = SQLiteStore.shared.saveDomainConversation(conversation)
+                }
+            },
+            enqueueRemove: { [weak self] id in
+                guard let self else { return }
+                self.ioQueue.async {
+                    SQLiteStore.shared.removeDomainConversation(id)
+                }
+            })
+        return ConversationStore(persistence: persist)
+    }()
+
     // MARK: - 启动加载
 
     /// 启动加载完成信号（2026-09-05 主线程治理）：load() 异步化后，
@@ -81,6 +103,20 @@ final class SessionManager: ObservableObject {
                 let tMake = CFAbsoluteTimeGetCurrent()
                 #endif
                 let loaded = rows.map { Self.makeSession(from: $0) }
+                // [T3] 领域内存真源同步装载（切读后 UI 就读它；现在先保持与 v1 同内容）。
+                if RewritePhase.domainDualWrite {
+                    self.domainStore.load(from: rows.map(V1DomainMapper.conversation(from:)))
+                    let snapshots = self.domainStore.allSnapshots()
+                    let messageCount = snapshots.reduce(0) { $0 + $1.messages.count }
+                    AppLogger.shared.info("[P6][store] conversations=\(snapshots.count) messages=\(messageCount) "
+                                          + "nextSeq=\(self.domainStore.nextSeq)", category: "Session")
+                    Self.writeDomainHealth([
+                        "storeConversations": snapshots.count,
+                        "storeMessages": messageCount,
+                        "storeNextSeq": self.domainStore.nextSeq,
+                        "at": ISO8601DateFormatter().string(from: Date()),
+                    ])
+                }
                 #if DEBUG
                 if DiagnosticsGate.isEnabled {
                     let dt = (CFAbsoluteTimeGetCurrent()-tMake)*1000
@@ -161,6 +197,37 @@ final class SessionManager: ObservableObject {
         } else {
             AppLogger.shared.error(line, category: "Session")
         }
+        // [T3] 落一份不经过日志的健康留档：2026-11-23 真机日志通道卡死过 12 分钟，
+        // 那一刻"只在日志里"的结论等于没有。这个文件由 DB 校验直接产出，宿主机可随时拉。
+        writeDomainHealth([
+            "roundtrip": result.agree && failed == 0 ? "AGREE" : "MISMATCH",
+            "sourceConversations": result.sourceCount,
+            "loadedConversations": result.loadedCount,
+            "pruned": pruned,
+            "writeFailed": failed,
+            "mismatched": result.mismatched.prefix(10).map { $0 },
+            "elapsedMS": result.elapsedMS,
+            "at": ISO8601DateFormatter().string(from: Date()),
+        ])
+    }
+
+    /// 把领域层健康状态**合并**进 `logs/domain-health.json`（随每次启动更新）。
+    ///
+    /// 合并而不是覆盖：对账结果与 store 计数在不同时机产出（前者在 ioQueue、后者在 MainActor），
+    /// 两次覆盖写会让先写的那半消失——第一版就踩到过（只剩 store 三个字段）。
+    private static func writeDomainHealth(_ payload: [String: Any]) {
+        let dir = FileSystemManager.shared.miniClawRoot.appendingPathComponent("logs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("domain-health.json")
+        var merged: [String: Any] = [:]
+        if let existing = try? Data(contentsOf: url),
+           let obj = try? JSONSerialization.jsonObject(with: existing) as? [String: Any] {
+            merged = obj
+        }
+        for (k, v) in payload { merged[k] = v }
+        guard let data = try? JSONSerialization.data(withJSONObject: merged,
+                                                     options: [.prettyPrinted, .sortedKeys]) else { return }
+        try? data.write(to: url, options: .atomic)
     }
 
     // MARK: - 值类型快照 → 对象（仅主线程）
@@ -218,6 +285,8 @@ final class SessionManager: ObservableObject {
     func persist(_ session: ChatSession) {
         // 主线程提取值类型行快照(避免非 Sendable 对象进异步闭包),后台队列落库。
         let rows = SQLiteStore.SessionPersistRows.extract(from: session)
+        // [T3] 同一份快照投影进领域 store（内存真源）；v2 落盘由 store 的持久化端口排队完成。
+        if RewritePhase.domainDualWrite { adoptIntoDomainStore(rows) }
         ioQueue.async { [weak self] in
             guard let self else { return }
             if self.persistRowsLocked(rows) {
@@ -269,20 +338,20 @@ final class SessionManager: ObservableObject {
     /// 内容未变的行由 SQL 守卫跳过写入，不在落盘线程做任何 diff/哈希。
     /// （上一版内存指纹 diff 在真机触发过 dispatch_assert_queue_not 崩溃，已废弃。）
     private func persistRowsLocked(_ rows: SQLiteStore.SessionPersistRows) -> Bool {
-        let ok = store.saveSessionRows(rows)
-        // [T3 双写] v1 写成功后，把**同一份快照**经新领域模型投影进 v2。
-        // 失败不阻断 v1（v1 仍是唯一真源），但必须留痕——否则 v2 会静默落后，
-        // 而"影子一致"正是切读的前置条件。
-        if ok, RewritePhase.domainDualWrite {
-            let conversation = V1DomainMapper.conversation(from: rows)
-            // 明确走单库：`store` 是 v1 的存储抽象（`SessionStoreProtocol`），
-            // 领域写路径目前只在 SQLite 实现上存在；换成别的后端时这里是要改的点。
-            if !SQLiteStore.shared.saveDomainConversation(conversation) {
-                AppLogger.shared.error("[P6][dualwrite] v2 投影失败 sid=\(rows.id.uuidString.prefix(8))（v1 已写）",
-                                       category: "Session")
-            }
+        // v2 的写入不在这里：由 `domainStore` 的持久化端口排在同一个 ioQueue 上（见属性定义）。
+        store.saveSessionRows(rows)
+    }
+
+    /// [T3] 把 v1 行投影进领域 store。必须在主线程调用（store 是 @MainActor）。
+    @MainActor
+    private func adoptIntoDomainStore(_ rows: SQLiteStore.SessionPersistRows) {
+        let conversation = V1DomainMapper.conversation(from: rows)
+        do {
+            try domainStore.apply(.adopt(conversation))
+        } catch {
+            AppLogger.shared.error("[P6][store] adopt 失败 sid=\(rows.id.uuidString.prefix(8)) \(error.localizedDescription)",
+                                   category: "Session")
         }
-        return ok
     }
 
     /// 同步写盘(2026-08-12 治本):暂停/终态等"写完才安全"的时机使用。

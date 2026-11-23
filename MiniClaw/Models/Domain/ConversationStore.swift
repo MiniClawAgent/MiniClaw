@@ -210,6 +210,18 @@ final class ConversationStore {
             conversation.messages.removeAll { messageIDs.contains($0.id) }
             commit(conversation)
 
+        case let .adopt(snapshot):
+            // 整份替换：id / seq 全部沿用快照，不再分配；序号计数器只前进不回退。
+            var maxSeq = nextSeqValue
+            for message in snapshot.messages {
+                maxSeq = max(maxSeq, message.seq)
+                for block in message.blocks {
+                    maxSeq = max(maxSeq, block.seq)
+                }
+            }
+            nextSeqValue = maxSeq
+            commit(snapshot)
+
         case let .deleteConversation(conversationID):
             guard storage.removeValue(forKey: conversationID) != nil else {
                 throw ConversationStoreError.conversationNotFound(conversationID)
