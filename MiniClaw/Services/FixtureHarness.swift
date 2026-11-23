@@ -44,6 +44,7 @@ enum FixtureHarness {
     private static var bootstrapped = false
     private static var scrollScheduled = false
     private static var captureDone = false
+    private static var blackRetries = 0
 
     static var sentinelURL: URL {
         FileSystemManager.shared.miniClawRoot
@@ -304,6 +305,18 @@ enum FixtureHarness {
             capture(cv)
             return
         }
+        // 非前台（锁屏 / 切走 / 镜像断线）时 App 的窗口不参与合成，drawHierarchy 只能拿到黑帧。
+        // 这种情况必须**等**，不能截：否则会产出一张全黑图并被当成"基线"（2026-11-23 实踩）。
+        guard isForegroundActive(cv) else {
+            if tries == 0 {
+                AppLogger.shared.warn("[Fixture] 当前非前台，等待回到前台再定位", category: category)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak cv] in
+                guard let cv else { return }
+                tick(cv: cv, tries: tries, lastHeight: lastHeight, stableTicks: 0)
+            }
+            return
+        }
         let target = targetOffset(cv)
         cv.setContentOffset(CGPoint(x: 0, y: target), animated: false)
         cv.layoutIfNeeded()
@@ -341,6 +354,18 @@ enum FixtureHarness {
         let insetTop = cv.adjustedContentInset.top
         let maxOff = maxOffset(cv)
         let preset = (config?.scroll ?? "top").lowercased()
+        // `item:N` = 把第 N 个 item（0 基）的顶边对齐到视口顶(含 inset)。
+        // 为什么需要它：**总内容高跨启动不可复现**（实测 7492.51 / 7498.84，稳定但每次不同），
+        // 所以 `maxOff/2` 这类"按比例定位"会把高度漂移放大成整屏位移（§T1 实测 19.8% 差异）。
+        // 按 item 锚定后，视口里的**内容**是同一段，高度漂移改为由 sidecar 里的 `contentH` 记录，
+        // 不再污染像素判据。
+        if preset.hasPrefix("item:") {
+            let n = Int(preset.dropFirst(5)) ?? 0
+            if let attrs = cv.layoutAttributesForItem(at: IndexPath(item: n, section: 0)) {
+                return min(max(attrs.frame.minY - insetTop, -insetTop), maxOff)
+            }
+            return -insetTop
+        }
         switch preset {
         case "top": return -insetTop
         case "bottom": return maxOff
@@ -382,8 +407,32 @@ enum FixtureHarness {
         fmtImage.opaque = true
         fmtImage.preferredRange = .standard
         let renderer = UIGraphicsImageRenderer(size: bounds.size, format: fmtImage)
+        guard isForegroundActive(cv) else {
+            captureDone = false
+            AppLogger.shared.warn("[Fixture] 截图时已不在前台，改为等待后重试", category: category)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak cv] in
+                guard let cv else { return }
+                tick(cv: cv, tries: 0, lastHeight: -1, stableTicks: 0)
+            }
+            return
+        }
         let image = renderer.image { _ in
             window.drawHierarchy(in: bounds, afterScreenUpdates: true)
+        }
+        guard !isBlank(image) else {
+            captureDone = false
+            if blackRetries < 3 {
+                blackRetries += 1
+                let delay = 2.0
+                AppLogger.shared.warn("[Fixture] 截图疑似黑帧（非前台/未合成），第 \(blackRetries) 次重试", category: category)
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak cv] in
+                    guard let cv else { return }
+                    tick(cv: cv, tries: 0, lastHeight: -1, stableTicks: 0)
+                }
+            } else {
+                AppLogger.shared.warn("[Fixture] 连续黑帧，放弃本次采集（不要把这当成基线）", category: category)
+            }
+            return
         }
         guard let png = image.pngData() else {
             AppLogger.shared.warn("[Fixture] PNG 编码失败", category: category)
@@ -421,6 +470,43 @@ enum FixtureHarness {
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted]) else { return }
         try? data.write(to: shotDir.appendingPathComponent("latest.json"), options: .atomic)
+    }
+
+    // MARK: - 可用性守卫
+
+    /// App 必须处于**前台活跃**：锁屏 / 切走 / 镜像断线时，窗口不参与合成，
+    /// `drawHierarchy` 只能取到黑帧。夹具在非前台时**等待**，绝不产出"黑基线"。
+    private static func isForegroundActive(_ cv: UICollectionView) -> Bool {
+        guard UIApplication.shared.applicationState == .active else { return false }
+        guard let window = cv.window else { return false }
+        return window.windowScene?.activationState == .foregroundActive
+            && !window.isHidden && window.alpha > 0.01
+    }
+
+    /// 粗判"整张图几乎全黑"（采样步长 40pt，> 92% 采样点近黑即视为黑帧）。
+    private static func isBlank(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage,
+              cg.bitsPerPixel >= 24,
+              let data = cg.dataProvider?.data,
+              let ptr = CFDataGetBytePtr(data) else {
+            return false   // 判不了就当不是黑帧，交给人工看
+        }
+        let bpp = cg.bitsPerPixel / 8
+        let stride = cg.bytesPerRow
+        var dark = 0, samples = 0
+        var y = 0
+        while y < cg.height {
+            let row = ptr.advanced(by: y * stride)
+            var x = 0
+            while x < cg.width {
+                let p = row.advanced(by: x * bpp)
+                if p[0] < 10 && p[1] < 10 && p[2] < 10 { dark += 1 }
+                samples += 1
+                x += 40
+            }
+            y += 40
+        }
+        return samples > 0 && dark * 100 / samples > 92
     }
 }
 #endif
