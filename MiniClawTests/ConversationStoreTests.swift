@@ -564,6 +564,26 @@ final class MessagePhaseTests: XCTestCase {
         }
     }
 
+    /// 旧数据兼容：改造前落盘的 JSON（只有 isStreaming，没有 phase / isPaused）必须能读，
+    /// 且流式中那条仍被还原成 streaming —— 否则重进会话会把未完成的回复当终态。
+    func testLegacyJSONWithoutPhaseStillDecodes() throws {
+        let legacy = """
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "roleRaw": "assistant",
+          "content": "半句话",
+          "createdAt": 0,
+          "isStreaming": true,
+          "wasInterrupted": false
+        }
+        """.data(using: .utf8)!
+
+        let msg = try JSONDecoder().decode(ChatMessage.self, from: legacy)
+        XCTAssertTrue(msg.isStreaming, "旧数据里的 isStreaming=true 必须还原成 streaming")
+        XCTAssertFalse(msg.isPaused)
+        XCTAssertEqual(msg.content, "半句话")
+    }
+
     /// 持久化形态未变：仍只编码 `isStreaming` 一个键；解码后按它还原档位。
     func testCodableStillRoundTripsThroughIsStreaming() throws {
         let msg = ChatMessage(role: .assistant, content: "半句")
