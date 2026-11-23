@@ -303,10 +303,25 @@ enum FixtureHarness {
             return
         }
         switch verb {
+        case "anchor":
+            // 只设游标、不清空：与下一步的 clear 配对，才能证明"清空确实把它清了"。
+            guard let anchor = session.messages.first?.id else { return }
+            session.compactAnchorID = anchor
+            session.compactSummary = "[FIXTURE] 压缩摘要（验证截断失效）"
+            SessionManager.shared.persist(session)
+            AppLogger.shared.warn("[Fixture] lifecycle 设游标 \(anchor.uuidString.prefix(8))", category: category)
         case "delete":
             SessionManager.shared.deleteSession(session)
             AppLogger.shared.warn("[Fixture] lifecycle delete 完成 \(key)", category: category)
         case "clear":
+            // 先人为设一个压缩游标（并落盘），再清空：用来验证"截断必须让游标失效"。
+            // 只在 lifecycle 动作里这么做，正常夹具不带锚点（否则会多出折叠横幅，污染像素基线）。
+            if let anchor = session.messages.first?.id {
+                session.compactAnchorID = anchor
+                session.compactSummary = "[FIXTURE] 压缩摘要（验证截断失效）"
+                SessionManager.shared.persist(session)
+                AppLogger.shared.warn("[Fixture] lifecycle 预置游标 \(anchor.uuidString.prefix(8))", category: category)
+            }
             ConversationLifecycle.shared.clear(conversationID: id)
             SessionManager.shared.removeAllMessages(from: session)
             session.status = .completed

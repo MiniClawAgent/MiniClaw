@@ -180,7 +180,11 @@ final class SessionManager: ObservableObject {
     ///
     /// 为什么要在启动时全量写一次：旧镜像只是"首次回填 + 逐次落盘"，历史断层
     /// （真机曾出现 v1 51/136 vs v2 36/106）不会自愈。全量投影幂等，44 会话百毫秒级。
-    private static func reconcileDomainRows(_ rows: [SQLiteStore.SessionPersistRows]) {
+    /// 注意 `nonisolated`：本函数在 **ioQueue** 上执行（`load()` 的后台块里），
+    /// 而 `SessionManager` 是 @MainActor —— 静态方法默认继承该隔离，后台调用会触发
+    /// Swift 6 运行时断言（`dispatch_assert_queue_not` → SIGTRAP）。
+    /// 2026-11-23 实测崩溃栈：`reconcileDomainRows ← SessionManager.load(ioQueue)`。
+    nonisolated private static func reconcileDomainRows(_ rows: [SQLiteStore.SessionPersistRows]) {
         let store = SQLiteStore.shared
         let mapped = rows.map(V1DomainMapper.conversation(from:))
         let pruned = store.pruneDomainConversations(keeping: Set(mapped.map(\.id)))
@@ -199,7 +203,14 @@ final class SessionManager: ObservableObject {
         }
         // [T3] 落一份不经过日志的健康留档：2026-11-23 真机日志通道卡死过 12 分钟，
         // 那一刻"只在日志里"的结论等于没有。这个文件由 DB 校验直接产出，宿主机可随时拉。
+        // 悬空游标审计：anchor 指向的消息必须仍在会话里
+        var dangling = 0
+        for conversation in mapped {
+            guard let anchor = conversation.compactAnchorID else { continue }
+            if !conversation.messages.contains(where: { $0.id == anchor }) { dangling += 1 }
+        }
         writeDomainHealth([
+            "danglingAnchors": dangling,
             "roundtrip": result.agree && failed == 0 ? "AGREE" : "MISMATCH",
             "sourceConversations": result.sourceCount,
             "loadedConversations": result.loadedCount,
@@ -215,7 +226,7 @@ final class SessionManager: ObservableObject {
     ///
     /// 合并而不是覆盖：对账结果与 store 计数在不同时机产出（前者在 ioQueue、后者在 MainActor），
     /// 两次覆盖写会让先写的那半消失——第一版就踩到过（只剩 store 三个字段）。
-    private static func writeDomainHealth(_ payload: [String: Any]) {
+    nonisolated private static func writeDomainHealth(_ payload: [String: Any]) {
         let dir = FileSystemManager.shared.miniClawRoot.appendingPathComponent("logs", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("domain-health.json")
@@ -602,6 +613,12 @@ final class SessionManager: ObservableObject {
     /// 移除会话内全部消息(替代原 ChatView 的批量 delete)。
     func removeAllMessages(from session: ChatSession) {
         session.messages.removeAll()
+        // [T3] 截断必须让压缩游标失效：`compactAnchorID` 指向的是**消息 id**，
+        // 消息没了它就是悬空引用。buildHistory 会拿它去切历史——悬空时行为取决于
+        // 具体分支（"找不到锚点"与"锚点为 nil"不是同一件事），属于典型的隐性状态。
+        // 摘要本身描述的是已删除内容，一并清掉；否则下一轮会把旧摘要塞进新上下文。
+        session.compactAnchorID = nil
+        session.compactSummary = nil
         session.updatedAt = Date()
         persist(session)
     }
