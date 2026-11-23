@@ -135,7 +135,9 @@ struct ResponsesTool: Encodable {
 /// 将 Chat Completions 风格的 ToolSchema 映射为 Responses API 工具声明
 /// (internal:供 OpenAIProviderAdapter 复用,保持单一实现)。
 func makeResponsesTools(_ schemas: [ToolSchema]?) -> [ResponsesTool]? {    guard let schemas, !schemas.isEmpty else { return nil }
-    return schemas.map {
+    // [缓存稳定性 · 2026-11-23] 按名字排序：tools 属于缓存前缀，顺序随调用方变化会让
+    // "同一工具集"产出不同字节 ⇒ 前缀命中率归零。排序后的顺序对所有供应商一致。
+    return schemas.sorted { $0.function.name < $1.function.name }.map {
         ResponsesTool(
             type: "function",
             name: $0.function.name,

@@ -182,7 +182,10 @@ final class AnthropicProviderAdapter: LLMProviderAdapter, @unchecked Sendable {
 
         var anthroTools: [AnthropicToolDef]?
         if let tools = request.tools, !tools.isEmpty {
-            anthroTools = tools.map { t in
+            // [缓存稳定性 · 2026-11-23] **按名字排序**：tools 是缓存前缀的一部分，
+            // 顺序只要随调用方变化（Set 遍历 / 并发追加），每轮前缀就不同 ⇒ 命中率归零。
+            // 排序让"同一工具集"永远产出同一段字节。
+            anthroTools = tools.sorted { $0.function.name < $1.function.name }.map { t in
                 AnthropicToolDef(name: t.function.name, description: t.function.description, inputSchema: t.function.parameters)
             }
             // 在最后一个 tool 上声明 cache_control 断点,让 tools 也进入缓存前缀。

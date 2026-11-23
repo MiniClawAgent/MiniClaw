@@ -185,7 +185,8 @@ final class GeminiProviderAdapter: LLMProviderAdapter, @unchecked Sendable {
 
         var geminiTools: [GeminiTool]?
         if let tools = request.tools, !tools.isEmpty {
-            let decls = tools.map { t in
+            // [缓存稳定性] 同上：按名字排序，保证"同一工具集 ⇒ 同一段前缀字节"。
+            let decls = tools.sorted { $0.function.name < $1.function.name }.map { t in
                 GeminiFunctionDeclaration(
                     name: t.function.name,
                     description: t.function.description,

@@ -251,7 +251,9 @@ class OpenAIProviderAdapter: LLMProviderAdapter, @unchecked Sendable {
             model: adjusted.model,
             messages: reqMessages,
             stream: true,
-            tools: adjusted.tools,
+            // [缓存稳定性 · 2026-11-23] 按名字排序（同 Responses 分支）：tools 在缓存前缀里，
+            // 顺序必须只由"工具集"决定，不能由调用方遍历顺序决定。
+            tools: adjusted.tools?.sorted { $0.function.name < $1.function.name },
             temperature: adjusted.temperature,
             maxTokens: adjusted.maxTokens,
             reasoningEffort: adjusted.reasoningEffort,

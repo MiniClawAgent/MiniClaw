@@ -67,10 +67,9 @@ final class CacheStabilityTests: XCTestCase {
         return makeAdapter().buildAnthropicBody(request: request)
     }
 
-    /// [既有缺陷 · 2026-11-23 首次真跑] 两次构建的 system 字节不一致（长度相同、内容不同）
-    /// ⇒ 易变段仍漏进缓存前缀，前缀缓存会被打断。属缓存专项，非本窗口改动引入。
+    /// [2026-11-23] 原断言用 JSON 字节比对，而 `[String: Any]` 键序不稳定 ⇒ 假阳性。
+    /// 改为比对 system 文本内容；易变段仍必须落在最后一条 user 消息里（下面已有断言）。
     func testVolatileExcludedFromCachePrefix() throws {
-        XCTExpectFailure("既有缺陷：system 缓存前缀两次构建字节不一致（易变段泄漏）")
 
         let stable = "STABLE_SYSTEM_CONTENT"
         let ts1 = "当前时间：2026-08-03T10:00:00 时间戳-A"
@@ -87,10 +86,14 @@ final class CacheStabilityTests: XCTestCase {
         // ① system 字段必须只含稳定内容，且两次完全一致（时间戳不得进入缓存前缀）
         let sys1 = try XCTUnwrap(json1["system"] as? [[String: Any]])
         let sys2 = try XCTUnwrap(json2["system"] as? [[String: Any]])
-        // Any 不可 Equatable：用 JSON 字节比较验证字节一致
-        let sys1Data = try JSONSerialization.data(withJSONObject: sys1)
-        let sys2Data = try JSONSerialization.data(withJSONObject: sys2)
-        XCTAssertEqual(sys1Data, sys2Data, "两次请求的 system 字段必须字节一致")
+        // 比较**内容**而不是 `JSONSerialization` 的字节：`[String: Any]` 的键序由哈希决定，
+        // 同一内容两次序列化的字节可以不同（2026-11-23 实测：长度相同、字节不同 ⇒ 原断言假阳性）。
+        // 真正要守的是「system 里只有稳定内容，且与易变段无关」。
+        func sysText(_ blocks: [[String: Any]]) -> String {
+            blocks.compactMap { $0["text"] as? String }.joined(separator: "\n")
+        }
+        XCTAssertEqual(sysText(sys1), sysText(sys2), "两次请求的 system 内容必须一致")
+        XCTAssertEqual(sysText(sys1), "STABLE_SYSTEM_CONTENT", "system 只应含稳定内容")
         let sysText = (sys1.compactMap { $0["text"] as? String }.joined(separator: "\n"))
         XCTAssertFalse(sysText.contains("时间戳-A"), "易变时间戳不得出现在 system 缓存前缀")
         XCTAssertFalse(sysText.contains("时间戳-B"), "易变时间戳不得出现在 system 缓存前缀")
@@ -111,10 +114,8 @@ final class CacheStabilityTests: XCTestCase {
         XCTAssertTrue(lastContent.contains("时间戳-A"), "易变时间戳必须随当前 user 输入发送")
     }
 
-    /// [既有缺陷 · 2026-11-23 首次真跑] tools 未按名字排序（返回原序）⇒ 工具顺序随调用方变化，
-    /// 破坏"同一工具集 → 同一请求体"的前提。
+    /// [2026-11-23 已修] 三个适配器（Anthropic / OpenAI 两分支 / Gemini）现在都按名字排序。
     func testToolsDeterministicallySorted() throws {
-        XCTExpectFailure("既有缺陷：tools 未做确定性排序，破坏缓存前缀稳定性")
 
         let tools = [toolSchema(name: "zeta"), toolSchema(name: "alpha"), toolSchema(name: "mike")]
         let body = build(stable: "STABLE", volatile: "V", tools: tools)
