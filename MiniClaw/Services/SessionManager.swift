@@ -103,9 +103,25 @@ final class SessionManager: ObservableObject {
                 let tMake = CFAbsoluteTimeGetCurrent()
                 #endif
                 let loaded = rows.map { Self.makeSession(from: $0) }
+                /// [T3 切读] 由 Domain 投影出的 UI 对象；为空表示降级回 v1。
+                var projected: [ChatSession] = []
                 // [T3] 领域内存真源同步装载（切读后 UI 就读它；现在先保持与 v1 同内容）。
                 if RewritePhase.domainDualWrite {
-                    self.domainStore.load(from: rows.map(V1DomainMapper.conversation(from:)))
+                    // [T3 切读·数据源] **v2 优先**：v2 非空就以它为真源（这才是"切读"）；
+                    // 只有 v2 为空（首次升级）时，才用 v1 行做一次性回填。
+                    // 回填是单向的：之后 v1 只写不读，最终随 P8 一起删除。
+                    let fromV2 = SQLiteStore.shared.loadDomainConversations()
+                    let readSource: String
+                    if fromV2.isEmpty {
+                        let mapped = rows.map(V1DomainMapper.conversation(from:))
+                        self.domainStore.load(from: mapped)
+                        readSource = "v1-backfill"
+                    } else {
+                        self.domainStore.load(from: fromV2)
+                        readSource = "v2"
+                    }
+                    AppLogger.shared.info("[P6][cutover] 数据源=\(readSource) store=\(self.domainStore.allSnapshots().count)",
+                                          category: "Session")
                     let snapshots = self.domainStore.allSnapshots()
                     let messageCount = snapshots.reduce(0) { $0 + $1.messages.count }
                     AppLogger.shared.info("[P6][store] conversations=\(snapshots.count) messages=\(messageCount) "
@@ -120,6 +136,16 @@ final class SessionManager: ObservableObject {
                         if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
                         return lhs.id.uuidString < rhs.id.uuidString
                     }
+                    // [T3 切读自检] Domain → ChatSession 投影能否替代 v1 加载结果。
+                    // 这是"能不能甩掉 v1"的直接判据：投影一致 ⇒ 视图换了数据源也不会变样。
+                    projected = self.domainStore.allSnapshots().map(DomainProjection.session(from:))
+                    let projectionCheck = DomainProjection.check(projected: projected, legacy: loaded)
+                    let projectionLine = DomainProjection.line(projectionCheck)
+                    if projectionCheck.agree {
+                        AppLogger.shared.info(projectionLine, category: "Session")
+                    } else {
+                        AppLogger.shared.error(projectionLine, category: "Session")
+                    }
                     let listCheck = ListReadCheck.compare(legacy: legacyOrdered, snapshot: listSnapshots)
                     let listLine = ListReadCheck.line(listCheck)
                     if listCheck.agree {
@@ -128,10 +154,17 @@ final class SessionManager: ObservableObject {
                         AppLogger.shared.error(listLine, category: "Session")
                     }
                     Self.writeDomainHealth([
+                        "readSource": readSource,
                         "storeConversations": snapshots.count,
                         "storeMessages": messageCount,
                         "storeNextSeq": self.domainStore.nextSeq,
                         "listRead": listCheck.agree ? "AGREE" : "MISMATCH",
+                        "projection": projectionCheck.agree ? "AGREE" : "MISMATCH",
+                        "projectionDetail": [
+                            "sessions": projectionCheck.sessions,
+                            "messages": projectionCheck.messages,
+                            "mismatches": projectionCheck.mismatches,
+                        ],
                         "listReadDetail": [
                             "orderMismatch": listCheck.orderMismatch,
                             "missing": listCheck.missingInStore,
@@ -147,12 +180,21 @@ final class SessionManager: ObservableObject {
                     AppLogger.shared.warn("[ColdStart] makeSession 主线程 \(Int(dt))ms sessions=\(loaded.count) msgs=\(loaded.reduce(0){$0+$1.messages.count})", category: "ColdStart")
                 }
                 #endif
+                // [T3 切读] 读来源：Domain 投影（新真源）或 v1 行（回滚路径）。
+                let sourced: [ChatSession]
+                if RewritePhase.domainIsTruth, !projected.isEmpty {
+                    sourced = projected
+                    AppLogger.shared.info("[P6][cutover] 读来源=Domain projection sessions=\(sourced.count)",
+                                          category: "Session")
+                } else {
+                    sourced = loaded
+                }
                 // [2026-11-22 阶段 4 · R13] 冷启动僵尸态归一：
                 // 进程被系统/用户杀掉时，落盘状态仍是 `running`，而本进程没有任何 runtime
                 // ⇒ 首页会永远转圈、消息停在流式。启动加载时统一改判终态，
                 // 并把残留的流式消息标「已中断」（与 SubagentStore.load / Registry.rebuild 同语义）。
                 var normalizedZombies = 0
-                for session in loaded where session.status == .running {
+                for session in sourced where session.status == .running {
                     ConversationRuntimeStore.shared.set(session, to: .completed, reason: "load.zombie")
                     for m in session.messages where m.isStreaming {
                         m.isStreaming = false
@@ -166,16 +208,16 @@ final class SessionManager: ObservableObject {
                                           category: "Session")
                 }
                 // 合并：加载窗口期新建的会话（库内没有）保留，避免被覆盖丢失
-                let loadedIDs = Set(loaded.map(\.id))
+                let loadedIDs = Set(sourced.map(\.id))
                 let createdDuringLoad = self.sessions.filter { !loadedIDs.contains($0.id) }
-                self.sessions = createdDuringLoad + loaded
+                self.sessions = createdDuringLoad + sourced
                 self.isLoaded = true
                 self.isLoading = false
                 #if DEBUG
                 MainThreadStallProbe.mark("sessionsLoaded")
                 #endif
                 self.objectWillChange.send()
-                AppLogger.shared.info(String(format: String(localized: "sessionmanager_loaded"), loaded.count), category: "Session")
+                AppLogger.shared.info(String(format: String(localized: "sessionmanager_loaded"), sourced.count), category: "Session")
             }
         }
     }

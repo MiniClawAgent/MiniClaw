@@ -30,6 +30,12 @@ enum RewritePhase {
     /// 与 `shadowDomainSurvey` 的分工：survey 校验**映射**（内存里），dualWrite 校验**存储**
     /// （过一遍 SQLite）。任一为 false 都退回旧路径，不产生数据损坏风险。
     static let domainDualWrite = true
+    /// T3 切读开关：UI 的会话数组改由 **Domain 投影**生成（`DomainProjection`），
+    /// 不再直接用 v1 行构造的对象。v1 表仍被写入（迁移期），但**不再是读来源**。
+    ///
+    /// 前置已满足：`[P6][projection] AGREE`（投影与 v1 加载逐字段一致）。
+    /// 回滚 = 置 false，读路径立即回到 v1，无需动数据。
+    static let domainIsTruth = true
 }
 
 // MARK: - 映射

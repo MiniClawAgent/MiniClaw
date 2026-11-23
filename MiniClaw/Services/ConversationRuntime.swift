@@ -28,7 +28,7 @@ final class ConversationRuntimeStore {
     ///
     /// `retrying` 在新模型里**刻意不存在**（它不是"在跑"也不是"已结束"，落盘后无法恢复语义）。
     /// 映射为 `.running` 并单独计数，用来判断还有多少调用点在写这个死状态。
-    static func runState(from status: SessionStatus) -> RunState {
+    nonisolated static func runState(from status: SessionStatus) -> RunState {
         switch status {
         case .idle: return .idle
         case .running: return .running
@@ -40,7 +40,7 @@ final class ConversationRuntimeStore {
     }
 
     /// 逆映射：新模型没有 `retrying`，也**永不产生**它。
-    static func sessionStatus(from state: RunState) -> SessionStatus {
+    nonisolated static func sessionStatus(from state: RunState) -> SessionStatus {
         switch state {
         case .idle: return .idle
         case .running: return .running
