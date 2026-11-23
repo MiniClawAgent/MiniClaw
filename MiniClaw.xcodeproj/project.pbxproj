@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		3F0692FDC986D02461BF67A5 /* ConversationStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AD45CFD83449141B8B5C20F /* ConversationStoreTests.swift */; };
 		00E995CAFF27F8EF0B4981F90E36C478 /* autolink.c in Sources */ = {isa = PBXBuildFile; fileRef = C1F79ED228968E3C08C6CF59ABCBC0C2 /* autolink.c */; };
 		01AFF6995AC02C8800D9D38569BC4273 /* ChatMessageRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E37CD7E732BD97A83DAD912E7CCD065 /* ChatMessageRow.swift */; };
 		01CB24120672891EAD528D3C6980E34F /* houdini_href_e.c in Sources */ = {isa = PBXBuildFile; fileRef = 1610461DD7AEB6150E32486249E5E342 /* houdini_href_e.c */; };
@@ -457,6 +458,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		1AD45CFD83449141B8B5C20F /* ConversationStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStoreTests.swift; sourceTree = "<group>"; };
 		0072F530DF8AF282B22E4123C828638F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		0088731ABA4386D3D2A1494824CE8D7B /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		00A271198685E0D001A9CDC11C27CCD9 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
@@ -1663,6 +1665,7 @@
 				E07FD8B898A4E2F59A8A844A /* ProviderModelMergeTests.swift */,
 				8544F362F86CE15BE2AD93CD0FDF4C68 /* MiniClawPathResolverTests.swift */,
 				5791896FDBF34790B5A057C2EF47CAFF /* ScrollMetricsAnalyzerTests.swift */,
+				1AD45CFD83449141B8B5C20F /* ConversationStoreTests.swift */,
 				EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */,
 			);
 			path = MiniClawTests;
@@ -1945,6 +1948,7 @@
 				F609F724C31199E57F106E8219E02678 /* AgentLoopHelpersTests.swift in Sources */,
 				058BA3E063580D3D28D7358ABE9D1358 /* BashismDetectorTests.swift in Sources */,
 				EB9E47FF30B20792008B453F /* SubagentMirrorTests.swift in Sources */,
+				3F0692FDC986D02461BF67A5 /* ConversationStoreTests.swift in Sources */,
 				F3DDC911D4AC424D0FBC25B78A3A57AF /* BrowserActionHelpersTests.swift in Sources */,
 				8B57BF8C261CD54A625E61945CA64516 /* CacheStabilityTests.swift in Sources */,
 				09344B17101707A8BB7EF84A4C1D3188 /* ChatCommandParserTests.swift in Sources */,

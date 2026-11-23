@@ -436,3 +436,74 @@ struct InMemoryMigrationRunner: MigrationRunning {
         storage.all()
     }
 }
+
+// MARK: - [T3/T5 · 2026-11-23] 投影往返：ChatSession → Conversation → ChatSession
+
+/// 切读之后，"存进去的"和"读出来的"必须是同一份内容。这组测试守的就是这条：
+/// `SessionToDomain`（写）与 `DomainProjection`（读）互为逆运算，任一侧漂移都会被抓住。
+final class ProjectionRoundTripTests: XCTestCase {
+
+    private func makeSession() -> ChatSession {
+        let session = ChatSession(title: "往返测试",
+                                  modelName: "test-model",
+                                  agentName: "MiniClaw",
+                                  source: "app")
+        session.isPinned = true
+        session.summary = "摘要"
+        session.thinkingLevel = "high"
+        session.updatedAt = Date(timeIntervalSince1970: 1_766_000_000)
+
+        let user = ChatMessage(role: .user, content: "你好")
+        user.attachments = ["/tmp/a.txt"]
+        session.messages.append(user)
+
+        let assistant = ChatMessage(role: .assistant, content: "正文")
+        assistant.reasoning = "思考内容"
+        assistant.taskElapsedSeconds = 12
+        assistant.outputSpeedTPS = 34.5
+        session.messages.append(assistant)
+        return session
+    }
+
+    func testSessionSurvivesWriteThenReadProjection() throws {
+        let original = makeSession()
+        let conversation = SessionToDomain.conversation(from: original)
+
+        XCTAssertEqual(conversation.title, original.title)
+        XCTAssertEqual(conversation.isPinned, original.isPinned)
+        XCTAssertEqual(conversation.summary, original.summary)
+        XCTAssertEqual(conversation.thinkingLevel, original.thinkingLevel)
+        XCTAssertEqual(conversation.runState, ConversationRuntimeStore.runState(from: original.status))
+        XCTAssertEqual(conversation.messages.count, 2)
+
+        // 读回
+        let restored = DomainProjection.session(from: conversation)
+        XCTAssertEqual(restored.title, original.title)
+        XCTAssertEqual(restored.isPinned, original.isPinned)
+        XCTAssertEqual(restored.summary, original.summary)
+        XCTAssertEqual(restored.thinkingLevel, original.thinkingLevel)
+        XCTAssertEqual(restored.messages.count, 2)
+
+        XCTAssertEqual(restored.messages[0].content, "你好")
+        XCTAssertEqual(restored.messages[0].attachments, ["/tmp/a.txt"])
+        XCTAssertEqual(restored.messages[1].content, "正文")
+        XCTAssertEqual(restored.messages[1].reasoning, "思考内容")
+        XCTAssertEqual(restored.messages[1].taskElapsedSeconds, 12)
+        XCTAssertEqual(restored.messages[1].outputSpeedTPS ?? 0, 34.5, accuracy: 0.001)
+        XCTAssertFalse(restored.messages[1].isStreaming, "终态消息读回后不应仍是流式")
+    }
+
+    /// 未收尾的消息（流式中）读回后必须仍是流式，否则 UI 会把它当终态、不再追加。
+    func testStreamingMessageStaysStreaming() {
+        let session = ChatSession(title: "流式", modelName: "m", agentName: "a", source: "app")
+        let msg = ChatMessage(role: .assistant, content: "半句")
+        msg.isStreaming = true
+        session.messages.append(msg)
+
+        let conversation = SessionToDomain.conversation(from: session)
+        XCTAssertNil(conversation.messages[0].outcome, "流式中不应有终态")
+
+        let restored = DomainProjection.session(from: conversation)
+        XCTAssertTrue(restored.messages[0].isStreaming)
+    }
+}
