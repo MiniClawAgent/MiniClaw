@@ -65,7 +65,12 @@ final class SessionManager: ObservableObject {
                 }
             }
             // [2026-11-21 阶段 1] 首次启动把旧表数据回填进 Domain v2 镜像（幂等，只跑一次）
-            self.store.mirrorDomainIfNeeded(rows)
+            // [T3] 双写期改由新模型投影，两套 blocks_json 编码不能混；旧回填随之让位。
+            if RewritePhase.domainDualWrite {
+                Self.reconcileDomainRows(rows)
+            } else {
+                self.store.mirrorDomainIfNeeded(rows)
+            }
             // [阶段 5] 影子一致性校验属诊断，默认关闭（4 次 COUNT 虽轻，但没必要每次启动刷日志）。
             if DiagnosticsGate.isEnabled {
                 self.store.verifyDomainMirror()
@@ -131,6 +136,31 @@ final class SessionManager: ObservableObject {
         let rows = SQLiteStore.SessionPersistRows.extract(from: session)
         // 静态上下文无注入实例，直接用默认单库（与注入默认值一致）。
         _ = SQLiteStore.shared.saveSessionRows(rows)
+    }
+
+    // MARK: - [T3] v2 对账与往返校验
+
+    /// 启动时把 v1 行全量投影进 v2，再用「写→读回→逐字段比对」验证存储层。
+    ///
+    /// 为什么要在启动时全量写一次：旧镜像只是"首次回填 + 逐次落盘"，历史断层
+    /// （真机曾出现 v1 51/136 vs v2 36/106）不会自愈。全量投影幂等，44 会话百毫秒级。
+    private static func reconcileDomainRows(_ rows: [SQLiteStore.SessionPersistRows]) {
+        let store = SQLiteStore.shared
+        let mapped = rows.map(V1DomainMapper.conversation(from:))
+        let pruned = store.pruneDomainConversations(keeping: Set(mapped.map(\.id)))
+        var failed = 0
+        for conversation in mapped where !store.saveDomainConversation(conversation) {
+            failed += 1
+        }
+        let loaded = store.loadDomainConversations()
+        let result = DomainRoundTrip.verify(source: mapped, loaded: loaded)
+        let line = DomainRoundTrip.reportLine(result)
+            + " pruned=\(pruned) writeFailed=\(failed)"
+        if result.agree && failed == 0 {
+            AppLogger.shared.info(line, category: "Session")
+        } else {
+            AppLogger.shared.error(line, category: "Session")
+        }
     }
 
     // MARK: - 值类型快照 → 对象（仅主线程）
@@ -239,7 +269,20 @@ final class SessionManager: ObservableObject {
     /// 内容未变的行由 SQL 守卫跳过写入，不在落盘线程做任何 diff/哈希。
     /// （上一版内存指纹 diff 在真机触发过 dispatch_assert_queue_not 崩溃，已废弃。）
     private func persistRowsLocked(_ rows: SQLiteStore.SessionPersistRows) -> Bool {
-        store.saveSessionRows(rows)
+        let ok = store.saveSessionRows(rows)
+        // [T3 双写] v1 写成功后，把**同一份快照**经新领域模型投影进 v2。
+        // 失败不阻断 v1（v1 仍是唯一真源），但必须留痕——否则 v2 会静默落后，
+        // 而"影子一致"正是切读的前置条件。
+        if ok, RewritePhase.domainDualWrite {
+            let conversation = V1DomainMapper.conversation(from: rows)
+            // 明确走单库：`store` 是 v1 的存储抽象（`SessionStoreProtocol`），
+            // 领域写路径目前只在 SQLite 实现上存在；换成别的后端时这里是要改的点。
+            if !SQLiteStore.shared.saveDomainConversation(conversation) {
+                AppLogger.shared.error("[P6][dualwrite] v2 投影失败 sid=\(rows.id.uuidString.prefix(8))（v1 已写）",
+                                       category: "Session")
+            }
+        }
+        return ok
     }
 
     /// 同步写盘(2026-08-12 治本):暂停/终态等"写完才安全"的时机使用。

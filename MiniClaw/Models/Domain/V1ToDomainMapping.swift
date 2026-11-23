@@ -24,6 +24,12 @@ import Foundation
 enum RewritePhase {
     /// T3 影子调查：启动时把 v1 行映射进 Domain 并统计损耗，只写日志。
     static let shadowDomainSurvey = true
+    /// T3 双写：v2 表由**新领域模型**经 `SQLiteConversationPersistence` 书写，
+    /// 并在启动时做一次「写→读回→逐字段比对」的往返校验。
+    ///
+    /// 与 `shadowDomainSurvey` 的分工：survey 校验**映射**（内存里），dualWrite 校验**存储**
+    /// （过一遍 SQLite）。任一为 false 都退回旧路径，不产生数据损坏风险。
+    static let domainDualWrite = true
 }
 
 // MARK: - 映射

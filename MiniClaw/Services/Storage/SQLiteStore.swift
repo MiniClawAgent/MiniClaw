@@ -1111,7 +1111,9 @@ final class SQLiteStore: @unchecked Sendable {
             if ok { ok = pruneMessageRows(db, sid: sid, keep: rows.messages.map(\.id)) }
             if ok {
                 // [2026-11-21 阶段 1] 同一事务内镜像进 v2（影子存储：失败只记日志，不影响旧写）
-                if !mirrorSessionLocked(db: db, rows: rows) {
+                // [T3] 双写切换后由 `SQLiteConversationPersistence` 用**新领域模型**写 v2：
+                // 两套编码（旧 DomainBlock / 新 Block）不能同时写同一张表，故互斥。
+                if !RewritePhase.domainDualWrite, !mirrorSessionLocked(db: db, rows: rows) {
                     AppLogger.shared.error("SQLiteStore.saveSessionRows: v2 镜像失败 session=\(rows.id)（旧表已写）",
                                            category: "Session", subsystem: "SQLite")
                 }
@@ -1670,5 +1672,299 @@ final class SQLiteStore: @unchecked Sendable {
               let bytes = sqlite3_column_blob(stmt, idx) else { return nil }
         let count = Int(sqlite3_column_bytes(stmt, idx))
         return Data(bytes: bytes, count: count)
+    }
+}
+
+// MARK: - T3：新领域模型的 v2 读写（双写期的唯一写者）
+
+/// 把 `Conversation`（新领域模型）写进 v2 表 / 从 v2 表读回。
+///
+/// 为什么放在同一文件：需要 `db` / `queue` / `exec` 等私有成员。
+/// 与旧 `mirrorSessionLocked` 的关系：**互斥**（`RewritePhase.domainDualWrite`），
+/// 因为两者对 `blocks_json` 的编码不同（旧 `DomainBlock` vs 新 `Block`）。
+extension SQLiteStore {
+
+    /// 整会话覆盖写：会话行 upsert + 消息行「先删后插」。
+    ///
+    /// 先删后插而不是逐条 upsert：v1 侧删消息（用户删单条）时，upsert 不会移除旧行，
+    /// 会留下 v2 幽灵消息。整段替换让 v2 与传入快照**逐条对齐**，代价是每会话 N 次 INSERT
+    /// （N≈3，可忽略）。
+    @discardableResult
+    func saveDomainConversation(_ conversation: Conversation) -> Bool {
+        queue.sync {
+            openIfNeeded()
+            guard let db else { return false }
+            guard exec("BEGIN TRANSACTION") else { return false }
+            var ok = upsertDomainConversationRow(db, conversation)
+            if ok { ok = replaceDomainMessageRows(db, conversation) }
+            if ok {
+                _ = exec("COMMIT")
+            } else {
+                _ = exec("ROLLBACK")
+                AppLogger.shared.error("SQLiteStore.saveDomainConversation: 写入失败(已回滚) id=\(conversation.id)",
+                                       category: "Session", subsystem: "SQLite")
+            }
+            return ok
+        }
+    }
+
+    func removeDomainConversation(_ id: UUID) {
+        queue.sync {
+            openIfNeeded()
+            guard let db else { return }
+            let sid = id.uuidString
+            _ = exec("BEGIN TRANSACTION")
+            for sql in ["DELETE FROM conversation_messages WHERE session_id='\(sid)'",
+                        "DELETE FROM conversations WHERE id='\(sid)'"] {
+                var stmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+                    _ = sqlite3_step(stmt)
+                    sqlite3_finalize(stmt)
+                }
+            }
+            _ = exec("COMMIT")
+        }
+    }
+
+    /// 删掉 v1 里已不存在的 v2 会话（启动对账用；防止历史回填留下的孤儿）。
+    func pruneDomainConversations(keeping ids: Set<UUID>) -> Int {
+        queue.sync {
+            openIfNeeded()
+            guard let db else { return 0 }
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT id FROM conversations", -1, &stmt, nil) == SQLITE_OK else { return 0 }
+            var stale: [String] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                if let c = sqlite3_column_text(stmt, 0) {
+                    let text = String(cString: c)
+                    if UUID(uuidString: text).map({ !ids.contains($0) }) ?? true { stale.append(text) }
+                }
+            }
+            sqlite3_finalize(stmt)
+            guard !stale.isEmpty else { return 0 }
+            _ = exec("BEGIN TRANSACTION")
+            for sid in stale {
+                for sql in ["DELETE FROM conversation_messages WHERE session_id='\(sid)'",
+                            "DELETE FROM conversations WHERE id='\(sid)'"] {
+                    var del: OpaquePointer?
+                    if sqlite3_prepare_v2(db, sql, -1, &del, nil) == SQLITE_OK {
+                        _ = sqlite3_step(del)
+                        sqlite3_finalize(del)
+                    }
+                }
+            }
+            _ = exec("COMMIT")
+            return stale.count
+        }
+    }
+
+    /// 读回全部会话（供往返校验与将来的切读）。
+    func loadDomainConversations() -> [Conversation] {
+        queue.sync {
+            openIfNeeded()
+            guard let db else { return [] }
+            var result: [Conversation] = []
+            var stmt: OpaquePointer?
+            let sql = """
+            SELECT id, kind, parent_id, title, title_is_placeholder, model_name, agent_name, source,
+                   run_state, is_pinned, created_at, updated_at, metadata_json
+            FROM conversations
+            """
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let idText = colOptText(stmt, 0), let id = UUID(uuidString: idText) else { continue }
+                let kind = Conversation.Kind(rawValue: colOptText(stmt, 1) ?? "main") ?? .main
+                let parentID = colOptText(stmt, 2).flatMap { UUID(uuidString: $0) }
+                var conversation = Conversation(id: id, kind: kind, rootID: id, parentID: parentID,
+                                                depth: parentID == nil ? 0 : 1,
+                                                runState: RunState(rawValue: colOptText(stmt, 8) ?? "idle") ?? .idle)
+                conversation.title = colOptText(stmt, 3) ?? ""
+                conversation.titleIsPlaceholder = colInt64(stmt, 4) != 0
+                conversation.modelName = colOptText(stmt, 5) ?? ""
+                conversation.agentName = colOptText(stmt, 6) ?? ""
+                conversation.source = colOptText(stmt, 7) ?? "app"
+                conversation.isPinned = colInt64(stmt, 9) != 0
+                conversation.createdAt = Date(timeIntervalSince1970: colDouble(stmt, 10))
+                conversation.updatedAt = Date(timeIntervalSince1970: colDouble(stmt, 11))
+                Self.applyDomainMetadata(colOptText(stmt, 12), to: &conversation)
+                conversation.messages = loadDomainMessages(db, sessionID: id)
+                result.append(conversation)
+            }
+            sqlite3_finalize(stmt)
+            return result
+        }
+    }
+
+    // MARK: 行级实现
+
+    private func upsertDomainConversationRow(_ db: OpaquePointer, _ c: Conversation) -> Bool {
+        let sql = """
+        INSERT INTO conversations (id, kind, parent_id, title, title_is_placeholder, model_name,
+                                   agent_name, source, run_state, is_pinned, created_at, updated_at, metadata_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, parent_id=excluded.parent_id,
+            title=excluded.title, title_is_placeholder=excluded.title_is_placeholder,
+            model_name=excluded.model_name, agent_name=excluded.agent_name, source=excluded.source,
+            run_state=excluded.run_state, is_pinned=excluded.is_pinned,
+            created_at=excluded.created_at, updated_at=excluded.updated_at,
+            metadata_json=excluded.metadata_json
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, utf8(c.id.uuidString), -1, transient)
+        sqlite3_bind_text(stmt, 2, utf8(c.kind.rawValue), -1, transient)
+        if let parent = c.parentID {
+            sqlite3_bind_text(stmt, 3, utf8(parent.uuidString), -1, transient)
+        } else {
+            sqlite3_bind_null(stmt, 3)
+        }
+        sqlite3_bind_text(stmt, 4, utf8(c.title), -1, transient)
+        sqlite3_bind_int64(stmt, 5, Self.i(c.titleIsPlaceholder))
+        sqlite3_bind_text(stmt, 6, utf8(c.modelName), -1, transient)
+        sqlite3_bind_text(stmt, 7, utf8(c.agentName), -1, transient)
+        sqlite3_bind_text(stmt, 8, utf8(c.source), -1, transient)
+        sqlite3_bind_text(stmt, 9, utf8(c.runState.rawValue), -1, transient)
+        sqlite3_bind_int64(stmt, 10, Self.i(c.isPinned))
+        sqlite3_bind_double(stmt, 11, c.createdAt.timeIntervalSince1970)
+        sqlite3_bind_double(stmt, 12, c.updatedAt.timeIntervalSince1970)
+        sqlite3_bind_text(stmt, 13, utf8(Self.domainMetadataJSON(c)), -1, transient)
+        return sqlite3_step(stmt) == SQLITE_DONE
+    }
+
+    private func replaceDomainMessageRows(_ db: OpaquePointer, _ c: Conversation) -> Bool {
+        let sid = c.id.uuidString
+        var del: OpaquePointer?
+        if sqlite3_prepare_v2(db, "DELETE FROM conversation_messages WHERE session_id=?", -1, &del, nil) == SQLITE_OK {
+            sqlite3_bind_text(del, 1, utf8(sid), -1, transient)
+            _ = sqlite3_step(del)
+            sqlite3_finalize(del)
+        }
+        let sql = """
+        INSERT INTO conversation_messages (id, session_id, role, created_at, seq, blocks_json,
+                                           api_replay_suffix, outcome, metrics_json)
+        VALUES (?,?,?,?,?,?,?,?,?)
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+        defer { sqlite3_finalize(stmt) }
+        for message in c.messages {
+            sqlite3_reset(stmt)
+            sqlite3_bind_text(stmt, 1, utf8(message.id.uuidString), -1, transient)
+            sqlite3_bind_text(stmt, 2, utf8(sid), -1, transient)
+            sqlite3_bind_text(stmt, 3, utf8(message.role.rawValue), -1, transient)
+            sqlite3_bind_double(stmt, 4, message.createdAt.timeIntervalSince1970)
+            sqlite3_bind_int64(stmt, 5, message.seq)
+            sqlite3_bind_text(stmt, 6, utf8(Self.domainBlocksJSON(message.blocks)), -1, transient)
+            if let suffix = message.apiContextSuffix, !suffix.isEmpty {
+                sqlite3_bind_text(stmt, 7, utf8(suffix), -1, transient)
+            } else {
+                sqlite3_bind_null(stmt, 7)
+            }
+            if let outcome = message.outcome {
+                sqlite3_bind_text(stmt, 8, utf8(outcome.rawValue), -1, transient)
+            } else {
+                sqlite3_bind_null(stmt, 8)
+            }
+            sqlite3_bind_text(stmt, 9, utf8(Self.domainMetricsJSON(message)), -1, transient)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
+        }
+        return true
+    }
+
+    private func loadDomainMessages(_ db: OpaquePointer, sessionID: UUID) -> [Message] {
+        var result: [Message] = []
+        var stmt: OpaquePointer?
+        let sql = """
+        SELECT id, role, created_at, seq, blocks_json, api_replay_suffix, outcome, metrics_json
+        FROM conversation_messages WHERE session_id=? ORDER BY seq ASC
+        """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, utf8(sessionID.uuidString), -1, transient)
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let idText = colOptText(stmt, 0), let id = UUID(uuidString: idText) else { continue }
+            let role = Message.Role(rawValue: colOptText(stmt, 1) ?? "user") ?? .user
+            var message = Message(id: id,
+                                  seq: colInt64(stmt, 3),
+                                  role: role,
+                                  blocks: Self.decodeDomainBlocks(colOptText(stmt, 4)),
+                                  outcome: colOptText(stmt, 6).flatMap { Outcome(rawValue: $0) })
+            message.createdAt = Date(timeIntervalSince1970: colDouble(stmt, 2))
+            message.apiContextSuffix = colOptText(stmt, 5)
+            Self.applyDomainMetrics(colOptText(stmt, 7), to: &message)
+            result.append(message)
+        }
+        return result
+    }
+
+    // MARK: 列内 JSON 编解码
+
+    static func domainMetadataJSON(_ c: Conversation) -> String {
+        var dict: [String: Any] = ["reviewedMessageCount": c.reviewedMessageCount]
+        if let v = c.icon { dict["icon"] = v }
+        if let v = c.iconColor { dict["iconColor"] = v }
+        if let v = c.thinkingLevel { dict["thinkingLevel"] = v }
+        if let v = c.summary { dict["summary"] = v }
+        if let v = c.compactAnchorID { dict["compactAnchorID"] = v.uuidString }
+        if let v = c.compactSummary { dict["compactSummary"] = v }
+        if let ids = c.disabledMCPServerIDs { dict["disabledMCPServerIDs"] = ids.map(\.uuidString) }
+        guard let data = try? JSONSerialization.data(withJSONObject: dict) else { return "{}" }
+        return String(data: data, encoding: .utf8) ?? "{}"
+    }
+
+    static func applyDomainMetadata(_ json: String?, to c: inout Conversation) {
+        guard let json, let data = json.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        c.reviewedMessageCount = dict["reviewedMessageCount"] as? Int ?? 0
+        c.icon = dict["icon"] as? String
+        c.iconColor = dict["iconColor"] as? String
+        c.thinkingLevel = dict["thinkingLevel"] as? String
+        c.summary = dict["summary"] as? String
+        c.compactAnchorID = (dict["compactAnchorID"] as? String).flatMap { UUID(uuidString: $0) }
+        c.compactSummary = dict["compactSummary"] as? String
+        c.disabledMCPServerIDs = (dict["disabledMCPServerIDs"] as? [String])?.compactMap { UUID(uuidString: $0) }
+    }
+
+    static func domainBlocksJSON(_ blocks: [Block]) -> String {
+        let array: [[String: Any]] = blocks.map { b in
+            var d: [String: Any] = ["id": b.id.uuidString, "seq": b.seq, "kind": b.kind.rawValue]
+            if let t = b.text { d["text"] = t }
+            if let p = b.payloadJSON { d["payload"] = p }
+            return d
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: array) else { return "[]" }
+        return String(data: data, encoding: .utf8) ?? "[]"
+    }
+
+    static func decodeDomainBlocks(_ json: String?) -> [Block] {
+        guard let json, let data = json.data(using: .utf8),
+              let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return array.compactMap { d in
+            guard let idText = d["id"] as? String, let id = UUID(uuidString: idText),
+                  let kind = Block.Kind(rawValue: d["kind"] as? String ?? "text") else { return nil }
+            return Block(id: id,
+                         seq: d["seq"] as? Int64 ?? 0,
+                         kind: kind,
+                         text: d["text"] as? String,
+                         payloadJSON: d["payload"] as? String)
+        }
+    }
+
+    static func domainMetricsJSON(_ m: Message) -> String {
+        var dict: [String: Any] = [:]
+        if let v = m.previewText { dict["previewText"] = v }
+        if let v = m.taskElapsedSeconds { dict["taskElapsedSeconds"] = v }
+        if let v = m.outputSpeedTPS { dict["outputSpeedTPS"] = v }
+        guard let data = try? JSONSerialization.data(withJSONObject: dict) else { return "{}" }
+        return String(data: data, encoding: .utf8) ?? "{}"
+    }
+
+    static func applyDomainMetrics(_ json: String?, to m: inout Message) {
+        guard let json, let data = json.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        m.previewText = dict["previewText"] as? String
+        m.taskElapsedSeconds = dict["taskElapsedSeconds"] as? Double
+        m.outputSpeedTPS = dict["outputSpeedTPS"] as? Double
     }
 }

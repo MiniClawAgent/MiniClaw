@@ -352,6 +352,7 @@
 		EB758DFC30B31741005DD53C /* StreamCoalescer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758DFB30B31741005DD53C /* StreamCoalescer.swift */; };
 		EB758E0930B361F2005DD53C /* RewriteP0.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E0830B361F2005DD53C /* RewriteP0.swift */; };
 		EB758E0A30B361F2005DD53C /* FixtureHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E0B30B361F2005DD53C /* FixtureHarness.swift */; };
+		EB758E0E30B361F2005DD53C /* SQLiteConversationPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E0F30B361F2005DD53C /* SQLiteConversationPersistence.swift */; };
 		EB758E1D30B387DE005DD53C /* StreamPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E1C30B387DE005DD53C /* StreamPipeline.swift */; };
 		EB9E47FF30B20792008B453F /* SubagentMirrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */; };
 		EB9E480130B23660008B453F /* SubagentBlockListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480030B23660008B453F /* SubagentBlockListView.swift */; };
@@ -832,6 +833,7 @@
 		EB758DFB30B31741005DD53C /* StreamCoalescer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamCoalescer.swift; sourceTree = "<group>"; };
 		EB758E0830B361F2005DD53C /* RewriteP0.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewriteP0.swift; sourceTree = "<group>"; };
 		EB758E0B30B361F2005DD53C /* FixtureHarness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureHarness.swift; sourceTree = "<group>"; };
+		EB758E0F30B361F2005DD53C /* SQLiteConversationPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteConversationPersistence.swift; sourceTree = "<group>"; };
 		EB758E1C30B387DE005DD53C /* StreamPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamPipeline.swift; sourceTree = "<group>"; };
 		EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentMirrorTests.swift; sourceTree = "<group>"; };
 		EB9E480030B23660008B453F /* SubagentBlockListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentBlockListView.swift; sourceTree = "<group>"; };
@@ -1638,6 +1640,7 @@
 			isa = PBXGroup;
 			children = (
 				09142C93CD35FCE44BDE9D03710B2A99 /* SQLiteStore.swift */,
+				EB758E0F30B361F2005DD53C /* SQLiteConversationPersistence.swift */,
 				EB9E480430B2B40E008B453F /* SessionStoreProtocol.swift */,
 			);
 			path = Storage;
@@ -2102,6 +2105,7 @@
 				FBC6D5AD036307851BCE6403D1FD1632 /* MiniClawMarkdownParser.swift in Sources */,
 				EB758E0930B361F2005DD53C /* RewriteP0.swift in Sources */,
 				EB758E0A30B361F2005DD53C /* FixtureHarness.swift in Sources */,
+				EB758E0E30B361F2005DD53C /* SQLiteConversationPersistence.swift in Sources */,
 				B470E35F4054696DFA66119471CF1BF5 /* MiniClawResourceMonitor.swift in Sources */,
 				55B78F5BA4CA2DE12509442B2200AA93 /* MiniClawTabPool.swift in Sources */,
 				12AC01164A31B736D8134BD877F47259 /* MiniClawWebLoadError.swift in Sources */,
