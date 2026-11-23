@@ -943,10 +943,7 @@ struct ChatView: View {
             // 背景主题挂载点：Kit 消息列表已透明（host.view.backgroundColor = .clear），
             // 主题图从这里透出；无主题时组件回退系统背景（视觉与现状一致）。
             ThemeBackground(slot: .chat)
-            // [P4b 2026-11-23] 列表容器底部让出输入栏高度：输入栏仍是 overlay 浮层，
-            // 但列表的**布局高度**扣掉它 ⇒ 内容不会钻到栏后；手工 inset 同步归零（见 MessageCollectionView）。
             messageListView
-                .padding(.bottom, inputBarHeight + 8)
         }
         // 输入栏以 .overlay(alignment:.bottom) 悬浮,受 safe area 约束,
         // 键盘展开/收起由系统自动键盘规避统一抬升——消息距输入栏距离恒定。
