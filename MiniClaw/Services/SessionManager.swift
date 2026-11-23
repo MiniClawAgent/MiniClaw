@@ -7,7 +7,7 @@ import UIKit
 @MainActor
 final class SessionManager: ObservableObject {
     /// 主线程单例。
-    private nonisolated(unsafe) static var _shared: SessionManager?
+    nonisolated(unsafe) static var _shared: SessionManager?
     static var shared: SessionManager {
         if let existing = _shared { return existing }
         let instance = SessionManager()
@@ -242,6 +242,12 @@ final class SessionManager: ObservableObject {
     /// [R13] 僵尸态归一后的最小落盘（只写状态，消息级中断标志随整行写回）。
     @MainActor
     private static func persistZombieNormalized(_ session: ChatSession) {
+        // [T3 停写 v1] 僵尸归一同样要尊重开关：v1 冻结后它只写 v2。
+        if RewritePhase.domainDualWrite,
+           let domain = SessionManager._shared?.domainStore {
+            try? domain.apply(.adopt(SessionToDomain.conversation(from: session)))
+            return
+        }
         let rows = SQLiteStore.SessionPersistRows.extract(from: session)
         // 静态上下文无注入实例，直接用默认单库（与注入默认值一致）。
         _ = SQLiteStore.shared.saveSessionRows(rows)
@@ -461,6 +467,11 @@ final class SessionManager: ObservableObject {
     /// - Returns: 是否写成功；失败时调用方应保留检查点。
     @discardableResult
     func persistTerminal(session: ChatSession, assistantMessageID: UUID) -> Bool {
+        // [T3 停写 v1] 终态走的是**定向写**（`saveTerminalState` 只写会话状态 + 这一条消息），
+        // 它绕过了 `persist` 的开关——2026-11-23 验收时正是这里漏写导致
+        // 「v1 多了 2 条消息、v2 只多 1 条」的分叉。现在统一先 adopt，再按开关决定是否写 v1。
+        if RewritePhase.domainDualWrite { adoptIntoDomainStore(session) }
+        guard RewritePhase.v1WriteEnabled else { return true }
         let rows = SQLiteStore.SessionPersistRows.extract(from: session)
         guard let idx = session.messages.firstIndex(where: { $0.id == assistantMessageID }),
               idx < rows.messages.count else {

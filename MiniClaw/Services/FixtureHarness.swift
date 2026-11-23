@@ -447,6 +447,18 @@ enum FixtureHarness {
     private static func targetOffset(_ cv: UICollectionView) -> CGFloat {
         let insetTop = cv.adjustedContentInset.top
         let maxOff = maxOffset(cv)
+        return snapped(rawTargetOffset(cv, insetTop: insetTop, maxOff: maxOff))
+    }
+
+    /// 取整到整点：`maxOff` 与 item 帧都是小数（总高每次冷启会漂 ±6pt），
+    /// 亚像素 offset 会让导航栏玻璃圆钮的边框采样跟着变 —— 2026-11-23 实测
+    /// 两次基线在「返回/更多」按钮的圆环上出现 62~1064 个差异像素，内容区一模一样。
+    /// 取整后位图不再依赖当次的浮点尾数。
+    private static func snapped(_ value: CGFloat) -> CGFloat {
+        value.rounded()
+    }
+
+    private static func rawTargetOffset(_ cv: UICollectionView, insetTop: CGFloat, maxOff: CGFloat) -> CGFloat {
         let preset = (config?.scroll ?? "top").lowercased()
         // `item:N` = 把第 N 个 item（0 基）的顶边对齐到视口顶(含 inset)。
         // 为什么需要它：**总内容高跨启动不可复现**（实测 7492.51 / 7498.84，稳定但每次不同），
