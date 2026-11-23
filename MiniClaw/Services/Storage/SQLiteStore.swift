@@ -173,6 +173,11 @@ final class SQLiteStore: @unchecked Sendable {
     /// 列级迁移集合:messages.is_paused + messages.api_context_suffix
     /// + sessions.compact_anchor_id/compact_summary。
     private func migrateSchemaIfNeeded() {
+        // [T5/P8 · 2026-11-23] v1 表退场：读写都已切到 v2（conversations/conversation_messages），
+        // v1 只剩冻结副本。整库备份见 MiniClaw-internal-docs/backups/miniclaw.db.pre-p8-delete。
+        dropLegacyV1TablesIfNeeded()
+        // v1 表已删（v3）后这些补列不再需要，也不该再碰这两张表。
+        guard userVersionLocked() < 3 else { return }
         ensureColumn(table: "messages", column: "is_paused", definition: "is_paused INTEGER NOT NULL DEFAULT 0")
         // [2026-09-15 缓存治本] 易变段快照后缀:旧库缺列时补上,否则带该列的 SELECT/INSERT 会报
         // no such column → 所有会话读不出来(与 is_paused 同款事故)。
@@ -181,6 +186,42 @@ final class SQLiteStore: @unchecked Sendable {
         ensureColumn(table: "messages", column: "output_speed_tps", definition: "output_speed_tps REAL")
         ensureColumn(table: "sessions", column: "compact_anchor_id", definition: "compact_anchor_id TEXT")
         ensureColumn(table: "sessions", column: "compact_summary", definition: "compact_summary TEXT")
+    }
+
+    /// 当前队列内的 `PRAGMA user_version` 直读（不 queue.sync，供迁移逻辑复用）。
+    private func userVersionLocked() -> Int {
+        guard let db else { return -1 }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &stmt, nil) == SQLITE_OK else { return -1 }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return -1 }
+        return Int(sqlite3_column_int64(stmt, 0))
+    }
+
+    /// [T5/P8] 删除 v1 表（sessions / messages 及其索引）。
+    ///
+    /// 为什么用 `user_version` 当迁移标记而不是 UserDefaults：版本标记必须与 DDL 同库同事务，
+    /// 否则会出现「标记写了但表没删」的半迁移态；`user_version` 天然满足。
+    /// 幂等：版本判断 + DROP IF EXISTS，重复启动无副作用。
+    private func dropLegacyV1TablesIfNeeded() {
+        // 注意：本函数在 `openIfNeeded()` 的 queue.sync 内部执行，
+        // **不能**调用 `schemaUserVersion()`（它也 queue.sync）——同队列重入会
+        // 触发 libdispatch 断言 SIGTRAP。用当前队列内的直读版本代替。
+        guard userVersionLocked() < 3 else { return }
+        AppLogger.shared.warn("[P8] 删除 v1 表（sessions/messages）——数据已在 v2",
+                              category: "Session", subsystem: "SQLite")
+        _ = exec("BEGIN TRANSACTION")
+        _ = exec("DROP INDEX IF EXISTS idx_messages_session_sort")
+        _ = exec("DROP INDEX IF EXISTS idx_messages_session")
+        let dropped1 = exec("DROP TABLE IF EXISTS messages")
+        let dropped2 = exec("DROP TABLE IF EXISTS sessions")
+        if dropped1 && dropped2 {
+            _ = exec("PRAGMA user_version = 3")
+            _ = exec("COMMIT")
+        } else {
+            _ = exec("ROLLBACK")
+            AppLogger.shared.error("[P8] 删除 v1 表失败（下次启动重试）", category: "Session", subsystem: "SQLite")
+        }
     }
 
     /// 无参 SQL 执行(DDL/DML)。返回是否成功。
@@ -201,50 +242,6 @@ final class SQLiteStore: @unchecked Sendable {
 
     private func createTables() -> Bool {
         exec("""
-        CREATE TABLE IF NOT EXISTS sessions (
-            id TEXT PRIMARY KEY,
-            title TEXT NOT NULL,
-            title_is_placeholder INTEGER NOT NULL DEFAULT 0,
-            created_at REAL NOT NULL,
-            updated_at REAL NOT NULL,
-            model_name TEXT NOT NULL,
-            agent_name TEXT NOT NULL,
-            source TEXT NOT NULL DEFAULT 'app',
-            status_raw TEXT NOT NULL,
-            is_pinned INTEGER NOT NULL DEFAULT 0,
-            reviewed_message_count INTEGER NOT NULL DEFAULT 0,
-            icon TEXT,
-            icon_color TEXT,
-            icon_background_color TEXT,
-            thinking_level TEXT,
-            summary TEXT,
-            compact_anchor_id TEXT,
-            compact_summary TEXT,
-            disabled_mcp_server_ids TEXT
-        );
-        CREATE TABLE IF NOT EXISTS messages (
-            id TEXT PRIMARY KEY,
-            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-            role_raw TEXT NOT NULL,
-            content TEXT NOT NULL,
-            created_at REAL NOT NULL,
-            is_streaming INTEGER NOT NULL DEFAULT 0,
-            is_paused INTEGER NOT NULL DEFAULT 0,
-            was_stopped INTEGER,
-            was_interrupted INTEGER NOT NULL DEFAULT 0,
-            task_elapsed_seconds REAL,
-            tool_call_name TEXT,
-            tool_call_result TEXT,
-            tool_calls_data BLOB,
-            attachments_data BLOB,
-            reasoning TEXT,
-            preview_text TEXT,
-            reasoning_segments_data BLOB,
-            api_context_suffix TEXT,
-            output_speed_tps REAL,
-            sort_order INTEGER NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, sort_order);
         CREATE TABLE IF NOT EXISTS session_blobs (
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
             kind TEXT NOT NULL,

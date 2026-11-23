@@ -71,135 +71,17 @@ final class SessionManager: ObservableObject {
         guard !isLoaded, !isLoading else { return }
         isLoading = true
         ioQueue.async { [weak self] in
-            // [2026-11-21 审计 D12] 后台只读取**值类型快照**（Sendable），
-            // ChatSession / ChatMessage 一律在主线程构造，跨隔离域传送由类型系统保证。
             guard let self else { return }
-            let rows = self.store.loadSessionRows()
-            // [T3/P6 影子调查] 把 v1 行映射进 Domain 并统计"切读会丢什么"。纯读、只写一行日志。
-            // 开关是代码常量 `RewritePhase.shadowDomainSurvey`，不涉及任何 UserDefaults。
-            if RewritePhase.shadowDomainSurvey {
-                let fidelity = V1DomainMapper.check(rows)
-                let line = V1DomainMapper.fidelityLine(fidelity)
-                if fidelity.agree {
-                    AppLogger.shared.info(line, category: "Session")
-                } else {
-                    AppLogger.shared.error(line, category: "Session")
-                }
-            }
-            // [2026-11-21 阶段 1] 首次启动把旧表数据回填进 Domain v2 镜像（幂等，只跑一次）
-            // [T3] 双写期改由新模型投影，两套 blocks_json 编码不能混；旧回填随之让位。
-            //
-            // ⚠️ [T3 停写 v1 · 2026-11-23] 这里**必须只在 v2 为空时**回填。
-            // 停写 v1 之后 v1 是冻结的旧快照，而 v2 还在长新会话；若每次启动都
-            // 「用 v1 重建 v2 + 剪孤儿」，就会把 v2 里新增的会话当孤儿删掉 —— 静默丢数据。
-            if RewritePhase.domainDualWrite {
-                if SQLiteStore.shared.loadDomainConversations().isEmpty {
-                    AppLogger.shared.warn("[P6][cutover] v2 为空 ⇒ 用 v1 行做一次性回填", category: "Session")
-                    Self.reconcileDomainRows(rows)
-                }
-            } else {
-                self.store.mirrorDomainIfNeeded(rows)
-            }
-            // [阶段 5] 影子一致性校验属诊断，默认关闭（4 次 COUNT 虽轻，但没必要每次启动刷日志）。
-            if DiagnosticsGate.isEnabled {
-                self.store.verifyDomainMirror()
-            }
+            // [T5/P8] v1 表已删除（迁移到 user_version 3 时 DROP）：启动**只读 v2**。
+            // 以前这里要先读 v1 行、再做回填/保真比对；兼容层拆掉后这些都不存在了。
+            let conversations = SQLiteStore.shared.loadDomainConversations()
             Task { @MainActor in
                 ItemHeightMemory.shared.preload()
-                #if DEBUG
-                let tMake = CFAbsoluteTimeGetCurrent()
-                #endif
-                let loaded = rows.map { Self.makeSession(from: $0) }
-                /// [T3 切读] 由 Domain 投影出的 UI 对象；为空表示降级回 v1。
-                var projected: [ChatSession] = []
-                // [T3] 领域内存真源同步装载（切读后 UI 就读它；现在先保持与 v1 同内容）。
-                if RewritePhase.domainDualWrite {
-                    // [T3 切读·数据源] **v2 优先**：v2 非空就以它为真源（这才是"切读"）；
-                    // 只有 v2 为空（首次升级）时，才用 v1 行做一次性回填。
-                    // 回填是单向的：之后 v1 只写不读，最终随 P8 一起删除。
-                    let fromV2 = SQLiteStore.shared.loadDomainConversations()
-                    let readSource: String
-                    if fromV2.isEmpty {
-                        let mapped = rows.map(V1DomainMapper.conversation(from:))
-                        self.domainStore.load(from: mapped)
-                        readSource = "v1-backfill"
-                    } else {
-                        self.domainStore.load(from: fromV2)
-                        readSource = "v2"
-                    }
-                    AppLogger.shared.info("[P6][cutover] 数据源=\(readSource) store=\(self.domainStore.allSnapshots().count)",
-                                          category: "Session")
-                    let snapshots = self.domainStore.allSnapshots()
-                    let messageCount = snapshots.reduce(0) { $0 + $1.messages.count }
-                    AppLogger.shared.info("[P6][store] conversations=\(snapshots.count) messages=\(messageCount) "
-                                          + "nextSeq=\(self.domainStore.nextSeq)", category: "Session")
-                    // [T3 读侧] store 能否原样还原首页列表（切读前置条件）。
-                    // 关键差异：store 的 `allSnapshots()` 按首条消息 seq 排，而首页要
-                    // 「置顶在前 + updatedAt 降序」——直接切会让列表顺序莫名其妙地变。
-                    let listSnapshots = ConversationSnapshot.sortForList(
-                        self.domainStore.allSnapshots().map(ConversationSnapshot.init))
-                    let legacyOrdered = loaded.sorted { lhs, rhs in
-                        if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
-                        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
-                        return lhs.id.uuidString < rhs.id.uuidString
-                    }
-                    // [T3 切读自检] Domain → ChatSession 投影能否替代 v1 加载结果。
-                    // 这是"能不能甩掉 v1"的直接判据：投影一致 ⇒ 视图换了数据源也不会变样。
-                    projected = self.domainStore.allSnapshots().map(DomainProjection.session(from:))
-                    let projectionCheck = DomainProjection.check(projected: projected, legacy: loaded)
-                    let projectionLine = DomainProjection.line(projectionCheck)
-                    if projectionCheck.agree {
-                        AppLogger.shared.info(projectionLine, category: "Session")
-                    } else {
-                        AppLogger.shared.error(projectionLine, category: "Session")
-                    }
-                    let listCheck = ListReadCheck.compare(legacy: legacyOrdered, snapshot: listSnapshots)
-                    let listLine = ListReadCheck.line(listCheck)
-                    if listCheck.agree {
-                        AppLogger.shared.info(listLine, category: "Session")
-                    } else {
-                        AppLogger.shared.error(listLine, category: "Session")
-                    }
-                    Self.writeDomainHealth([
-                        "readSource": readSource,
-                        "storeConversations": snapshots.count,
-                        "storeMessages": messageCount,
-                        "storeNextSeq": self.domainStore.nextSeq,
-                        "listRead": listCheck.agree ? "AGREE" : "MISMATCH",
-                        "projection": projectionCheck.agree ? "AGREE" : "MISMATCH",
-                        "projectionDetail": [
-                            "sessions": projectionCheck.sessions,
-                            "messages": projectionCheck.messages,
-                            "mismatches": projectionCheck.mismatches,
-                        ],
-                        "listReadDetail": [
-                            "orderMismatch": listCheck.orderMismatch,
-                            "missing": listCheck.missingInStore,
-                            "extra": listCheck.extraInStore,
-                            "fields": listCheck.fieldMismatch,
-                        ],
-                        "at": ISO8601DateFormatter().string(from: Date()),
-                    ])
-                }
-                #if DEBUG
-                if DiagnosticsGate.isEnabled {
-                    let dt = (CFAbsoluteTimeGetCurrent()-tMake)*1000
-                    AppLogger.shared.warn("[ColdStart] makeSession 主线程 \(Int(dt))ms sessions=\(loaded.count) msgs=\(loaded.reduce(0){$0+$1.messages.count})", category: "ColdStart")
-                }
-                #endif
-                // [T3 切读] 读来源：Domain 投影（新真源）或 v1 行（回滚路径）。
-                let sourced: [ChatSession]
-                if RewritePhase.domainIsTruth, !projected.isEmpty {
-                    sourced = projected
-                    AppLogger.shared.info("[P6][cutover] 读来源=Domain projection sessions=\(sourced.count)",
-                                          category: "Session")
-                } else {
-                    sourced = loaded
-                }
-                // [2026-11-22 阶段 4 · R13] 冷启动僵尸态归一：
-                // 进程被系统/用户杀掉时，落盘状态仍是 `running`，而本进程没有任何 runtime
-                // ⇒ 首页会永远转圈、消息停在流式。启动加载时统一改判终态，
-                // 并把残留的流式消息标「已中断」（与 SubagentStore.load / Registry.rebuild 同语义）。
+                self.domainStore.load(from: conversations)
+                let sourced = self.domainStore.allSnapshots().map(DomainProjection.session(from:))
+
+                // [R13] 冷启动僵尸态归一：进程被杀时落盘状态仍是 running，而本进程没有 runtime
+                // ⇒ 首页会永远转圈。统一改判终态，并把残留的流式消息标「已中断」。
                 var normalizedZombies = 0
                 for session in sourced where session.status == .running {
                     ConversationRuntimeStore.shared.set(session, to: .completed, reason: "load.zombie")
@@ -208,7 +90,7 @@ final class SessionManager: ObservableObject {
                         m.wasInterrupted = true
                     }
                     normalizedZombies += 1
-                    Self.persistZombieNormalized(session)
+                    try? self.domainStore.apply(.adopt(SessionToDomain.conversation(from: session)))
                 }
                 if normalizedZombies > 0 {
                     AppLogger.shared.warn("[SessionV2] 启动恢复：\(normalizedZombies) 个会话 running→completed（流式消息标已中断）",
@@ -224,7 +106,26 @@ final class SessionManager: ObservableObject {
                 MainThreadStallProbe.mark("sessionsLoaded")
                 #endif
                 self.objectWillChange.send()
-                AppLogger.shared.info(String(format: String(localized: "sessionmanager_loaded"), sourced.count), category: "Session")
+
+                let messageCount = conversations.reduce(0) { $0 + $1.messages.count }
+                AppLogger.shared.info("[P6][cutover] 数据源=v2 sessions=\(conversations.count) messages=\(messageCount) "
+                                      + "nextSeq=\(self.domainStore.nextSeq)", category: "Session")
+                AppLogger.shared.info(String(format: String(localized: "sessionmanager_loaded"), sourced.count),
+                                      category: "Session")
+                // 不依赖日志的健康留档（后台队列写过一次落盘对账；这里是主线程侧的最终态）
+                var dangling = 0
+                for conversation in conversations {
+                    guard let anchor = conversation.compactAnchorID else { continue }
+                    if !conversation.messages.contains(where: { $0.id == anchor }) { dangling += 1 }
+                }
+                Self.writeDomainHealth([
+                    "readSource": "v2",
+                    "storeConversations": conversations.count,
+                    "storeMessages": messageCount,
+                    "storeNextSeq": self.domainStore.nextSeq,
+                    "danglingAnchors": dangling,
+                    "at": ISO8601DateFormatter().string(from: Date()),
+                ])
             }
         }
     }
