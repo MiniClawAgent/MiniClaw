@@ -89,7 +89,9 @@ final class ConversationRuntimeStore {
 
         session.status = newStatus
         // [单开关 2026-11-24] 真源变化立刻投影到 runtime（唯一写入口 ⇒ 两个派生布尔不可能再矛盾）。
-        AppState.shared.chatRuntimes[session.id]?.projectPhase(from: newStatus)
+        // 注意 `AppState.shared` 是 `AppState!`：启动早期（SessionManager.load 的僵尸归一）
+        // 漏斗就可能被调用，此时 AppState 还没装配 ⇒ **必须**用可选链，不能强解包。
+        AppState.shared?.chatRuntimes[session.id]?.projectPhase(from: newStatus)
         // 采样必须**延后一拍**：status 与四布尔是逐个字段更新的（例如 run.start 先写 status
         // 再挂 runtime、run.complete 先写 status 再清 isResponding），同一瞬间判定必然"不一致"。
         // 2026-11-23 实踩：立刻采样得到 running.withoutRuntime / responding.butNotRunning 两条
