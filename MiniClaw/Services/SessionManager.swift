@@ -85,7 +85,7 @@ final class SessionManager: ObservableObject {
                 for session in sourced where session.status == .running {
                     ConversationRuntimeStore.shared.set(session, to: .completed, reason: "load.zombie")
                     for m in session.messages where m.isStreaming {
-                        m.isStreaming = false
+                        m.setPhase(.finished)
                         m.wasInterrupted = true
                     }
                     normalizedZombies += 1

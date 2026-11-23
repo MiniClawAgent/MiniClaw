@@ -91,7 +91,7 @@ struct SubagentChatView: View {
     private func chatMessage(from m: SubagentMsg) -> ChatMessage {
         let role: MessageRole = (m.role == .task) ? .user : .assistant
         let msg = ChatMessage(role: role, content: m.text)
-        msg.isStreaming = m.isStreaming
+        msg.setPhase(m.isStreaming ? .streaming : .finished)
         msg.wasInterrupted = m.wasInterrupted
         if m.role != .task {
             msg.toolCalls = m.toolCalls

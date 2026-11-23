@@ -385,7 +385,6 @@ final class AgentRunService {
                 assistantMessage.reasoningSegments = runtime.streamingReasoningSegments
                 assistantMessage.reasoning = runtime.streamingReasoningSegments.map { $0.text }.joined(separator: "\n\n")
                 (runtime as ChatSessionRuntime?)?.finishStreaming()   // [P5] 显式终态：提交最后一帧并置 isFinal
-                assistantMessage.isStreaming = false
                 let toolEvents = runtime.streamingToolEvents
                 if !toolEvents.isEmpty {
                     assistantMessage.toolCalls = toolEvents
@@ -395,7 +394,7 @@ final class AgentRunService {
                 // [四开关合并] isResponding/isPaused 由状态漏斗投影，不再单独写。
                 // 终态清除消息级暂停标志：曾被暂停、续跑完成的回复不再残留「已暂停」横幅
                 // （该标志由 onPaused 落盘，终态不清除会在 runtime 销毁后经持久化值复活横幅）。
-                assistantMessage.isPaused = false
+                assistantMessage.setPhase(.finished)
                 AppLogger.shared.info(String(format: String(localized: "agent_persist_oncomplete"), assistantMessage.content.count, assistantMessage.toolCalls.count, assistantMessage.reasoningSegments.count, String(format: "%.1f", assistantMessage.taskElapsedSeconds ?? -1)), category: "Agent", subsystem: "Persist")
                 AppState.shared?.chatRuntimes[sessionID] = nil
                 // P1-4 升级：整轮 Agent 跑完（成功）后才回跳 x-success，并把回复文本交给等待中的快捷指令。
@@ -464,7 +463,6 @@ final class AgentRunService {
                 assistantMessage.reasoningSegments = runtime.streamingReasoningSegments
                 assistantMessage.reasoning = runtime.streamingReasoningSegments.map { $0.text }.joined(separator: "\n\n")
                 (runtime as ChatSessionRuntime?)?.finishStreaming()   // [P5] 显式终态：提交最后一帧并置 isFinal
-                assistantMessage.isStreaming = false
                 assistantMessage.wasInterrupted = true
                 // 终态落盘前把仍在执行的工具标记「已中断」：否则落空结果文本且 wasInterrupted=false，
                 // 恢复后显示红色「失败」，与主动停止（黄色「已取消」）语义不一致。
@@ -480,7 +478,7 @@ final class AgentRunService {
                 // [四开关合并] 同上：状态已由漏斗写入并投影。
                 // 终态清除消息级暂停标志：否则曾被暂停的回复在完成后横幅复活
                 // （MiniClawChatBridge 在 runtime 销毁后回落读持久化的 message.isPaused）。
-                assistantMessage.isPaused = false
+                assistantMessage.setPhase(.finished)
                 AppState.shared?.chatRuntimes[sessionID] = nil
                 // P1-4 升级：整轮 Agent 出错后才回跳 x-error。
                 if let cb = deepLinkCallback { AppState.shared?.fireDeepLinkError(cb.xError) }
@@ -520,9 +518,8 @@ final class AgentRunService {
                     assistantMessage.toolCalls = rt.streamingToolEvents
                 }
                 (runtime as ChatSessionRuntime?)?.finishStreaming()   // [P5] 显式终态：提交最后一帧并置 isFinal
-                assistantMessage.isStreaming = false
                 // 2026-08-12 治本:消息级暂停标志落盘,重启后指示器据此恢复。
-                assistantMessage.isPaused = true
+                assistantMessage.setPhase(.paused)
                 // [四开关合并] 暂停档位由 status(.paused) 投影（下一行紧跟漏斗写入）。
                 // [2026-11-21] 暂停本身就是用户主动中止重试：不清会让「重试失败」卡片与「已暂停」
                 // 并存到下一轮首个流事件为止（审计 L9）。
@@ -589,7 +586,6 @@ final class AgentRunService {
                 assistantMessage.reasoningSegments = runtime.streamingReasoningSegments
                 assistantMessage.reasoning = runtime.streamingReasoningSegments.map { $0.text }.joined(separator: "\n\n")
                 (runtime as ChatSessionRuntime?)?.finishStreaming()   // [P5] 显式终态：提交最后一帧并置 isFinal
-                assistantMessage.isStreaming = false
                 assistantMessage.wasInterrupted = true
                 // 终态落盘前把仍在执行的工具标记「已中断」：否则落空结果文本且 wasInterrupted=false，
                 // 恢复后显示红色「失败」，与主动停止（黄色「已取消」）语义不一致。
@@ -604,7 +600,7 @@ final class AgentRunService {
                 ConversationRuntimeStore.shared.set(session, to: .error, reason: "run.interrupt")
                 session.updatedAt = Date()
                 // 终态清除消息级暂停标志（同 onComplete/onError，防横幅经持久化脏值复活）。
-                assistantMessage.isPaused = false
+                assistantMessage.setPhase(.finished)
                 AppState.shared?.chatRuntimes[sessionID] = nil
                 // P1-4 升级：整轮 Agent 被中断（无有效内容 / 工具熔断等）后回跳 x-error。
                 if let cb = deepLinkCallback { AppState.shared?.fireDeepLinkError(cb.xError) }

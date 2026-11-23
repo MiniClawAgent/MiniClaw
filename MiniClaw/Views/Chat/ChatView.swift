@@ -1677,11 +1677,10 @@ struct ChatView: View {
         if let sid = runtime.streamingMessageID,
            let msg = session.messages.first(where: { $0.id == sid }) {
             msg.content = runtime.streamingContent
-            msg.isStreaming = false
             msg.wasStopped = true
             // 终态清除消息级暂停标志：曾被暂停（isPaused 落盘）的回复被手动停止后，
             // 不再残留「已暂停」横幅（与 AgentRunService 三条终态路径同口径）。
-            msg.isPaused = false
+            msg.setPhase(.finished)
             // 2026-08-12 修复:停止也是终态,补落盘思考段(此前漏写,思考永久丢失
             // 且被打断会话重进后思考指示器消失)。对齐 onInterrupted 的落盘逻辑。
             msg.reasoningSegments = runtime.streamingReasoningSegments
@@ -1766,8 +1765,7 @@ struct ChatView: View {
                 // [2026-11-15 恢复后指示器显示"已完成"] 暂停时消息级 `isPaused=true`、
                 // `isStreaming=false`；恢复只改了运行时，消息仍是"已结束"形态 ⇒ footer
                 // 走 `statusRow(已完成)`。这里把消息状态一并复原。
-                session.messages[idx].isPaused = false
-                session.messages[idx].isStreaming = true
+                session.messages[idx].setPhase(.streaming)
                 runtime.streamingContent = session.messages[idx].content
             }
             await runtime.engine.resume(task)

@@ -8,10 +8,24 @@ final class ChatMessage: Identifiable, Codable {
     var roleRaw: String
     var content: String
     var createdAt: Date
-    var isStreaming: Bool
-    /// 2026-08-12 治本:消息级暂停标志。暂停即置 true 并同步落盘,
-    /// 重启后据此恢复暂停指示器(不依赖进程内 runtime)。
-    var isPaused: Bool = false
+    /// [单开关 2026-11-24] 消息级**唯一状态档位**：流式中 / 已暂停 / 已结束。
+    /// 以前 `isStreaming` 与 `isPaused` 是两个独立存储布尔，可以同时为真（界面既画光标又画暂停横幅）。
+    /// 现在只存 `phase`，两个布尔降级为派生值；写入只能走 `setPhase`。
+    /// 持久化形态保持不变（仍只落 `isStreaming` 一个键），旧数据解码后按 isStreaming 还原档位——
+    /// `isPaused` 本来就**没有**进 CodingKeys（历史遗留），所以不会造成格式破坏。
+    enum Phase: String, Sendable {
+        case streaming
+        case paused
+        case finished
+    }
+
+    private(set) var phase: Phase = .finished
+
+    var isStreaming: Bool { phase == .streaming }
+    var isPaused: Bool { phase == .paused }
+
+    /// 唯一写入口：三档互斥，不可能再出现"既在流式又已暂停"。
+    func setPhase(_ new: Phase) { phase = new }
     /// 用户是否主动中断了本条 智能体回复。可选类型兼容旧数据。
     var wasStopped: Bool?
     /// 智能体回复因异常/警告（网络失败、工具熔断、无效工具、无有效内容等）被迫中断，并未正常完成。
@@ -129,7 +143,7 @@ final class ChatMessage: Identifiable, Codable {
         self.roleRaw = role.rawValue
         self.content = content
         self.createdAt = Date()
-        self.isStreaming = isStreaming
+        self.phase = isStreaming ? .streaming : .finished
         self.wasStopped = wasStopped
         self.toolCallName = toolCallName
         self.toolCallResult = toolCallResult
@@ -150,7 +164,7 @@ final class ChatMessage: Identifiable, Codable {
         roleRaw = try c.decode(String.self, forKey: .roleRaw)
         content = try c.decode(String.self, forKey: .content)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
-        isStreaming = try c.decodeIfPresent(Bool.self, forKey: .isStreaming) ?? false
+        phase = (try c.decodeIfPresent(Bool.self, forKey: .isStreaming) ?? false) ? .streaming : .finished
         wasStopped = try c.decodeIfPresent(Bool.self, forKey: .wasStopped)
         wasInterrupted = try c.decodeIfPresent(Bool.self, forKey: .wasInterrupted) ?? false
         taskElapsedSeconds = try c.decodeIfPresent(Double.self, forKey: .taskElapsedSeconds)

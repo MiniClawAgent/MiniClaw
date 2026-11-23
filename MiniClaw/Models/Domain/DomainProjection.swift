@@ -50,7 +50,7 @@ enum DomainProjection {
                               role: MessageRole(m.role),
                               content: text)
         msg.createdAt = m.createdAt
-        msg.isStreaming = (m.outcome == nil)
+        msg.setPhase(m.outcome == nil ? .streaming : .finished)
         msg.wasStopped = (m.outcome == .stopped)
         msg.wasInterrupted = (m.outcome == .interrupted)
         msg.reasoning = m.blocks.first { $0.kind == .thinking }?.text

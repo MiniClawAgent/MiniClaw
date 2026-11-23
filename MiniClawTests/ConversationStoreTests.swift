@@ -497,7 +497,7 @@ final class ProjectionRoundTripTests: XCTestCase {
     func testStreamingMessageStaysStreaming() {
         let session = ChatSession(title: "流式", modelName: "m", agentName: "a", source: "app")
         let msg = ChatMessage(role: .assistant, content: "半句")
-        msg.isStreaming = true
+        msg.setPhase(.streaming)
         session.messages.append(msg)
 
         let conversation = SessionToDomain.conversation(from: session)
@@ -539,5 +539,41 @@ final class RunPhaseProjectionTests: XCTestCase {
             let paused = (p == .paused)
             XCTAssertFalse(responding && paused, "两个派生布尔不可能同时为真：\(status.rawValue)")
         }
+    }
+}
+
+// MARK: - [单开关 2026-11-24] 消息级档位
+
+/// 消息只有一个档位：流式中 / 已暂停 / 已结束。两个派生布尔不可能同时为真。
+final class MessagePhaseTests: XCTestCase {
+
+    func testDefaultIsFinished() {
+        let msg = ChatMessage(role: .assistant, content: "x")
+        XCTAssertEqual(msg.phase, .finished)
+        XCTAssertFalse(msg.isStreaming)
+        XCTAssertFalse(msg.isPaused)
+    }
+
+    func testPhasesAreMutuallyExclusive() {
+        let msg = ChatMessage(role: .assistant, content: "x")
+        for p in [ChatMessage.Phase.streaming, .paused, .finished] {
+            msg.setPhase(p)
+            XCTAssertEqual(msg.isStreaming, p == .streaming)
+            XCTAssertEqual(msg.isPaused, p == .paused)
+            XCTAssertFalse(msg.isStreaming && msg.isPaused, "既流式又暂停是不可能的")
+        }
+    }
+
+    /// 持久化形态未变：仍只编码 `isStreaming` 一个键；解码后按它还原档位。
+    func testCodableStillRoundTripsThroughIsStreaming() throws {
+        let msg = ChatMessage(role: .assistant, content: "半句")
+        msg.setPhase(.streaming)
+        let data = try JSONEncoder().encode(msg)
+        let raw = String(data: data, encoding: .utf8) ?? ""
+        XCTAssertTrue(raw.contains("\"isStreaming\":true"), "旧键必须保留，避免旧版本读不了")
+
+        let back = try JSONDecoder().decode(ChatMessage.self, from: data)
+        XCTAssertTrue(back.isStreaming)
+        XCTAssertFalse(back.isPaused)
     }
 }
