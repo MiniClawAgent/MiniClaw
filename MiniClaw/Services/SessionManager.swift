@@ -23,7 +23,6 @@ final class SessionManager: ObservableObject {
     private let ioQueue = DispatchQueue(label: "MiniClaw.SessionManager.io")
 
     /// [阶段 4] 存储抽象注入点：默认即既有单库，行为零变更；后续子代理迁移与测试可替换。
-    private let store: any SessionStoreProtocol = SQLiteStore.shared
 
     /// [T3/P6] 领域内存真源（新模型）。当前只做「与落盘同步的读模型」，
     /// 还没有任何 UI 读它；切读时把读方换到这里即可。
@@ -130,82 +129,8 @@ final class SessionManager: ObservableObject {
         }
     }
 
-    // MARK: - 落盘失败重试（2026-11-21 审计 D4）
+    // MARK: - 领域层健康留档
 
-    /// 落盘失败（DB 未打开 / 磁盘满 / 被占用）时的待重投队列，按 sessionID 去重保留最新快照。
-    /// 只在 `ioQueue` 上读写，无需加锁。此前 `saveSessionRows` 的 Bool 被直接丢弃：
-    /// "存储暂不可用"窗口里发的每条消息都会静默蒸发。
-    private var pendingRetry: [UUID: SQLiteStore.SessionPersistRows] = [:]
-    private var retryScheduled = false
-    private var retryBackoff: TimeInterval = 3
-    private static let retryBackoffMax: TimeInterval = 60
-
-    /// [R13] 僵尸态归一后的最小落盘（只写状态，消息级中断标志随整行写回）。
-    @MainActor
-    private static func persistZombieNormalized(_ session: ChatSession) {
-        // [T3 停写 v1] 僵尸归一同样要尊重开关：v1 冻结后它只写 v2。
-        if RewritePhase.domainDualWrite,
-           let domain = SessionManager._shared?.domainStore {
-            try? domain.apply(.adopt(SessionToDomain.conversation(from: session)))
-            return
-        }
-        let rows = SQLiteStore.SessionPersistRows.extract(from: session)
-        // 静态上下文无注入实例，直接用默认单库（与注入默认值一致）。
-        _ = SQLiteStore.shared.saveSessionRows(rows)
-    }
-
-    // MARK: - [T3] v2 对账与往返校验
-
-    /// 启动时把 v1 行全量投影进 v2，再用「写→读回→逐字段比对」验证存储层。
-    ///
-    /// 为什么要在启动时全量写一次：旧镜像只是"首次回填 + 逐次落盘"，历史断层
-    /// （真机曾出现 v1 51/136 vs v2 36/106）不会自愈。全量投影幂等，44 会话百毫秒级。
-    /// 注意 `nonisolated`：本函数在 **ioQueue** 上执行（`load()` 的后台块里），
-    /// 而 `SessionManager` 是 @MainActor —— 静态方法默认继承该隔离，后台调用会触发
-    /// Swift 6 运行时断言（`dispatch_assert_queue_not` → SIGTRAP）。
-    /// 2026-11-23 实测崩溃栈：`reconcileDomainRows ← SessionManager.load(ioQueue)`。
-    nonisolated private static func reconcileDomainRows(_ rows: [SQLiteStore.SessionPersistRows]) {
-        let store = SQLiteStore.shared
-        let mapped = rows.map(V1DomainMapper.conversation(from:))
-        let pruned = store.pruneDomainConversations(keeping: Set(mapped.map(\.id)))
-        var failed = 0
-        for conversation in mapped where !store.saveDomainConversation(conversation) {
-            failed += 1
-        }
-        let loaded = store.loadDomainConversations()
-        let result = DomainRoundTrip.verify(source: mapped, loaded: loaded)
-        let line = DomainRoundTrip.reportLine(result)
-            + " pruned=\(pruned) writeFailed=\(failed)"
-        if result.agree && failed == 0 {
-            AppLogger.shared.info(line, category: "Session")
-        } else {
-            AppLogger.shared.error(line, category: "Session")
-        }
-        // [T3] 落一份不经过日志的健康留档：2026-11-23 真机日志通道卡死过 12 分钟，
-        // 那一刻"只在日志里"的结论等于没有。这个文件由 DB 校验直接产出，宿主机可随时拉。
-        // 悬空游标审计：anchor 指向的消息必须仍在会话里
-        var dangling = 0
-        for conversation in mapped {
-            guard let anchor = conversation.compactAnchorID else { continue }
-            if !conversation.messages.contains(where: { $0.id == anchor }) { dangling += 1 }
-        }
-        writeDomainHealth([
-            "danglingAnchors": dangling,
-            "roundtrip": result.agree && failed == 0 ? "AGREE" : "MISMATCH",
-            "sourceConversations": result.sourceCount,
-            "loadedConversations": result.loadedCount,
-            "pruned": pruned,
-            "writeFailed": failed,
-            "mismatched": result.mismatched.prefix(10).map { $0 },
-            "elapsedMS": result.elapsedMS,
-            "at": ISO8601DateFormatter().string(from: Date()),
-        ])
-    }
-
-    /// 把领域层健康状态**合并**进 `logs/domain-health.json`（随每次启动更新）。
-    ///
-    /// 合并而不是覆盖：对账结果与 store 计数在不同时机产出（前者在 ioQueue、后者在 MainActor），
-    /// 两次覆盖写会让先写的那半消失——第一版就踩到过（只剩 store 三个字段）。
     nonisolated private static func writeDomainHealth(_ payload: [String: Any]) {
         let dir = FileSystemManager.shared.miniClawRoot.appendingPathComponent("logs", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -221,75 +146,11 @@ final class SessionManager: ObservableObject {
         try? data.write(to: url, options: .atomic)
     }
 
-    // MARK: - 值类型快照 → 对象（仅主线程）
-
-    @MainActor
-    private static func makeSession(from rows: SQLiteStore.SessionPersistRows) -> ChatSession {
-        let session = ChatSession(
-            id: rows.id,
-            title: rows.title,
-            modelName: rows.modelName,
-            agentName: rows.agentName,
-            source: rows.source,
-            status: SessionStatus(rawValue: rows.statusRaw) ?? .idle,
-            isPinned: rows.isPinned
-        )
-        session.titleIsPlaceholder = rows.titleIsPlaceholder
-        session.createdAt = rows.createdAt
-        session.updatedAt = rows.updatedAt
-        session.reviewedMessageCount = rows.reviewedMessageCount
-        session.icon = rows.icon
-        session.iconColor = rows.iconColor
-        session.iconBackgroundColor = rows.iconBackgroundColor
-        session.thinkingLevel = rows.thinkingLevel
-        session.summary = rows.summary
-        session.compactAnchorID = rows.compactAnchorID
-        session.compactSummary = rows.compactSummary
-        session.disabledMCPServerIDs = rows.disabledMCPServerIDs
-        session.attachMessages(rows.messages.map { makeMessage(from: $0) })
-        return session
-    }
-
-    @MainActor
-    private static func makeMessage(from r: SQLiteStore.SessionPersistRows.MessageRow) -> ChatMessage {
-        let msg = ChatMessage(role: MessageRole(rawValue: r.roleRaw) ?? .user, content: r.content)
-        msg.id = r.id
-        msg.createdAt = r.createdAt
-        msg.isStreaming = r.isStreaming
-        msg.isPaused = r.isPaused
-        msg.wasStopped = r.wasStopped
-        msg.wasInterrupted = r.wasInterrupted
-        msg.taskElapsedSeconds = r.taskElapsedSeconds
-        msg.outputSpeedTPS = r.outputSpeedTPS
-        msg.toolCallName = r.toolCallName
-        msg.toolCallResult = r.toolCallResult
-        msg.toolCallsData = r.toolCallsData
-        msg.attachmentsData = r.attachmentsData
-        msg.reasoning = r.reasoning
-        msg.previewText = r.previewText
-        msg.reasoningSegmentsData = r.reasoningSegmentsData
-        msg.apiContextSuffix = r.apiContextSuffix
-        return msg
-    }
-
-    /// 写盘(SQLite 串行落库)。失败时进重投队列并退避重试。
     func persist(_ session: ChatSession) {
-        // [T3 停写 v1] 落盘来源改为**内存对象**（`SessionToDomain`），不再经 v1 行往返。
-        // v1 行只剩"停写前的历史备份 + 首次升级的一次性回填"，随 P8 一起删除。
-        if RewritePhase.domainDualWrite { adoptIntoDomainStore(session) }
-        guard RewritePhase.v1WriteEnabled else { return }
-        // 主线程提取值类型行快照(避免非 Sendable 对象进异步闭包),后台队列落库。
-        let rows = SQLiteStore.SessionPersistRows.extract(from: session)
-        ioQueue.async { [weak self] in
-            guard let self else { return }
-            if self.persistRowsLocked(rows) {
-                self.pendingRetry.removeValue(forKey: rows.id)
-            } else {
-                self.pendingRetry[rows.id] = rows
-                self.scheduleRetryIfNeededLocked()
-            }
-        }
+        // [T5/P8] v1 表已删除：落盘只有一个方向 —— 内存对象 → 领域 store → v2。
+        adoptIntoDomainStore(session)
     }
+
 
     /// [2026-11-21 审计 P6] 与基线做内存 diff 后增量落盘（必须在 ioQueue 上调用）。
     ///
@@ -298,45 +159,6 @@ final class SessionManager: ObservableObject {
     /// - 只 UPSERT 指纹变化的行、DELETE 消失的行；只有会话行变化时连消息表都不碰；
     /// - 顺序被打乱（极少见：编辑重排/导入）直接回退全量替换，保证正确性优先。
     /// 必须在 ioQueue 上调用：落盘失败后的退避重试调度。
-    private func scheduleRetryIfNeededLocked() {
-        guard !retryScheduled, !pendingRetry.isEmpty else { return }
-        retryScheduled = true
-        let delay = retryBackoff
-        ioQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self else { return }
-            self.retryScheduled = false
-            var failed = false
-            // 遍历副本：循环里会 removeValue，直接迭代字典属于未定义行为。
-            for (id, rows) in Array(self.pendingRetry) {
-                if self.persistRowsLocked(rows) {
-                    self.pendingRetry.removeValue(forKey: id)
-                } else {
-                    failed = true
-                }
-            }
-            if failed {
-                self.retryBackoff = min(self.retryBackoff * 2, Self.retryBackoffMax)
-                AppLogger.shared.error(
-                    "SessionManager 落盘重试失败，\(self.pendingRetry.count) 个会话仍在队列（下次 \(Int(self.retryBackoff))s 后重试）",
-                    category: "Session", subsystem: "Persist")
-                self.scheduleRetryIfNeededLocked()
-            } else {
-                self.retryBackoff = 3
-                AppLogger.shared.info("SessionManager 落盘重试成功，积压已清空", category: "Session", subsystem: "Persist")
-            }
-        }
-    }
-
-    /// [2026-11-21 审计 P6·重做] 全量快照交给 SQLite 做幂等 UPSERT：
-    /// 内容未变的行由 SQL 守卫跳过写入，不在落盘线程做任何 diff/哈希。
-    /// （上一版内存指纹 diff 在真机触发过 dispatch_assert_queue_not 崩溃，已废弃。）
-    private func persistRowsLocked(_ rows: SQLiteStore.SessionPersistRows) -> Bool {
-        // v2 的写入不在这里：由 `domainStore` 的持久化端口排在同一个 ioQueue 上（见属性定义）。
-        store.saveSessionRows(rows)
-    }
-
-    /// [T3] 把内存会话投影进领域 store（也是唯一的落盘来源）。必须在主线程调用。
-    @MainActor
     private func adoptIntoDomainStore(_ session: ChatSession) {
         let conversation = SessionToDomain.conversation(from: session)
         do {
@@ -351,53 +173,20 @@ final class SessionManager: ObservableObject {
     /// 异步写会被"暂停后立刻退出 App"丢掉(ioQueue 未执行),导致重启后
     /// 只剩用户消息——暂停/终态是数据完整性关键点,必须等落库完成再返回。
     func persistSynchronously(_ session: ChatSession) {
-        if RewritePhase.domainDualWrite { adoptIntoDomainStore(session) }
-        guard RewritePhase.v1WriteEnabled else { return }
-        let rows = SQLiteStore.SessionPersistRows.extract(from: session)
-        ioQueue.sync {
-            if !persistRowsLocked(rows) {
-                // 同步路径失败同样进重投队列：调用方（暂停/终态）拿不到错误时也有一条后路。
-                pendingRetry[rows.id] = rows
-                scheduleRetryIfNeededLocked()
-            }
-        }
+        // [T5/P8] 同步语义保留（调用方需要"写完再继续"），但写的是 v2：
+        adoptIntoDomainStore(session)
     }
+
 
     /// [2026-11-21] 终态最小落盘（审计 D1）：同步只写「会话状态 + 这条 assistant 消息」，
     /// 成功后调用方才清理检查点；随后仍会走一次 `persist` 做全量对账。
     /// - Returns: 是否写成功；失败时调用方应保留检查点。
     @discardableResult
     func persistTerminal(session: ChatSession, assistantMessageID: UUID) -> Bool {
-        // [T3 停写 v1] 终态走的是**定向写**（`saveTerminalState` 只写会话状态 + 这一条消息），
-        // 它绕过了 `persist` 的开关——2026-11-23 验收时正是这里漏写导致
-        // 「v1 多了 2 条消息、v2 只多 1 条」的分叉。现在统一先 adopt，再按开关决定是否写 v1。
-        if RewritePhase.domainDualWrite { adoptIntoDomainStore(session) }
-        guard RewritePhase.v1WriteEnabled else { return true }
-        let rows = SQLiteStore.SessionPersistRows.extract(from: session)
-        guard let idx = session.messages.firstIndex(where: { $0.id == assistantMessageID }),
-              idx < rows.messages.count else {
-            // 兜底：找不到气泡（理论上不应发生）——退回同步全量写。
-            persistSynchronously(session)
-            return true
-        }
-        let ok = ioQueue.sync {
-            store.saveTerminalState(
-                sessionID: rows.id,
-                statusRaw: rows.statusRaw,
-                updatedAt: rows.updatedAt,
-                message: rows.messages[idx],
-                sortOrder: idx
-            )
-        }
-        if !ok {
-            // 终态失败：整份快照进重投队列（调用方会保留检查点，双保险）。
-            ioQueue.async { [weak self] in
-                guard let self else { return }
-                self.pendingRetry[rows.id] = rows
-                self.scheduleRetryIfNeededLocked()
-            }
-        }
-        return ok
+        // [T5/P8] 原先这里做"定向写会话状态 + 单条消息"以减少写放大；
+        // v1 表删除后统一走领域 store 的整会话 adopt（幂等），语义不变。
+        adoptIntoDomainStore(session)
+        return true
     }
 
     // MARK: - CRUD(保持原方法签名)
@@ -492,9 +281,7 @@ final class SessionManager: ObservableObject {
         // 2) 再删数据：内存 → v1 → v2（同一 ioQueue FIFO，v1 先、v2 后）
         sessions.removeAll { $0.id == sid }
         objectWillChange.send()
-        ioQueue.async { [weak self] in
-            guard let self else { return }
-            self.store.deleteSessionRows(id: sid)
+        ioQueue.async {
             SQLiteStore.shared.removeDomainConversation(sid)
         }
         Task { @MainActor in

@@ -359,7 +359,6 @@
 		EB9E47FF30B20792008B453F /* SubagentMirrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */; };
 		EB9E480130B23660008B453F /* SubagentBlockListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480030B23660008B453F /* SubagentBlockListView.swift */; };
 		EB9E480330B23AC2008B453F /* DiagnosticsGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */; };
-		EB9E480530B2B40E008B453F /* SessionStoreProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480430B2B40E008B453F /* SessionStoreProtocol.swift */; };
 		EC64F49110B940D1A27E5C3671B5C5CE /* footnotes.c in Sources */ = {isa = PBXBuildFile; fileRef = D53F06A5CB4C8287CB98B739F8066B83 /* footnotes.c */; };
 		EC6638A6A2B648F39D1CC09B6C8BCB94 /* ScrollMetricsAnalyzerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5791896FDBF34790B5A057C2EF47CAFF /* ScrollMetricsAnalyzerTests.swift */; };
 		ED6E05496C47C5BD794B3BABF7803F40 /* AnthropicStreamDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F2FD37D7D62D882FF2A46BF4541CD1 /* AnthropicStreamDelegate.swift */; };
@@ -842,7 +841,6 @@
 		EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentMirrorTests.swift; sourceTree = "<group>"; };
 		EB9E480030B23660008B453F /* SubagentBlockListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentBlockListView.swift; sourceTree = "<group>"; };
 		EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsGate.swift; sourceTree = "<group>"; };
-		EB9E480430B2B40E008B453F /* SessionStoreProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStoreProtocol.swift; sourceTree = "<group>"; };
 		ED3D1E7412ACE2CC16656D6820D9977C /* AgentTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTask.swift; sourceTree = "<group>"; };
 		EEEEA0567F3E2281EF1D9DA6A8461747 /* OAuthKeychainStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthKeychainStorage.swift; sourceTree = "<group>"; };
 		EF0B9C431715CD8FD9D37FAB2B54D26A /* ChatMemoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMemoryModels.swift; sourceTree = "<group>"; };
@@ -1647,7 +1645,6 @@
 			children = (
 				09142C93CD35FCE44BDE9D03710B2A99 /* SQLiteStore.swift */,
 				EB758E0F30B361F2005DD53C /* SQLiteConversationPersistence.swift */,
-				EB9E480430B2B40E008B453F /* SessionStoreProtocol.swift */,
 			);
 			path = Storage;
 			sourceTree = "<group>";
@@ -2152,7 +2149,6 @@
 				E0889E88875E04E4874056EB /* MessageHeightCache.swift in Sources */,
 				F31ACE2717E375DB0473BF9B /* ProviderModelMerge.swift in Sources */,
 				2ECF2C1AAAB6DA81CC3EACCC655B3760 /* ProviderOAuthViews.swift in Sources */,
-				EB9E480530B2B40E008B453F /* SessionStoreProtocol.swift in Sources */,
 				2A8AF0A46A1A0220E8A797BE97149F38 /* ProviderSettingsView.swift in Sources */,
 				3E9F2BDDE4266B7D31E4D8878A053ABB /* ProviderStore.swift in Sources */,
 				3BA4FD1BB022CDEF606D6946B0431513 /* ReadSubagentResultTool.swift in Sources */,

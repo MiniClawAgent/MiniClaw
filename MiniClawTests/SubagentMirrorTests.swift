@@ -19,36 +19,19 @@ final class SubagentMirrorTests: XCTestCase {
         parentID = UUID()
         subA = UUID()
         subB = UUID()
-        // 建父会话（v1 行 + v2 镜像行）
-        let now = Date()
-        let rows = SQLiteStore.SessionPersistRows(
-            id: parentID,
-            title: "TEST-子代理镜像-\(parentID.uuidString.prefix(6))",
-            titleIsPlaceholder: false,
-            createdAt: now,
-            updatedAt: now,
-            modelName: "test-model",
-            agentName: "test-agent",
-            source: "app",
-            statusRaw: "idle",
-            isPinned: false,
-            reviewedMessageCount: 0,
-            icon: nil,
-            iconColor: nil,
-            iconBackgroundColor: nil,
-            thinkingLevel: nil,
-            summary: nil,
-            compactAnchorID: nil,
-            compactSummary: nil,
-            disabledMCPServerIDs: nil,
-            messages: []
-        )
-        _ = SQLiteStore.shared.saveSessionRows(rows)
+        // 建父会话（T5/P8：v1 表已删除，直接用领域模型落 v2）
+        var parent = Conversation(id: parentID, kind: .main, runState: .idle)
+        parent.title = "TEST-子代理镜像-\(parentID.uuidString.prefix(6))"
+        parent.modelName = "test-model"
+        parent.agentName = "test-agent"
+        parent.createdAt = Date()
+        parent.updatedAt = Date()
+        _ = SQLiteStore.shared.saveDomainConversation(parent)
     }
 
     override func tearDown() {
         if let parentID {
-            SQLiteStore.shared.deleteSessionRows(id: parentID)
+            SQLiteStore.shared.removeDomainConversation(parentID)
         }
         super.tearDown()
     }
@@ -75,7 +58,7 @@ final class SubagentMirrorTests: XCTestCase {
 
     func testMirrorIsIdempotentAndReadable() {
         mirror(["第一版-A1", "第一版-A2"], ["第一版-B1"])
-        XCTAssertEqual(SQLiteStore.shared.subagentMirrorCount(parentID: parentID), 2)
+        XCTAssertEqual(SQLiteStore.shared.loadSubagentConversations(parentID: parentID).count, 2)
 
         var loaded = SQLiteStore.shared.loadSubagentConversations(parentID: parentID)
         XCTAssertEqual(loaded.count, 2)
@@ -84,7 +67,7 @@ final class SubagentMirrorTests: XCTestCase {
 
         // 二次镜像：消息数变化，但会话数不重复
         mirror(["第二版-A1"], ["第二版-B1", "第二版-B2", "第二版-B3"])
-        XCTAssertEqual(SQLiteStore.shared.subagentMirrorCount(parentID: parentID), 2)
+        XCTAssertEqual(SQLiteStore.shared.loadSubagentConversations(parentID: parentID).count, 2)
         loaded = SQLiteStore.shared.loadSubagentConversations(parentID: parentID)
         XCTAssertEqual(loaded.first(where: { $0.id == subA })?.messageCount, 1)
         XCTAssertEqual(loaded.first(where: { $0.id == subB })?.messageCount, 3)
@@ -93,11 +76,11 @@ final class SubagentMirrorTests: XCTestCase {
     /// `/clear` 语义：只清子代理镜像与消息，保留父会话本身（区别于删除会话）。
     func testClearSubagentMirrorKeepsParentSession() {
         mirror(["A1", "A2"], ["B1"])
-        XCTAssertEqual(SQLiteStore.shared.subagentMirrorCount(parentID: parentID), 2)
+        XCTAssertEqual(SQLiteStore.shared.loadSubagentConversations(parentID: parentID).count, 2)
 
         SQLiteStore.shared.deleteSubagentMirror(parentID: parentID)
 
-        XCTAssertEqual(SQLiteStore.shared.subagentMirrorCount(parentID: parentID), 0)
+        XCTAssertEqual(SQLiteStore.shared.loadSubagentConversations(parentID: parentID).count, 0)
         let all = SQLiteStore.shared.loadDomainSessions()
         XCTAssertTrue(all.contains(where: { $0.session.id == parentID }), "父会话必须保留")
         XCTAssertFalse(all.contains(where: { $0.session.kind == .subagent }), "子代理镜像必须清空")
@@ -112,10 +95,10 @@ final class SubagentMirrorTests: XCTestCase {
 
     func testDeletingParentCascadesSubagents() {
         mirror(["A1"], ["B1", "B2"])
-        XCTAssertEqual(SQLiteStore.shared.subagentMirrorCount(parentID: parentID), 2)
+        XCTAssertEqual(SQLiteStore.shared.loadSubagentConversations(parentID: parentID).count, 2)
 
-        SQLiteStore.shared.deleteSessionRows(id: parentID)
-        XCTAssertEqual(SQLiteStore.shared.subagentMirrorCount(parentID: parentID), 0)
+        SQLiteStore.shared.removeDomainConversation(parentID)
+        XCTAssertEqual(SQLiteStore.shared.loadSubagentConversations(parentID: parentID).count, 0)
 
         // 父会话本身也已删除
         let all = SQLiteStore.shared.loadDomainSessions()
