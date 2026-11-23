@@ -29,7 +29,7 @@ extension AgentRunService {
             return nil
         }
 
-        session.status = .running
+        ConversationRuntimeStore.shared.set(session, to: .running, reason: "run.start")
         session.modelName = routingPlan.endpoints.first?.displayName ?? session.modelName
 
         // 丢弃可能残留的上一轮检查点，确保全新启动（避免从旧上下文恢复）。
@@ -263,7 +263,7 @@ extension AgentRunService {
     static func terminalFallback(session: ChatSession, sessionID: UUID, status: SessionStatus) {
         guard AppState.shared?.chatRuntimes[sessionID] == nil,
               session.status == .running || session.status == .retrying else { return }
-        session.status = status
+        ConversationRuntimeStore.shared.set(session, to: status, reason: "run.terminalFallback")
         session.updatedAt = Date()
         AgentTaskStore.shared.clear(sessionID: sessionID)
         SessionManager.shared.persist(session)

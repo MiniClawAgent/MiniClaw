@@ -412,7 +412,7 @@ extension RunAgentTaskIntent {
                 // (runLoop 被 cancel 后静默返回，不触发 onComplete/onError 回调)。
                 if let s = SessionManager.shared.session(id: sid),
                    s.status == .running || s.status == .retrying {
-                    s.status = .completed
+                    ConversationRuntimeStore.shared.set(s, to: .completed, reason: "intent.cancel")
                     s.updatedAt = Date()
                     SessionManager.shared.persist(s)
                 }

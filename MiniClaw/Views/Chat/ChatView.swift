@@ -216,7 +216,7 @@ struct ChatView: View {
                 // 不再在这里手写一长串调用：加子系统时只需在 `ConversationLifecycle` 登记一步。
                 ConversationLifecycle.shared.clear(conversationID: session.id)
                 SessionManager.shared.removeAllMessages(from: session)
-                session.status = .completed
+                ConversationRuntimeStore.shared.set(session, to: .completed, reason: "chat.clear")
                 session.updatedAt = Date()
                 SessionManager.shared.persist(session)
 
@@ -1684,7 +1684,7 @@ struct ChatView: View {
             }
         }
         runtime.isResponding = false
-        session.status = .completed
+        ConversationRuntimeStore.shared.set(session, to: .completed, reason: "chat.stop")
         session.updatedAt = stoppedAt
         // [2026-11-21] 停止是唯一原先不落盘的终态：此后若 App 被杀，库里会留下
         // isStreaming=true 的空气泡 + status=.running，重进时要么空气泡要么自动续跑。
@@ -1746,7 +1746,7 @@ struct ChatView: View {
             runtime.isPaused = false
             runtime.isResponding = true
             // 2026-08-12 治本:恢复即回 .running(与暂停写 .paused 对称)。
-            session.status = .running
+            ConversationRuntimeStore.shared.set(session, to: .running, reason: "chat.resume")
             session.updatedAt = Date()
             // 任务总耗时：继续任务在暂停前的基础上继续计时。
             runtime.taskStartOrResume()
@@ -1799,7 +1799,9 @@ struct ChatView: View {
               routingPlan.endpoints.first != nil else { return }
         // 2026-08-12 治本:恢复时按检查点状态还原会话状态——暂停的检查点恢复为 .paused
         // (首页行显示暂停而非转圈),其余(中断/运行)恢复为 .running 待续跑。
-        session.status = (task.status == .paused) ? .paused : .running
+        ConversationRuntimeStore.shared.set(session,
+                                            to: (task.status == .paused) ? .paused : .running,
+                                            reason: "restore.resume")
 
         // 找续写的气泡：优先用检查点里记录的 ID，找不到则兜底新建。
         let bubble: ChatMessage

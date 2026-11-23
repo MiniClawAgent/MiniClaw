@@ -152,7 +152,7 @@ enum FixtureHarness {
                             modelName: "fixture", agentName: "MiniClaw", source: "fixture")
         s.createdAt = epoch
         s.updatedAt = epoch.addingTimeInterval(900)
-        s.status = .completed
+        ConversationRuntimeStore.shared.set(s, to: .completed, reason: "fixture.seed")
         s.titleIsPlaceholder = false
         var msgs: [ChatMessage] = []
         var t: TimeInterval = 0
@@ -208,7 +208,7 @@ enum FixtureHarness {
                             modelName: "fixture", agentName: "MiniClaw", source: "fixture")
         s.createdAt = epoch
         s.updatedAt = epoch.addingTimeInterval(1200)
-        s.status = .completed
+        ConversationRuntimeStore.shared.set(s, to: .completed, reason: "fixture.seed")
         s.titleIsPlaceholder = false
         var msgs: [ChatMessage] = []
         msgs.append(makeMessage(s, role: .user, thinkingToolsQuestion(0), at: 0, idSeed: 0x201))
@@ -324,7 +324,7 @@ enum FixtureHarness {
             }
             ConversationLifecycle.shared.clear(conversationID: id)
             SessionManager.shared.removeAllMessages(from: session)
-            session.status = .completed
+            ConversationRuntimeStore.shared.set(session, to: .completed, reason: "fixture.clear")
             AppLogger.shared.warn("[Fixture] lifecycle clear 完成 \(key)", category: category)
         default:
             AppLogger.shared.warn("[Fixture] lifecycle 未知动作 \(verb)", category: category)

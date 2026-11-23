@@ -129,7 +129,7 @@ final class SessionManager: ObservableObject {
                 // 并把残留的流式消息标「已中断」（与 SubagentStore.load / Registry.rebuild 同语义）。
                 var normalizedZombies = 0
                 for session in loaded where session.status == .running {
-                    session.status = .completed
+                    ConversationRuntimeStore.shared.set(session, to: .completed, reason: "load.zombie")
                     for m in session.messages where m.isStreaming {
                         m.isStreaming = false
                         m.wasInterrupted = true

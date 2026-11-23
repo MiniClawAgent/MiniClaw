@@ -390,7 +390,7 @@ final class AgentRunService {
                 if !toolEvents.isEmpty {
                     assistantMessage.toolCalls = toolEvents
                 }
-                session.status = .completed
+                ConversationRuntimeStore.shared.set(session, to: .completed, reason: "run.complete")
                 session.updatedAt = Date()
                 runtime.isResponding = false
                 runtime.isPaused = false
@@ -476,7 +476,7 @@ final class AgentRunService {
                 if !toolEvents.isEmpty {
                     assistantMessage.toolCalls = toolEvents
                 }
-                session.status = .error
+                ConversationRuntimeStore.shared.set(session, to: .error, reason: "run.error")
                 session.updatedAt = Date()
                 runtime.isResponding = false
                 runtime.isPaused = false
@@ -532,7 +532,7 @@ final class AgentRunService {
                 runtime?.retryState = nil
                 // 2026-08-12 治本:暂停如实写 status(.paused),首页行(@ObservedObject 订阅)
                 // 立即停止转圈,不再依赖 reload 时序;@Published statusRaw 自动驱动刷新。
-                session.status = .paused
+                ConversationRuntimeStore.shared.set(session, to: .paused, reason: "run.pause")
                 session.updatedAt = Date()
                 // 暂停落盘必须同步完成——异步写会被"暂停后立刻退出 App"丢掉,
                 // 导致重启后只剩用户消息(2026-08-12 治本,同步变体与 AgentTaskStore 一致)。
