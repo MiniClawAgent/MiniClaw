@@ -41,9 +41,16 @@ enum FixtureHarness {
         /// 生命周期动作（验证删除/清空用，**只对 `[FIXTURE]` 会话生效**）：
         /// `delete:text-long` / `clear:thinking-tools`
         var lifecycle: String?
+        /// 首页模式：列表只显示夹具会话（首页像素基线的确定性前提）
+        var home: Bool?
     }
 
     private static var config: Config?
+    /// 首页模式开关（HomeView 读它）。只在哨兵带 `home:true` 时为真。
+    private(set) static var homeMode = false
+    /// 首页基线里冻结的相对时间文本（见 SessionRowView 注释）。
+    /// 长度与真实相对时间一致，避免挤动右侧消息角标。
+    static var frozenRelativeTime: String? { homeMode ? "11个月5天" : nil }
     private static var bootstrapped = false
     private static var scrollScheduled = false
     private static var captureDone = false
@@ -64,6 +71,8 @@ enum FixtureHarness {
     /// 固定 UUID：跨构建不变，脚本可硬编码；与用户会话互不干扰（标题带 `[FIXTURE]`）。
     static let textLongSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000001")!
     static let thinkingToolsSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000002")!
+    /// 置顶夹具：让首页基线覆盖「置顶」分组与置顶徽标。
+    static let pinnedSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000003")!
     /// 固定时间基准：夹具消息时间戳全部基于此，保证「同一内容 × 任意时刻采集」都一致。
     static let epoch = Date(timeIntervalSince1970: 1_766_000_000)
 
@@ -75,12 +84,20 @@ enum FixtureHarness {
         bootstrapped = true
         guard let cfg = loadConfig() else { return }
         config = cfg
+        homeMode = (cfg.home == true)
         AppLogger.shared.warn("[Fixture] 哨兵生效 \(summary(cfg))", category: category)
         Task { @MainActor in
             await SessionManager.shared.waitForLoaded()
             if cfg.clean == true { cleanFixtures() }
             if cfg.seed == true { seedFixtures() }
             if let action = cfg.lifecycle { performLifecycle(action) }
+            // 首页模式：不打开任何会话，等界面稳定后直接截首页。
+            if cfg.home == true {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
+                    captureWindow(reason: "home")
+                }
+                return
+            }
             guard let key = cfg.open, let session = resolveSession(key) else {
                 AppLogger.shared.warn("[Fixture] 未打开会话 open=\(cfg.open ?? "-")", category: category)
                 return
@@ -122,14 +139,17 @@ enum FixtureHarness {
     static func seedFixtures() {
         let a = buildTextLong()
         let b = buildThinkingTools()
+        let c = buildPinnedSample()
         SessionManager.shared.insertFixtureSession(a)
         SessionManager.shared.insertFixtureSession(b)
+        SessionManager.shared.insertFixtureSession(c)
         AppLogger.shared.warn("[Fixture] 播种完成 text-long=\(a.messages.count) msgs / thinking-tools=\(b.messages.count) msgs",
                               category: category)
     }
 
     static func cleanFixtures() {
-        for id in [textLongSessionID, thinkingToolsSessionID] where SessionManager.shared.session(id: id) != nil {
+        for id in [textLongSessionID, thinkingToolsSessionID, pinnedSessionID]
+            where SessionManager.shared.session(id: id) != nil {
             SessionManager.shared.deleteSession(id: id)
         }
         AppLogger.shared.warn("[Fixture] 夹具会话已删除", category: category)
@@ -199,6 +219,26 @@ enum FixtureHarness {
 
         > 第 \(i + 1) 节的结论：可观测性优先于性能，性能优先于"看起来对"。
         """
+    }
+
+    // MARK: - 夹具 C：置顶样本（首页基线要覆盖「置顶」分组与徽标）
+
+    static func buildPinnedSample() -> ChatSession {
+        let s = ChatSession(id: pinnedSessionID, title: "[FIXTURE] 置顶样本",
+                            modelName: "fixture", agentName: "MiniClaw",
+                            source: "fixture", status: .completed, isPinned: true)
+        s.createdAt = epoch
+        s.updatedAt = epoch.addingTimeInterval(1800)
+        s.titleIsPlaceholder = false
+        let ask = makeMessage(s, role: .user,
+                              "这条会话用来占位置顶分组，验证首页在置顶与非置顶混合时的排版。",
+                              at: 0, idSeed: 0x301)
+        let answer = makeMessage(s, role: .assistant,
+                                 "已置顶。列表里它的时间与消息条数都是固定的，因此可以当像素基线。",
+                                 at: 20, idSeed: 0x302)
+        answer.previewText = "已置顶。列表里它的时间与消息条数都是固定的，因此可以当像素基线。"
+        s.attachMessages([ask, answer])
+        return s
     }
 
     // MARK: - 夹具 B：含思考 / 工具 / 表格（T1 要求的第二套采集面）
@@ -446,6 +486,47 @@ enum FixtureHarness {
         AppLogger.shared.warn("[Fixture] 展开思考块 n=\(n)", category: category)
     }
 
+    /// 首页模式下列表只保留夹具会话（确定性前提）。
+    /// 由 `HomeView.sessions` 读取；不在首页模式时返回 nil，调用方走正常路径。
+    static var homeOnlySessions: [ChatSession]? {
+        guard homeMode else { return nil }
+        let ids = [pinnedSessionID, textLongSessionID, thinkingToolsSessionID]
+        let all = SessionManager.shared.sessions
+        let picked = ids.compactMap { id in all.first { $0.id == id } }
+        return picked.isEmpty ? nil : picked
+    }
+
+    /// 首页模式的截图入口：没有 collectionView，直接抓 key window。
+    private static func captureWindow(reason: String) {
+        guard !captureDone else { return }
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first else {
+            AppLogger.shared.warn("[Fixture] captureWindow 拿不到窗口", category: category)
+            return
+        }
+        guard UIApplication.shared.applicationState == .active else {
+            AppLogger.shared.warn("[Fixture] captureWindow 时前台不活跃，重试", category: category)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { captureWindow(reason: reason) }
+            return
+        }
+        let bounds = window.bounds
+        let fmtImage = UIGraphicsImageRendererFormat()
+        fmtImage.scale = window.screen.scale
+        fmtImage.opaque = true
+        fmtImage.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(size: bounds.size, format: fmtImage).image { _ in
+            window.drawHierarchy(in: bounds, afterScreenUpdates: true)
+        }
+        guard !isBlank(image) else {
+            AppLogger.shared.warn("[Fixture] captureWindow 黑帧，重试", category: category)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { captureWindow(reason: reason) }
+            return
+        }
+        captureDone = true
+        writeImage(image, name: (config?.shot ?? "home"), scale: fmtImage.scale,
+                   offset: 0, contentH: 0)
+    }
+
     /// 把整个 App 窗口画进 PNG（`drawHierarchy` 走渲染服务器快照，blur/material 也在内）。
     /// 状态栏属于系统独立窗口，不在其中 ⇒ 系统时钟不会污染像素基线（这是刻意的）。
     private static func capture(_ cv: UICollectionView) {
@@ -488,23 +569,30 @@ enum FixtureHarness {
             }
             return
         }
+        writeImage(image, name: config?.shot ?? "shot", scale: fmtImage.scale,
+                   offset: cv.contentOffset.y, contentH: cv.contentSize.height)
+    }
+
+    /// 统一的落盘出口（chat 截图与首页截图共用）。
+    private static func writeImage(_ image: UIImage, name rawName: String, scale: CGFloat,
+                                   offset: CGFloat, contentH: CGFloat) {
         guard let png = image.pngData() else {
             AppLogger.shared.warn("[Fixture] PNG 编码失败", category: category)
             return
         }
         let dir = shotDir
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let name = (config?.shot ?? "shot").replacingOccurrences(of: "/", with: "_")
+        let name = rawName.replacingOccurrences(of: "/", with: "_")
         let url = dir.appendingPathComponent("\(name).png")
         do {
             try png.write(to: url, options: .atomic)
             let sha = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
             writeSidecar(name: name, bytes: png.count, sha256: sha,
-                         offset: cv.contentOffset.y, contentH: cv.contentSize.height,
-                         size: "\(Int(bounds.width))x\(Int(bounds.height))", scale: fmtImage.scale)
+                         offset: offset, contentH: contentH,
+                         size: "\(Int(image.size.width))x\(Int(image.size.height))", scale: scale)
             AppLogger.shared.warn("[Fixture] SHOT ok name=\(name) bytes=\(png.count) sha256=\(sha.prefix(12)) "
-                                  + "size=\(Int(bounds.width))x\(Int(bounds.height))@\(Int(fmtImage.scale))x "
-                                  + "offset=\(fmt(cv.contentOffset.y)) contentH=\(fmt(cv.contentSize.height))",
+                                  + "size=\(Int(image.size.width))x\(Int(image.size.height))@\(Int(scale))x "
+                                  + "offset=\(fmt(offset)) contentH=\(fmt(contentH))",
                                   category: category)
         } catch {
             AppLogger.shared.warn("[Fixture] SHOT 写入失败 \(error.localizedDescription)", category: category)

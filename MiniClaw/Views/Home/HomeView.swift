@@ -16,7 +16,12 @@ struct HomeView: View {
     /// 此前 @State 拷贝数组，ChatSession 是 class，成员变更后新旧数组元素引用相同、
     /// 判等不变 → SwiftUI 不重渲染，置顶要等页面刷新才生效）。
     private var sessions: [ChatSession] {
-        sessionManager.sessions.filter { !$0.messages.isEmpty }
+        #if DEBUG
+        // [T1/T3 夹具] 首页模式：列表只显示夹具会话，让首页像素基线可重复。
+        // 无哨兵时 `homeOnlySessions` 为 nil，走下方正常路径，日常使用零影响。
+        if let only = FixtureHarness.homeOnlySessions { return only }
+        #endif
+        return sessionManager.sessions.filter { !$0.messages.isEmpty }
     }
     /// 首次加载中标记：首帧（.task 的 fetch 完成前）显示加载指示而非「空态」——
     /// 否则冷启动会先闪一下"欢迎使用"空态再突然恢复全部会话（用户误以为数据丢失）。

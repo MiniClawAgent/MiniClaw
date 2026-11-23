@@ -35,7 +35,20 @@ struct SessionRowView: View {
 
                     Spacer()
 
-                    Text(session.updatedAt, style: .relative)
+                    // [T1 首页基线] 相对时间是**天生会随时间变化**的文本（"11个月5天"→明天变 6 天），
+                    // 会让首页像素基线每天漂一个字符。夹具模式（哨兵 home:true）下换成冻结占位，
+                    // 长度与真实文本一致以免挤动右侧角标；日常使用完全不受影响。
+                    Group {
+                        #if DEBUG
+                        if let frozen = FixtureHarness.frozenRelativeTime {
+                            Text(frozen)
+                        } else {
+                            Text(session.updatedAt, style: .relative)
+                        }
+                        #else
+                        Text(session.updatedAt, style: .relative)
+                        #endif
+                    }
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
