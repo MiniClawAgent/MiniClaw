@@ -38,6 +38,9 @@ enum FixtureHarness {
         var shotDelay: Double?
         /// 强制外观：`light` / `dark`（跨构建比较必须一致，否则颜色差异会把布局差异淹掉）
         var appearance: String?
+        /// 生命周期动作（验证删除/清空用，**只对 `[FIXTURE]` 会话生效**）：
+        /// `delete:text-long` / `clear:thinking-tools`
+        var lifecycle: String?
     }
 
     private static var config: Config?
@@ -77,6 +80,7 @@ enum FixtureHarness {
             await SessionManager.shared.waitForLoaded()
             if cfg.clean == true { cleanFixtures() }
             if cfg.seed == true { seedFixtures() }
+            if let action = cfg.lifecycle { performLifecycle(action) }
             guard let key = cfg.open, let session = resolveSession(key) else {
                 AppLogger.shared.warn("[Fixture] 未打开会话 open=\(cfg.open ?? "-")", category: category)
                 return
@@ -275,6 +279,41 @@ enum FixtureHarness {
 
         结论：口径写进命令里，结论才可复现；否则同一句话在两次核对之间就会自相矛盾。
         """
+    }
+
+    // MARK: - 生命周期动作（验证删除 / 清空）
+
+    /// 只允许对两套夹具会话动手。故意不接受任意 UUID：
+    /// 夹具是"能改真库"的调试工具，边界越窄越安全。
+    private static func performLifecycle(_ action: String) {
+        let parts = action.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else {
+            AppLogger.shared.warn("[Fixture] lifecycle 参数非法 \(action)", category: category)
+            return
+        }
+        let verb = parts[0].lowercased()
+        let key = parts[1]
+        guard key == "text-long" || key == "thinking-tools" else {
+            AppLogger.shared.warn("[Fixture] lifecycle 只允许夹具会话 key，拒绝 \(key)", category: category)
+            return
+        }
+        let id = (key == "text-long") ? textLongSessionID : thinkingToolsSessionID
+        guard let session = SessionManager.shared.session(id: id) else {
+            AppLogger.shared.warn("[Fixture] lifecycle 目标不存在 \(key)", category: category)
+            return
+        }
+        switch verb {
+        case "delete":
+            SessionManager.shared.deleteSession(session)
+            AppLogger.shared.warn("[Fixture] lifecycle delete 完成 \(key)", category: category)
+        case "clear":
+            ConversationLifecycle.shared.clear(conversationID: id)
+            SessionManager.shared.removeAllMessages(from: session)
+            session.status = .completed
+            AppLogger.shared.warn("[Fixture] lifecycle clear 完成 \(key)", category: category)
+        default:
+            AppLogger.shared.warn("[Fixture] lifecycle 未知动作 \(verb)", category: category)
+        }
     }
 
     // MARK: - 滚动与截图

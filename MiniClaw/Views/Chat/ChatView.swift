@@ -212,26 +212,10 @@ struct ChatView: View {
                 // 清空当前会话所有消息（保留会话本身）
                 // 2026-08-12 修复：清空前必须像 stopGeneration 一样终止在途引擎并写终态，
                 // 否则旧引擎回调因 runtime 被丢弃而 guard 跳过，status 卡 .running → 首页图标转圈。
-                if let runtime = appState.chatRuntimes[session.id] {
-                    runtime.engine.cancel()
-                    runtime.streamingMessageID = nil
-                }
-                appState.chatRuntimes[session.id] = nil
-                // 清空会话时同步清除 /compact 预约：否则残留标志会让清空后的首轮对话
-                // 误触发一次强制压缩尝试（2026-09-08）。
-                appState.pendingManualCompact.remove(session.id)
-                // [2026-11-21] 清空会话必须同时清排队队列：否则 runtime 移除导致
-                // isResponding true→false，onChange 会调 processNextPendingMessage，
-                // 把刚清空的会话"长回来"并自动开跑（审计 L6）。
-                appState.pendingUserMessages[session.id] = nil
-                PendingMessageStore.shared.save([], for: session.id)
+                // [T3] 清空的副作用统一走生命周期清单（断流 → 清排队/检查点 → 清子代理），
+                // 不再在这里手写一长串调用：加子系统时只需在 `ConversationLifecycle` 登记一步。
+                ConversationLifecycle.shared.clear(conversationID: session.id)
                 SessionManager.shared.removeAllMessages(from: session)
-                AgentTaskStore.shared.clear(sessionID: session.id)
-                // [2026-11-22 阶段 4 · R5] /clear 必须同时清子代理：
-                // 否则消息清空后胶囊条仍在、提示词仍列旧短码，且子代理内容与主线不一致。
-                SubagentStore.shared.clearSession(session.id)
-                SubagentRuntimeRegistry.shared.clear(sessionID: session.id)
-                SQLiteStore.shared.deleteSubagentMirror(parentID: session.id)
                 session.status = .completed
                 session.updatedAt = Date()
                 SessionManager.shared.persist(session)

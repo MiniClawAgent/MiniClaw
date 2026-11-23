@@ -477,29 +477,30 @@ final class SessionManager: ObservableObject {
     }
 
     func deleteSession(_ session: ChatSession) {
-        let sid = session.id
-        teardownSession(id: sid)
+        deleteSessionCascade(id: session.id)
+    }
+
+    /// [T3] 删除会话的唯一实现：数据删除 + **注册式清理清单**。
+    ///
+    /// 原先是这里一长串顺序调用，加子系统就忘清理、中途失败留半套状态。
+    /// 现在副作用统一由 `ConversationLifecycle` 的登记表执行，并在
+    /// `logs/lifecycle-report.json` 留下"这次跑了哪几步"。
+    private func deleteSessionCascade(id sid: UUID) {
+        guard session(id: sid) != nil else { return }
+        // 1) 先清外部资源（引擎、运行时、子代理、浏览器、记账、目录）
+        ConversationLifecycle.shared.delete(conversationID: sid)
+        // 2) 再删数据：内存 → v1 → v2（同一 ioQueue FIFO，v1 先、v2 后）
         sessions.removeAll { $0.id == sid }
         objectWillChange.send()
-        // 与 deleteSession(id:) 一致:SQLite 删除走 ioQueue 与写入同队列 FIFO(2026-08-12 修复)。
         ioQueue.async { [weak self] in
             guard let self else { return }
             self.store.deleteSessionRows(id: sid)
+            SQLiteStore.shared.removeDomainConversation(sid)
         }
-        SessionFileRouter.shared.unregister(sessionID: sid)
-        SubagentRuntimeRegistry.shared.clear(sessionID: sid)
         Task { @MainActor in
-            BrowserEngineAdapter.shared.destroySession(sid)
-            for sub in SubagentStore.shared.avatars(for: sid) {
-                BrowserEngineAdapter.shared.destroySession(sub.id)
-            }
+            // store 侧同步删除（连内存真源一起清；持久化端口会再排一次 v2 删除，幂等）
+            try? self.domainStore.apply(.deleteConversation(conversationID: sid))
         }
-        SubagentStore.shared.clearSession(sid)
-        ContextUsageStore.shared.clear(sessionID: sid)
-        TokenUsageTracker.clearSession(sessionID: sid)
-        ToolConfirmationBridge.shared.revokeSession(sessionID: sid)
-        Task { @MainActor in AskUserBroker.shared.cancel(sessionID: sid) }
-        BackgroundTaskController.shared.endSessionActivity(sessionID: sid.uuidString)
     }
 
     func updateSessionTitle(_ session: ChatSession, title: String) {
@@ -532,31 +533,7 @@ final class SessionManager: ObservableObject {
     @discardableResult
     func deleteSession(id: UUID) -> Bool {
         guard session(id: id) != nil else { return false }
-        teardownSession(id: id)
-        sessions.removeAll { $0.id == id }
-        objectWillChange.send()
-        // SQLite 删除与 createSession/persist 的写入走同一串行队列(FIFO,2026-08-12 修复):
-        // 快速「新建→立即返回」时,删除必然排在异步 INSERT 之后执行,不会残留「幽灵空会话行」
-        // (此前同步删除可能先于异步 INSERT,空行被重新插回,下次启动 load() 时幽灵会话复现)。
-        let sid = id
-        ioQueue.async { [weak self] in
-            guard let self else { return }
-            self.store.deleteSessionRows(id: sid)
-        }
-        SessionFileRouter.shared.unregister(sessionID: id)
-        SubagentRuntimeRegistry.shared.clear(sessionID: id)
-        Task { @MainActor in
-            BrowserEngineAdapter.shared.destroySession(id)
-            for sub in SubagentStore.shared.avatars(for: id) {
-                BrowserEngineAdapter.shared.destroySession(sub.id)
-            }
-        }
-        SubagentStore.shared.clearSession(id)
-        ContextUsageStore.shared.clear(sessionID: id)
-        TokenUsageTracker.clearSession(sessionID: id)
-        ToolConfirmationBridge.shared.revokeSession(sessionID: id)
-        Task { @MainActor in AskUserBroker.shared.cancel(sessionID: id) }
-        BackgroundTaskController.shared.endSessionActivity(sessionID: id.uuidString)
+        deleteSessionCascade(id: id)
         return true
     }
 
