@@ -56,10 +56,8 @@ final class SubagentMirrorTests: XCTestCase {
         )
     }
 
-    /// [T4 已知缺陷] 子代理镜像**追加**而非替换：重复镜像同一子代理会让消息数累加（1→3→4），
-    /// 与"镜像=快照投影"的语义不符。T4 统一模型时修。
+    /// [T4 · 2026-11-23 已修] 镜像改为「先删该子会话消息、再整段写入」⇒ 重复镜像幂等。
     func testMirrorIsIdempotentAndReadable() {
-        XCTExpectFailure("T4 已知缺陷：mirrorSubagentConversations 追加而非整段替换，重复镜像会累加消息")
 
         mirror(["第一版-A1", "第一版-A2"], ["第一版-B1"])
         XCTAssertEqual(SQLiteStore.shared.loadSubagentConversations(parentID: parentID).count, 2)
@@ -78,9 +76,8 @@ final class SubagentMirrorTests: XCTestCase {
     }
 
     /// `/clear` 语义：只清子代理镜像与消息，保留父会话本身（区别于删除会话）。
-    /// [T4 已知缺陷] 清空后仍能读到子代理会话行（消息清了、会话行没清）。
+    /// [T4 · 2026-11-23 已修] 清空时消息与会话行一起删（此前只删消息）。
     func testClearSubagentMirrorKeepsParentSession() {
-        XCTExpectFailure("T4 已知缺陷：deleteSubagentMirror 未把 kind=subagent 的会话行删干净")
 
         mirror(["A1", "A2"], ["B1"])
         XCTAssertEqual(SQLiteStore.shared.loadSubagentConversations(parentID: parentID).count, 2)
@@ -88,9 +85,12 @@ final class SubagentMirrorTests: XCTestCase {
         SQLiteStore.shared.deleteSubagentMirror(parentID: parentID)
 
         XCTAssertEqual(SQLiteStore.shared.loadSubagentConversations(parentID: parentID).count, 0)
+        // 断言必须**限定本用例的父会话**：测试跑在真机同一个库上，库里本来就有真实子代理数据，
+        // "全库没有 subagent" 这种全局断言在真机上必然失败（2026-11-23 实测）。
         let all = SQLiteStore.shared.loadDomainSessions()
         XCTAssertTrue(all.contains(where: { $0.session.id == parentID }), "父会话必须保留")
-        XCTAssertFalse(all.contains(where: { $0.session.kind == .subagent }), "子代理镜像必须清空")
+        XCTAssertEqual(SQLiteStore.shared.loadSubagentConversations(parentID: parentID).count, 0,
+                       "本会话名下的子代理镜像必须清空")
     }
 
     /// V7：外键一致 + schema 版本正确（迁移后不得有孤儿镜像行）。
@@ -101,7 +101,6 @@ final class SubagentMirrorTests: XCTestCase {
     }
 
     func testDeletingParentCascadesSubagents() {
-        XCTExpectFailure("T4 已知缺陷：删除父会话不级联清子代理镜像行")
 
         mirror(["A1"], ["B1", "B2"])
         XCTAssertEqual(SQLiteStore.shared.loadSubagentConversations(parentID: parentID).count, 2)

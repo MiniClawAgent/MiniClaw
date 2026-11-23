@@ -469,6 +469,11 @@ final class SQLiteStore: @unchecked Sendable {
                 sqlite3_bind_text(convStmt, 7, utf8(meta), -1, transient)
                 if sqlite3_step(convStmt) != SQLITE_DONE { ok = false; break }
 
+                // [T4 · 2026-11-23] 镜像语义 = **快照投影**：先删该子会话的旧消息再整段写入。
+                // 此前只做 `ON CONFLICT(id) DO UPDATE`，而消息 id 每次由调用方新生成 ⇒
+                // 重复镜像会不断追加（实测 1→3→4 条）。这会让"子代理对话"越镜像越长。
+                _ = exec("DELETE FROM conversation_messages WHERE session_id='\(conv.id.uuidString)'")
+
                 for (idx, message) in conv.messages.enumerated() {
                     let block: String
                     if let json = message.messageJSON, !json.isEmpty {
@@ -596,7 +601,11 @@ final class SQLiteStore: @unchecked Sendable {
     func deleteSubagentMirror(subagentID: UUID) {
         queue.sync {
             openIfNeeded()
-            _ = exec("DELETE FROM conversations WHERE id = '\(subagentID.uuidString)' AND kind = 'subagent'")
+            let sid = subagentID.uuidString
+            // [T4] 先删消息再删会话行：`conversation_messages` 的外键是声明式的，
+            // 连接上并未开启 `PRAGMA foreign_keys=ON` ⇒ 级联不会自动发生，必须显式删。
+            _ = exec("DELETE FROM conversation_messages WHERE session_id='\(sid)'")
+            _ = exec("DELETE FROM conversations WHERE id = '\(sid)' AND kind = 'subagent'")
         }
     }
 
@@ -606,6 +615,7 @@ final class SQLiteStore: @unchecked Sendable {
             openIfNeeded()
             guard let db else { return }
             for subID in subagentIDs(parentID: parentID, db: db) {
+                _ = exec("DELETE FROM conversation_messages WHERE session_id = '\(subID)'")
                 _ = exec("DELETE FROM conversations WHERE id = '\(subID)'")
             }
             _ = exec("DELETE FROM conversations WHERE kind = 'subagent' AND parent_id = '\(parentID.uuidString)'")
@@ -1008,6 +1018,11 @@ extension SQLiteStore {
             guard let db else { return }
             let sid = id.uuidString
             _ = exec("BEGIN TRANSACTION")
+            // [T4] 级联子代理：kind=subagent 且 parent_id=本会话的行（含其消息）一并删除。
+            // 否则删掉主会话后，子代理镜像变成"无主孤儿"，重启会被当成独立会话读出来。
+            _ = exec("DELETE FROM conversation_messages WHERE session_id IN "
+                     + "(SELECT id FROM conversations WHERE kind='subagent' AND parent_id='\(sid)')")
+            _ = exec("DELETE FROM conversations WHERE kind='subagent' AND parent_id='\(sid)'")
             for sql in ["DELETE FROM conversation_messages WHERE session_id='\(sid)'",
                         "DELETE FROM conversations WHERE id='\(sid)'"] {
                 var stmt: OpaquePointer?
