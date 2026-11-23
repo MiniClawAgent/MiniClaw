@@ -102,6 +102,7 @@ final class SQLiteStore: @unchecked Sendable {
         // [T5/P8 · 2026-11-23] v1 表退场：读写都已切到 v2（conversations/conversation_messages），
         // v1 只剩冻结副本。整库备份见 MiniClaw-internal-docs/backups/miniclaw.db.pre-p8-delete。
         dropLegacyV1TablesIfNeeded()
+        dropDeadTablesIfNeeded()
         // v1 表已删（v3）后这些补列不再需要，也不该再碰这两张表。
         guard userVersionLocked() < 3 else { return }
         ensureColumn(table: "messages", column: "is_paused", definition: "is_paused INTEGER NOT NULL DEFAULT 0")
@@ -112,6 +113,16 @@ final class SQLiteStore: @unchecked Sendable {
         ensureColumn(table: "messages", column: "output_speed_tps", definition: "output_speed_tps REAL")
         ensureColumn(table: "sessions", column: "compact_anchor_id", definition: "compact_anchor_id TEXT")
         ensureColumn(table: "sessions", column: "compact_summary", definition: "compact_summary TEXT")
+    }
+
+    /// [P8 · 2026-11-23] 删除死表 `block_heights`：全库零引用（旧的按块高度缓存实验遗留），
+    /// 真机上仍有 19 行陈旧数据。用 `user_version` 4 标记，幂等。
+    private func dropDeadTablesIfNeeded() {
+        guard userVersionLocked() < 4 else { return }
+        if exec("DROP TABLE IF EXISTS block_heights") {
+            _ = exec("PRAGMA user_version = 4")
+            AppLogger.shared.warn("[P8] 已删除死表 block_heights", category: "Session", subsystem: "SQLite")
+        }
     }
 
     /// 当前队列内的 `PRAGMA user_version` 直读（不 queue.sync，供迁移逻辑复用）。
@@ -201,13 +212,6 @@ final class SQLiteStore: @unchecked Sendable {
             metrics_json TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_cmsg_session_seq ON conversation_messages(session_id, seq);
-        CREATE TABLE IF NOT EXISTS item_heights (
-            item_key TEXT NOT NULL,
-            width INTEGER NOT NULL,
-            height REAL NOT NULL,
-            updated_at REAL NOT NULL,
-            PRIMARY KEY (item_key, width)
-        );
         CREATE TABLE IF NOT EXISTS item_heights (
             item_key TEXT NOT NULL,
             width INTEGER NOT NULL,

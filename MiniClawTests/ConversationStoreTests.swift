@@ -313,3 +313,126 @@ final class ConversationStoreTests: XCTestCase {
         XCTAssertEqual(runner.appliedVersions(), [1, 2])
     }
 }
+
+// MARK: - [P8 · 2026-11-23] 迁移骨架（**测试专用**）
+//
+// 原先在 App target 的 `Models/Domain/SchemaMigrations.swift`，但生产代码从未接线
+// （真库的迁移走 `SQLiteStore` 里的 `user_version` 分支），只有本测试文件在用。
+// P8 清理死代码时把它挪到这里：App 里不再有死文件，测试仍能验证骨架的幂等/顺序行为。
+import Foundation
+
+/// 一条已应用的迁移记录。
+struct MigrationRecord: Sendable, Hashable {
+    let version: Int
+    let appliedAt: Date
+
+    init(version: Int, appliedAt: Date = Date()) {
+        self.version = version
+        self.appliedAt = appliedAt
+    }
+}
+
+/// 迁移清单（唯一权威的版本 → 含义映射）。
+enum SchemaMigration: Int, CaseIterable, Sendable {
+    /// v1：补齐新结构所需列 / 表，可空写入，不破坏旧链路读取。
+    case ensureColumns = 1
+    /// v2：旧数据回填（sessions/messages → conversation/message/block）。
+    case backfill = 2
+
+    var title: String {
+        switch self {
+        case .ensureColumns: return "ensureColumns"
+        case .backfill: return "v2 回填"
+        }
+    }
+}
+
+/// 迁移执行器端口。调用方只认这个协议。
+///
+/// `markApplied` 是非 mutating 的：实现可以是 struct（内存盒）、class（SQLite），
+/// 调用方写法不变。
+protocol MigrationRunning: Sendable {
+    /// 已应用版本（升序）。
+    func appliedVersions() -> [Int]
+    /// 标记某版本已应用（幂等：重复标记不覆盖首次时间）。未知版本忽略。
+    func markApplied(_ version: Int)
+    /// 待应用版本（升序）：清单减去已应用。
+    func pending() -> [Int]
+}
+
+extension MigrationRunning {
+    /// 逐个应用全部待迁移版本，返回本次实际应用的版本（升序）。
+    /// 调用方通常只在启动装配时调用一次。
+    @discardableResult
+    func runPending() -> [Int] {
+        let versions = pending()
+        for version in versions { markApplied(version) }
+        return versions
+    }
+
+    /// 是否已追平清单（用于启动断言 / 诊断面板）。
+    var isUpToDate: Bool { pending().isEmpty }
+}
+
+/// 内存实现：不碰真库，供 P1 单测与装配演练使用。
+///
+/// 用「引用盒 + 锁」而不是 `mutating`，是为了让调用方持 `let` 也能标记，
+/// 并且将来换成数据库实现时调用点完全一致。
+struct InMemoryMigrationRunner: MigrationRunning {
+    /// 内部存储盒。加锁保证跨线程标记安全（Swift 6 严格并发下无隔离告警）。
+    final class Storage: @unchecked Sendable {
+        private let lock = NSLock()
+        private var records: [Int: MigrationRecord] = [:]
+        private let clock: @Sendable () -> Date
+
+        init(clock: @escaping @Sendable () -> Date) {
+            self.clock = clock
+        }
+
+        func mark(_ version: Int) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard records[version] == nil else { return }
+            records[version] = MigrationRecord(version: version, appliedAt: clock())
+        }
+
+        func all() -> [MigrationRecord] {
+            lock.lock()
+            defer { lock.unlock() }
+            return records.values.sorted { $0.version < $1.version }
+        }
+    }
+
+    private let storage: Storage
+
+    /// - Parameter clock: 注入时钟，测试可固定 `appliedAt`。
+    init(clock: @escaping @Sendable () -> Date = { Date() }) {
+        storage = Storage(clock: clock)
+    }
+
+    /// 以「已应用记录」起步，模拟真实库中已迁移过一部分的状态。
+    init(applied records: [MigrationRecord]) {
+        let fixed = records
+        storage = Storage(clock: { Date() })
+        for record in fixed { storage.mark(record.version) }
+    }
+
+    func appliedVersions() -> [Int] {
+        storage.all().map(\.version)
+    }
+
+    func markApplied(_ version: Int) {
+        guard SchemaMigration(rawValue: version) != nil else { return }
+        storage.mark(version)
+    }
+
+    func pending() -> [Int] {
+        let applied = Set(appliedVersions())
+        return SchemaMigration.allCases.map(\.rawValue).filter { !applied.contains($0) }
+    }
+
+    /// 带时间的已应用记录（诊断 / 单测用）。
+    func records() -> [MigrationRecord] {
+        storage.all()
+    }
+}
