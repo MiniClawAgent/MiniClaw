@@ -330,7 +330,10 @@ final class SubagentStore: ObservableObject {
         }
         cards[sessionID] = list
         objectWillChange.send()
-        scheduleSave(sessionID: sessionID)
+        // [子代理单写 2026-11-24] 结构性变更（新建/复用/关闭）**立即**落库，不等 2 秒去抖：
+        // 数据库是唯一读取来源，若卡片只活在内存窗口里，进程被杀就凭空少一个子代理。
+        // 流式正文仍走去抖（每 令牌 落库会打爆磁盘），终态另有 flushNow。
+        flushNow()
     }
 
     /// 同一子代理被追加新任务（复用场景）：在已有对话里追加一条 task 消息，
@@ -344,7 +347,7 @@ final class SubagentStore: ObservableObject {
             cards[sessionID] = list
             objectWillChange.send()
         }
-        scheduleSave(sessionID: sessionID)
+        flushNow()
     }
 
     /// 流式 词元：累加到「当前正在流式」的回复消息（无则新建流式回复消息）。
@@ -497,7 +500,7 @@ final class SubagentStore: ObservableObject {
             cards[sessionID] = list
             objectWillChange.send()
         }
-        scheduleSave(sessionID: sessionID)
+        flushNow()
     }
 
     /// 会话被删除时整体清理：清内存 + 删除该会话的 SQLite blob(会话级联清除)。

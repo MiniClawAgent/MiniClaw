@@ -48,7 +48,9 @@ extension AgentRunService {
             deepLinkCallback: deepLinkCallback,
             uiHooks: uiHooks
         )
-        runtime.isResponding = true
+        // [四开关合并 2026-11-24] 不再直接写 isResponding：真源是 session.status（第 32 行已置 .running），
+        // 这里只把新 runtime 投影到该真源上。
+        runtime.projectPhase(from: session.status)
         AppState.shared?.chatRuntimes[session.id] = runtime
         // 深链任务由本会话消费并成功启动（已创建运行时）：清除待派发任务。
         if let dlTask = AppState.shared?.pendingDeepLinkTask, dlTask.targetSessionID == session.id {

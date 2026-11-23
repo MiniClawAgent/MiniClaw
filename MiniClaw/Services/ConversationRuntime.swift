@@ -88,6 +88,8 @@ final class ConversationRuntimeStore {
         }
 
         session.status = newStatus
+        // [单开关 2026-11-24] 真源变化立刻投影到 runtime（唯一写入口 ⇒ 两个派生布尔不可能再矛盾）。
+        AppState.shared.chatRuntimes[session.id]?.projectPhase(from: newStatus)
         // 采样必须**延后一拍**：status 与四布尔是逐个字段更新的（例如 run.start 先写 status
         // 再挂 runtime、run.complete 先写 status 再清 isResponding），同一瞬间判定必然"不一致"。
         // 2026-11-23 实踩：立刻采样得到 running.withoutRuntime / responding.butNotRunning 两条
@@ -118,6 +120,12 @@ final class ConversationRuntimeStore {
             if coherenceSamples.count < 5 {
                 coherenceSamples.append("\(rule) reason=\(reason) sid=\(session.id.uuidString.prefix(8)) \(detail())")
             }
+        }
+
+        // [四开关合并 2026-11-24] 结构不变式：runtime 的 phase 必须是 session.status 的投影。
+        // 若这条不成立，说明有人绕过了漏斗直接改状态（或投影没跟上）——这是"四个开关打架"的根。
+        if let runtime, runtime.phase != ChatSessionRuntime.phase(for: session.status) {
+            note("phase.notProjected", "phase=\(runtime.phase.rawValue) status=\(session.status.rawValue)")
         }
 
         switch session.status {

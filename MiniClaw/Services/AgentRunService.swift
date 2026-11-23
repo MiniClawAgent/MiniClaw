@@ -392,8 +392,7 @@ final class AgentRunService {
                 }
                 ConversationRuntimeStore.shared.set(session, to: .completed, reason: "run.complete")
                 session.updatedAt = Date()
-                runtime.isResponding = false
-                runtime.isPaused = false
+                // [四开关合并] isResponding/isPaused 由状态漏斗投影，不再单独写。
                 // 终态清除消息级暂停标志：曾被暂停、续跑完成的回复不再残留「已暂停」横幅
                 // （该标志由 onPaused 落盘，终态不清除会在 runtime 销毁后经持久化值复活横幅）。
                 assistantMessage.isPaused = false
@@ -478,8 +477,7 @@ final class AgentRunService {
                 }
                 ConversationRuntimeStore.shared.set(session, to: .error, reason: "run.error")
                 session.updatedAt = Date()
-                runtime.isResponding = false
-                runtime.isPaused = false
+                // [四开关合并] 同上：状态已由漏斗写入并投影。
                 // 终态清除消息级暂停标志：否则曾被暂停的回复在完成后横幅复活
                 // （MiniClawChatBridge 在 runtime 销毁后回落读持久化的 message.isPaused）。
                 assistantMessage.isPaused = false
@@ -525,8 +523,7 @@ final class AgentRunService {
                 assistantMessage.isStreaming = false
                 // 2026-08-12 治本:消息级暂停标志落盘,重启后指示器据此恢复。
                 assistantMessage.isPaused = true
-                runtime?.isPaused = true
-                runtime?.isResponding = false
+                // [四开关合并] 暂停档位由 status(.paused) 投影（下一行紧跟漏斗写入）。
                 // [2026-11-21] 暂停本身就是用户主动中止重试：不清会让「重试失败」卡片与「已暂停」
                 // 并存到下一轮首个流事件为止（审计 L9）。
                 runtime?.retryState = nil
@@ -603,10 +600,9 @@ final class AgentRunService {
                 if !toolEvents.isEmpty {
                     assistantMessage.toolCalls = toolEvents
                 }
-                session.status = .error
+                // [四开关合并] 直接写 status 会绕过漏斗（审计看不见），改走漏斗。
+                ConversationRuntimeStore.shared.set(session, to: .error, reason: "run.interrupt")
                 session.updatedAt = Date()
-                runtime.isResponding = false
-                runtime.isPaused = false
                 // 终态清除消息级暂停标志（同 onComplete/onError，防横幅经持久化脏值复活）。
                 assistantMessage.isPaused = false
                 AppState.shared?.chatRuntimes[sessionID] = nil

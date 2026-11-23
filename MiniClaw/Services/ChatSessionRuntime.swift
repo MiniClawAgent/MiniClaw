@@ -267,11 +267,42 @@ final class ChatSessionRuntime: ObservableObject, @MainActor Identifiable {
         // 回滚会把段截断 ⇒ 占号表作废（重试后重新占号，避免用到已失效的序号）。
         pendingReasoningOrders.removeAll()
     }
-    /// 是否正在响应（驱动输入栏「发送/停止」切换，跨重建保持准确）
-    @Published var isResponding: Bool = false
-    /// 是否处于「已暂停」状态（软暂停，可恢复）。
-    /// 暂停时 `isResponding` 为 false，但 runtime 不移除（保留以便恢复）。
-    @Published var isPaused: Bool = false
+    // MARK: - 运行期状态：**单一真源**（2026-11-24 四开关合并）
+
+    /// 会话运行期的唯一状态档位。
+    ///
+    /// 以前这里是 `isResponding` / `isPaused` 两个**独立可写**布尔，加上 `session.status`
+    /// 与 UI 侧的 `canResume`，一共四个"开关"，彼此可以矛盾（典型现场：界面显示"回复中"，
+    /// 引擎其实已经停了）。现在只保留 `session.status` 一个可写真源，`phase` 是它的
+    /// **只读镜像**（由状态漏斗重算），两个布尔再降级为 `phase` 的派生值。
+    /// 外部**不能再直接写** `isResponding` / `isPaused`：写不进去（`private(set)`），
+    /// 想改状态只能经 `ConversationRuntimeStore.set(_:to:reason:)`。
+    enum RunPhase: String, Sendable {
+        case idle
+        case responding
+        case paused
+    }
+
+    /// 由 `session.status` 推出的运行档位（唯一真源的只读投影）。
+    @Published private(set) var phase: RunPhase = .idle
+
+    var isResponding: Bool { phase == .responding }
+    var isPaused: Bool { phase == .paused }
+
+    /// 真源 → 档位 的**纯映射**（可单测；唯一规则，别处不许再写 if status == ...）。
+    nonisolated static func phase(for status: SessionStatus) -> RunPhase {
+        switch status {
+        case .running, .retrying: return .responding
+        case .paused: return .paused
+        case .idle, .completed, .error: return .idle
+        }
+    }
+
+    /// 状态漏斗专用：把真源变化投影到本 runtime（不对外暴露写入口）。
+    func projectPhase(from status: SessionStatus) {
+        let next = Self.phase(for: status)
+        if phase != next { phase = next }
+    }
 
     // MARK: - 任务总耗时计时（2026-08-08 用户定）
 

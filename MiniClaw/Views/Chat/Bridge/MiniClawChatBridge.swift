@@ -313,8 +313,9 @@ final class MiniClawChatBridge: ObservableObject {
             runtime.$streamingContent.map { _ in () }.eraseToAnyPublisher(),
             runtime.$streamingReasoningSegments.map { _ in () }.eraseToAnyPublisher(),
             runtime.$streamingToolExecutions.map { _ in () }.eraseToAnyPublisher(),
-            runtime.$isResponding.map { _ in () }.eraseToAnyPublisher(),
-            runtime.$isPaused.map { _ in () }.eraseToAnyPublisher(),
+            // [四开关合并 2026-11-24] isResponding/isPaused 现在是 phase 的派生值，
+            // 订阅唯一的 $phase 即可（少两条发布源，语义等价）。
+            runtime.$phase.map { _ in () }.eraseToAnyPublisher(),
         ]
         streamingSub = Publishers.MergeMany(streamingSubscriptions)
             .receive(on: DispatchQueue.main)

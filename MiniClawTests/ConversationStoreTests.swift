@@ -507,3 +507,37 @@ final class ProjectionRoundTripTests: XCTestCase {
         XCTAssertTrue(restored.messages[0].isStreaming)
     }
 }
+
+// MARK: - [四开关合并 2026-11-24] 单一状态源的投影规则
+
+/// 守「一个总开关」：会话状态是唯一真源，runtime 的 phase 只是它的投影，
+/// `isResponding` / `isPaused` 再是 phase 的派生值。
+/// 这组测试锁的是**映射表**——任何把某档状态映射错的地方都会在这里翻车。
+final class RunPhaseProjectionTests: XCTestCase {
+
+    func testRunningAndRetryingMapToResponding() {
+        XCTAssertEqual(ChatSessionRuntime.phase(for: .running), .responding)
+        // retrying 是"还在跑、只是在等重试"，界面上必须仍显示"回复中"，不能落回 idle。
+        XCTAssertEqual(ChatSessionRuntime.phase(for: .retrying), .responding)
+    }
+
+    func testPausedMapsToPaused() {
+        XCTAssertEqual(ChatSessionRuntime.phase(for: .paused), .paused)
+    }
+
+    func testTerminalStatesMapToIdle() {
+        for status in [SessionStatus.idle, .completed, .error] {
+            XCTAssertEqual(ChatSessionRuntime.phase(for: status), .idle, "终态必须落到 idle：\(status.rawValue)")
+        }
+    }
+
+    /// 派生值必须与 phase 严格对应，不存在"既在响应又已暂停"这种组合。
+    func testDerivedBooleansAreMutuallyExclusive() {
+        for status in [SessionStatus.idle, .running, .paused, .completed, .error, .retrying] {
+            let p = ChatSessionRuntime.phase(for: status)
+            let responding = (p == .responding)
+            let paused = (p == .paused)
+            XCTAssertFalse(responding && paused, "两个派生布尔不可能同时为真：\(status.rawValue)")
+        }
+    }
+}

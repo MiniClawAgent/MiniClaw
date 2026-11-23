@@ -107,6 +107,17 @@ struct ChatView: View {
     /// 当前是否正在响应（用于监听「回复完成」以触发排队消息处理）
     private var isResponding: Bool { appState.chatRuntimes[session.id]?.isResponding ?? false }
 
+    /// 检查点状态 → 会话状态。`pausing` 视为"还在跑"（暂停尚未完成），与 AgentTask 的语义一致。
+    private static func sessionStatus(fromTask status: AgentTaskStatus) -> SessionStatus {
+        switch status {
+        case .running, .pausing: return .running
+        case .paused: return .paused
+        case .completed: return .completed
+        case .failed, .interrupted: return .error
+        case .cancelled: return .completed
+        }
+    }
+
     /// 输入栏「暂停/继续」切换用的暂停态绑定：读运行时的 isPaused。
     private var isPausedBinding: Binding<Bool> {
         Binding(
@@ -1683,7 +1694,7 @@ struct ChatView: View {
                 msg.toolCalls = runtime.streamingToolEvents
             }
         }
-        runtime.isResponding = false
+        // [四开关合并] 档位由状态漏斗投影，不再单独写布尔。
         ConversationRuntimeStore.shared.set(session, to: .completed, reason: "chat.stop")
         session.updatedAt = stoppedAt
         // [2026-11-21] 停止是唯一原先不落盘的终态：此后若 App 被杀，库里会留下
@@ -1743,8 +1754,7 @@ struct ChatView: View {
 
             // 等待期间用户可能已停止此回复，或运行时已被另一轮替换。
             guard appState.chatRuntimes[session.id] === runtime, runtime.isPaused else { return }
-            runtime.isPaused = false
-            runtime.isResponding = true
+            // [四开关合并] 恢复档位同样由 status(.running) 投影。
             // 2026-08-12 治本:恢复即回 .running(与暂停写 .paused 对称)。
             ConversationRuntimeStore.shared.set(session, to: .running, reason: "chat.resume")
             session.updatedAt = Date()
@@ -1849,8 +1859,8 @@ struct ChatView: View {
         AppLogger.shared.info("[Recover] 重建 runtime: bubble.content=\(bubble.content.count)字 toolCalls=\(bubble.toolCalls.count) reasoningSegments=\(bubble.reasoningSegments.count) status=\(task.status.rawValue)", category: "Agent", subsystem: "Resume")
         // 重建时把已落盘的部分文本装回流式缓冲，恢复后续写同一气泡。
         runtime.streamingContent = bubble.content
-        runtime.isResponding = (task.status != .paused)
-        runtime.isPaused = (task.status == .paused)
+        // [四开关合并] 断点恢复：按已落盘的真源直接投影（不猜布尔）。
+        runtime.projectPhase(from: Self.sessionStatus(fromTask: task.status))
         appState.chatRuntimes[session.id] = runtime
 
         switch task.status {
