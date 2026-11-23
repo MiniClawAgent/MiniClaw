@@ -57,6 +57,10 @@ final class ConversationRuntimeStore {
     private var rejectedCounts: [String: Int] = [:]
     private var legacyRetryingWrites = 0
     private var totalWrites = 0
+    /// 四布尔与 status 的不一致计数（规则 → 次数）
+    private var coherence: [String: Int] = [:]
+    /// 前几条不一致现场（最多 5 条）
+    private var coherenceSamples: [String] = []
 
     /// 唯一写入口。
     ///
@@ -84,7 +88,65 @@ final class ConversationRuntimeStore {
         }
 
         session.status = newStatus
+        // 采样必须**延后一拍**：status 与四布尔是逐个字段更新的（例如 run.start 先写 status
+        // 再挂 runtime、run.complete 先写 status 再清 isResponding），同一瞬间判定必然"不一致"。
+        // 2026-11-23 实踩：立刻采样得到 running.withoutRuntime / responding.butNotRunning 两条
+        // 假阳性——它们描述的是**迁移中的中间态**，不是稳定态。
+        // 延后到下一轮 runloop，等这次更新的事务性收尾后再判，剩下的才是真不一致。
+        DispatchQueue.main.async { [weak self, weak session] in
+            guard let self, let session else { return }
+            self.auditCoherence(session, reason: reason)
+            self.flushAudit()
+        }
         flushAudit()
+    }
+
+    /// 四布尔与 status 的一致性检查（**只记账**，不改任何状态）。
+    ///
+    /// 「四布尔」= `runtime.isResponding` / `runtime.isPaused` / 消息级 `isStreaming` /
+    /// 消息级 `isPaused`。它们是历史演化出的四套表达同一件事的开关，且与 `status` 互不校验——
+    /// 僵尸态（status 转圈但 runtime 已释放、暂停后 status 卡 running、流式残留）都从这儿来。
+    ///
+    /// 这一步只回答一个问题：**真机上它们到底对不对得上**。不收口、不修调用点。
+    func auditCoherence(_ session: ChatSession, reason: String) {
+        let runtime = AppState.shared.chatRuntimes[session.id]
+        let streamingMessages = session.messages.filter(\.isStreaming).count
+        let pausedMessages = session.messages.filter(\.isPaused).count
+
+        func note(_ rule: String, _ detail: @autoclosure () -> String) {
+            coherence[rule, default: 0] += 1
+            if coherenceSamples.count < 5 {
+                coherenceSamples.append("\(rule) reason=\(reason) sid=\(session.id.uuidString.prefix(8)) \(detail())")
+            }
+        }
+
+        switch session.status {
+        case .running:
+            if runtime == nil {
+                note("running.withoutRuntime", "no runtime")
+            } else if runtime?.isResponding != true {
+                note("running.notResponding", "isResponding=\(runtime?.isResponding == true)")
+            }
+            if runtime?.isPaused == true {
+                note("running.butPaused", "isPaused=true")
+            }
+        case .paused:
+            if runtime == nil {
+                note("paused.withoutRuntime", "no runtime")
+            } else if runtime?.isResponding == true {
+                note("paused.butResponding", "isResponding=true")
+            }
+        default:
+            if runtime?.isResponding == true {
+                note("responding.butNotRunning", "status=\(session.status.rawValue)")
+            }
+            if streamingMessages > 0 {
+                note("streaming.afterStop", "msgs=\(streamingMessages)")
+            }
+        }
+        if pausedMessages > 0 && session.status != .paused {
+            note("msgPaused.butNotPaused", "msgs=\(pausedMessages) status=\(session.status.rawValue)")
+        }
     }
 
     /// 把审计结果写成 `logs/state-audit.json`（覆盖写；状态变更频率低，写文件成本可忽略）。
@@ -94,6 +156,8 @@ final class ConversationRuntimeStore {
             "legacyRetryingWrites": legacyRetryingWrites,
             "transitions": transitionCounts,
             "rejected": rejectedCounts,
+            "coherence": coherence,
+            "coherenceSamples": coherenceSamples,
             "at": ISO8601DateFormatter().string(from: Date()),
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload,
