@@ -2428,7 +2428,10 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     /// 支持三种形态：
     /// 1. **单任务**（`task`）：串行执行，行为与既有版本一致。
     /// 2. **并行多任务**（`tasks` 数组，P2-4）：同时派多个互不依赖的子代理，全部完成后合并结果回传。
-    /// 3. **多层**（P2-4）：深度未达 `maxSubagentDepth` 的子代理仍持有 dispatch_subagent，可继续往下派。
+    /// 3. ~~多层~~（P2-4，**T4 · 3B 起停用**）：原设计允许深度未达 `maxSubagentDepth` 的子代理
+    ///    继续往下派。3B 把上界降为 1 后，子代理一律不再持有 `dispatch_subagent`，
+    ///    因此实际形态只有「主引擎 → 一层子代理」。保留本注释是为了说明历史与残留在代码里的
+    ///    深度参数（`subagentDepth`）仍被用于提示词与归属判定。
     ///
     /// 支持**复用同一子代理**：若 `subagent_id` 命中已存在的子代理，则把新任务
     /// 作为下一轮 user 消息接续其已有上下文（保留历史），而非新建。

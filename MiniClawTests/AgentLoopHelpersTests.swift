@@ -86,10 +86,14 @@ final class AgentLoopHelpersTests: XCTestCase {
     }
 
     func testSubagentDepthBoundary() {
-        // 子代理引擎：0 < depth < maxSubagentDepth 才可派发
+        // [T4 · 3B] 上界降为 1：子代理（depth ≥ 1）一律不得再派子代理。
         XCTAssertFalse(AgentLoopHelpers.canDispatchSubagents(subagentEngine: true, depth: 0))
-        XCTAssertTrue(AgentLoopHelpers.canDispatchSubagents(subagentEngine: true, depth: 1))
+        XCTAssertFalse(AgentLoopHelpers.canDispatchSubagents(subagentEngine: true, depth: 1),
+                       "3B：depth=1 的子代理不得再派（此前 maxSubagentDepth=2 时这里是 true）")
+        XCTAssertFalse(AgentLoopHelpers.canDispatchSubagents(subagentEngine: true, depth: 2))
         XCTAssertFalse(AgentLoopHelpers.canDispatchSubagents(subagentEngine: true, depth: AgentLoopHelpers.maxSubagentDepth))
+        // 主引擎不受影响
+        XCTAssertTrue(AgentLoopHelpers.canDispatchSubagents(subagentEngine: false, depth: 0))
     }
 
     // MARK: - 辅助

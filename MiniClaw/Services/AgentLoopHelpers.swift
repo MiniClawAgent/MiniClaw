@@ -4,9 +4,13 @@ import Foundation
 /// Agent 循环引擎的纯逻辑工具（2026-08 提取：与引擎实例状态解耦，可独立单测）。
 enum AgentLoopHelpers {
 
-    /// 子代理树最大深度（P2-4）：深度达到该值的子代理不再获得 dispatch_subagent 工具，
-    /// 从而在允许"子代理再派子代理"的同时给出硬性递归上界。
-    static let maxSubagentDepth: Int = 2
+    /// 子代理树最大深度。
+    ///
+    /// [T4 · 3B · 2026-11-23] **2 → 1**：用户裁决"降一层"，即子代理不得再派子代理。
+    /// 效果：主引擎（depth 0）仍可派发；子代理（depth ≥ 1）的 `canDispatchSubagents`
+    /// 恒为 false ⇒ 工具清单里不再出现 `dispatch_subagent`，且执行前还有一道硬守卫
+    /// （模型幻觉直调也会被拒）。嵌套归属/事件上抛因此只可能有一层，T4 后续可以放心删。
+    static let maxSubagentDepth: Int = 1
 
 
     /// 当前引擎能否派发子代理：主引擎总是可以；

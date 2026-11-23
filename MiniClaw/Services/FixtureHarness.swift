@@ -90,6 +90,15 @@ enum FixtureHarness {
             await SessionManager.shared.waitForLoaded()
             if cfg.clean == true { cleanFixtures() }
             if cfg.seed == true { seedFixtures() }
+            // 外观强制**尽早**做：导航栏的玻璃圆钮会对系统外观做背板采样，
+            // 若等到快照后才覆盖，那一瞬间的材质已按深色渲染过（2026-11-23 实测：
+            // 深色设备上 02/03 两点在导航圆环处差 135/1081 像素，内容区完全一致）。
+            if let mode = cfg.appearance?.lowercased() {
+                let style: UIUserInterfaceStyle = (mode == "dark") ? .dark : .light
+                for scene in UIApplication.shared.connectedScenes {
+                    (scene as? UIWindowScene)?.windows.forEach { $0.overrideUserInterfaceStyle = style }
+                }
+            }
             if let action = cfg.lifecycle { performLifecycle(action) }
             // 首页模式：不打开任何会话，等界面稳定后直接截首页。
             if cfg.home == true {
@@ -515,6 +524,11 @@ enum FixtureHarness {
               let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first else {
             AppLogger.shared.warn("[Fixture] captureWindow 拿不到窗口", category: category)
             return
+        }
+        // 外观强制必须在这里也做一次：首页没有 collectionView，`noteSnapshotApplied`
+        // 那条路径根本不会跑；2026-11-23 就是因此把首页基线截成了**深色**（差 99.7%）。
+        if let mode = config?.appearance?.lowercased() {
+            window.overrideUserInterfaceStyle = (mode == "dark") ? .dark : .light
         }
         guard UIApplication.shared.applicationState == .active else {
             AppLogger.shared.warn("[Fixture] captureWindow 时前台不活跃，重试", category: category)
