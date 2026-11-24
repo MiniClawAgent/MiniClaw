@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		3F0692FDC986D02461BF67A5 /* ConversationStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AD45CFD83449141B8B5C20F /* ConversationStoreTests.swift */; };
 		00E995CAFF27F8EF0B4981F90E36C478 /* autolink.c in Sources */ = {isa = PBXBuildFile; fileRef = C1F79ED228968E3C08C6CF59ABCBC0C2 /* autolink.c */; };
 		01AFF6995AC02C8800D9D38569BC4273 /* ChatMessageRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E37CD7E732BD97A83DAD912E7CCD065 /* ChatMessageRow.swift */; };
 		01CB24120672891EAD528D3C6980E34F /* houdini_href_e.c in Sources */ = {isa = PBXBuildFile; fileRef = 1610461DD7AEB6150E32486249E5E342 /* houdini_href_e.c */; };
@@ -105,6 +104,7 @@
 		3E73868C7996EC13C6C81BE8A13B17FE /* BrowserSubviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF1FE22DCCAB6D4274829097F8A05E14 /* BrowserSubviews.swift */; };
 		3E9F2BDDE4266B7D31E4D8878A053ABB /* ProviderStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 130418F916D4087FA1A9721B517811F6 /* ProviderStore.swift */; };
 		3EEB2B0D43333C49BD8DDE6256DE882D /* PortableRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AC35BC8C93D5CBC747662EB92D082C1 /* PortableRecord.swift */; };
+		3F0692FDC986D02461BF67A5 /* ConversationStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AD45CFD83449141B8B5C20F /* ConversationStoreTests.swift */; };
 		3F93BA09DCA1E2C96B163793B9474329 /* PendingTaskShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AF4D20F02E724461BBB7B264C51604D /* PendingTaskShare.swift */; };
 		400F67E51A994FA61ECBEB74DF8D8719 /* MTMathImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7BC083A3DFD6EAC5DB2C4D06F1F4B44 /* MTMathImage.swift */; };
 		40ACC26185986537BA6A55AB18F4CF60 /* MCPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 224FF9027BF5834326F8E650024B0DF5 /* MCPClient.swift */; };
@@ -458,7 +458,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		1AD45CFD83449141B8B5C20F /* ConversationStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStoreTests.swift; sourceTree = "<group>"; };
 		0072F530DF8AF282B22E4123C828638F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		0088731ABA4386D3D2A1494824CE8D7B /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		00A271198685E0D001A9CDC11C27CCD9 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
@@ -502,6 +501,7 @@
 		197926917907619F685EC5AFB8C52F50 /* FontSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FontSettings.swift; sourceTree = "<group>"; };
 		19FD07B91601539BCA789567AD8133CC /* strikethrough.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = strikethrough.h; sourceTree = "<group>"; };
 		1A24777EE67D1D8865B6D32186E0F659 /* SyncConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncConfig.swift; sourceTree = "<group>"; };
+		1AD45CFD83449141B8B5C20F /* ConversationStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStoreTests.swift; sourceTree = "<group>"; };
 		1BDC9823A0593F3EE49E262D4B549048 /* SubagentStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentStore.swift; sourceTree = "<group>"; };
 		1C1977D1E523F67BAA87C18F3BB201E1 /* BrowserActionHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserActionHelpers.swift; sourceTree = "<group>"; };
 		1C398FFAB1BC8224F5DE60F10E61296A /* CustomModelEditorViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomModelEditorViews.swift; sourceTree = "<group>"; };

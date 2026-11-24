@@ -369,11 +369,8 @@ extension MessageCollectionView.Coordinator {
                 // 真机 M24 实测成型 **25.7**，而字面量给的是 **28**（偏高 2.3pt ⇒ 空白）。
                 // 推导值 25.5 略低于实测 ⇒ 落在**安全侧**（不变式 `播种 ≤ 真值` 仍成立）；
                 // 即使将来字体/内边距改动，推导式会**跟着变**，而字面量不会。
-                let emojiH = FontSettings.shared.scaledMessage(
-                    UIFont.systemFont(ofSize: 18).lineHeight)      // 与 `.font(.system(size:18))` 同源
-                let bodyH = FontSettings.shared.scaledMessage(
-                    UIFont.preferredFont(forTextStyle: .body).lineHeight)  // 与 `.font(.body…)` 同源
-                return max(emojiH, bodyH) + 4                       // 与 `.padding(.top,4)` 同源
+                // [B1-1] 常量与推导收进 `RowStyle.headerHeightSeed`（数值不变，像素基线验证）
+                return RowStyle.headerHeightSeed
             case .assistantBlock(let msgId,let blockId):
                 guard let msg = messages.first(where: { $0.id == msgId }),
                       let block = msg.blocks.first(where: { $0.id == blockId }) else { return 44 }
@@ -409,7 +406,7 @@ extension MessageCollectionView.Coordinator {
                         return headerH
                     }
                     let innerWidth = max(width-24,100) // 12pt horizontal pad each side
-                    let innerLineHeight: CGFloat = 13*1.4+3 // .lineSpacing(3) on 13pt font
+                    let innerLineHeight: CGFloat = RowStyle.thinkingEstimatedLineHeight // [B1-1] 保留原值 21.2
                     let lines = block.content.split(separator: "\n", omittingEmptySubsequences: false)
                     var textH: CGFloat = 0
                     let cpl = max(1,innerWidth/7) // ~7pt per CJK/wide glyph at 13pt
