@@ -1955,14 +1955,9 @@ final class TableCellTextView: UITextView,UITextViewDelegate {
     /// TextKit1 stack backed by a
     /// MiniClawLayoutManager so inline-code spans (marked with
     convenience init() {
-        let textStorage = NSTextStorage()
-        let layoutManager = MiniClawLayoutManager()
-        let textContainer = NSTextContainer()
-        textContainer.lineFragmentPadding = 0
-        textContainer.widthTracksTextView = true
-        layoutManager.addTextContainer(textContainer)
-        textStorage.addLayoutManager(layoutManager)
-        self.init(frame: .zero,textContainer: textContainer)
+        // [B6] 与屏上宿主共用同一个栈装配工厂（此前这里各 new 一套，配置靠"逐字抄"维持一致）。
+        let stack = RowTextHost.makeStack()
+        self.init(frame: .zero,textContainer: stack.container)
     }
 
     @available(*,unavailable)

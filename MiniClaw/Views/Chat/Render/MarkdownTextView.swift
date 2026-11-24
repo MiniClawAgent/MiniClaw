@@ -194,13 +194,11 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
     private var pendingRefreshAfterWindowAttach = false
 
     init() {
-        let textStorage = NSTextStorage()
-        let layoutManager = MiniClawLayoutManager()
-        let textContainer = NSTextContainer()
-        textContainer.lineFragmentPadding = 0
-        textContainer.widthTracksTextView = true
-        layoutManager.addTextContainer(textContainer)
-        textStorage.addLayoutManager(layoutManager)
+        // [B6] 栈装配走唯一工厂 `RowTextHost`（`MiniClawLayoutManager` 只许在那里 new）。
+        // 本宿主自己的差异（连续布局开关、内边距、手势）留在下面按需配置。
+        let stack = RowTextHost.makeStack()
+        let layoutManager = stack.layoutManager
+        let textContainer = stack.container
 
         super.init(frame: .zero,textContainer: textContainer)
 

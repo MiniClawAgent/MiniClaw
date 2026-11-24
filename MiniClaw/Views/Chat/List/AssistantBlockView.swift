@@ -338,56 +338,12 @@ struct BouncingDots: View {
     }
 }
 
-struct TypingIndicator: View {
-    @State private var dotOffsets: [Bool] = [false,false,false]
-    @State private var soulName: String = {
-        let n = SoulStore.cachedMetadata.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return n.isEmpty ? "MiniClaw" : n
-    }()
-
-    var body: some View {
-        HStack(spacing: 0) {
-            // 2026-09-05 本地化：hardcoded 英文 "is thinking" → thinking_suffix 键
-            //（" 正在思考"，四语齐），与主 App AssistantStatusRow 同源。
-            Text("\(soulName)\(String(localized: "thinking_suffix"))")
-            ForEach(0..<3,id: \.self) { i in
-                Text(".")
-                    .offset(y: dotOffsets[i] ? -3 : 1)
-            }
-        }
-        .font(.system(size: 15,weight: .medium))
-        .foregroundStyle(ChatColors.tertiaryText)
-        .padding(.top,0)
-        .onAppear {
-            for i in 0..<3 {
-                withAnimation(
-                    .easeInOut(duration: 0.4)
-                        .repeatForever(autoreverses: true)
-                        .delay(Double(i)*0.15)
-                ) {
-                    dotOffsets[i] = true
-                }
-            }
-        }
-    }
-}
-
-struct ChatInputAppendListener: ViewModifier {
-    let vm: MessageListModel
-    @Binding var inputFocused: Bool
-
-    func body(content: Content) -> some View {
-        content.onReceive(NotificationCenter.default.publisher(for: .chatInputAppendRequested)) { note in
-            guard let text = note.userInfo?["text"] as? String else { return }
-            vm.appendToInputText(text)
-            //
-            DispatchQueue.main.async {
-                inputFocused = true
-            }
-        }
-    }
-}
-
+// [B6 · 2026-11-24] 原有 `TypingIndicator`（"正在思考…"三点动画）。
+// 证据：全库零构造点（`git grep TypingIndicator` 只命中定义与本注释）——
+// 状态行早已由 footer 承担，这个视图从没被挂进任何 body。
+// [B6 · 2026-11-24] 原有 `ChatInputAppendListener`（监听注入文本 → 聚焦输入框）。
+// 证据：全库零 `.modifier(ChatInputAppendListener(`；同功能的监听已由 `ChatViewComponents`
+// 内的 `ChatMenuListeners` 承载（直接订阅同名通知）。本类是同期重构留下的空壳。
 extension Notification.Name {
     static let thinkingBlockToggled = Notification.Name("thinkingBlockToggled")
     /// chat's ChatView listens and forwards to `vm.appendToInputText`.
@@ -401,18 +357,8 @@ extension Notification.Name {
 /// its own ViewModifier (like ChatInputAppendListener) to keep ChatView's
 /// body within the Swift type-checker budget.
 ///
-struct RerunFromToolBlockListener: ViewModifier {
-    let vm: MessageListModel
-
-    func body(content: Content) -> some View {
-        content.onReceive(NotificationCenter.default.publisher(for: .rerunFromToolBlock)) { note in
-            guard let blockId = note.userInfo?["blockId"] as? UUID else { return }
-            vm.retryFromToolBlock(blockId: blockId)
-            vm.forceScrollToBottom.send()
-        }
-    }
-}
-
+// [B6 · 2026-11-24] 原有 `RerunFromToolBlockListener`（监听重跑 → 调 vm.retryFromToolBlock）。
+// 证据：全库零 `.modifier(RerunFromToolBlockListener(`；实际监听在 `ChatViewComponents`。
 /// Extracted out of ChatView.body because that body sits at the Swift
 /// view's clear method. Extracted into its own modifier so ChatView's
 /// 文件引用块(块级 SwiftUI):灰底圆角 + 图标 + 文件名,点击打开系统预览。

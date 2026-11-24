@@ -472,32 +472,10 @@ public final class MessageListLayout: UICollectionViewLayout {
                 rows.append("\(idx)\(kind):\(RewriteP0.f(itemAttributes[idx].frame.height))/\(e?.source.rawValue ?? "nil")")
             }
             RewriteP0.event("rows", [("n", "\(itemAttributes.count)"), ("list", rows.joined(separator: ","))])
-
-            // [P2 · 影子对账] 固定形状行：帧高 vs BlockStyle 声明值（只统计，不参与布局）。
-            var agree = 0
-            var mismatch: [String] = []
-            for idx in 0..<itemAttributes.count {
-                guard let key = contentKey(at: idx) else { continue }
-                let frameH = itemAttributes[idx].frame.height
-                let expected: CGFloat?
-                if key.hasPrefix("f:") {
-                    expected = BlockStyle.assistantFooterHeight
-                } else if key.hasPrefix("h:") {
-                    let sig = "\(FontSettings.shared.scaledMessage(16.5))"
-                    let ctx = HeightProducerContext(contentKey: key,
-                                                   width: cv.bounds.width,
-                                                   fontSignature: sig,
-                                                   rowKind: .assistantHeader)
-                    expected = HeightProducerRegistry.producer(for: .assistantHeader).plan(for: ctx)?.height
-                } else {
-                    expected = nil
-                }
-                guard let exp = expected else { continue }
-                if abs(frameH - exp) <= 1.0 { agree += 1 }
-                else if mismatch.count < 12 { mismatch.append("\(idx)\(key.prefix(2)):\(RewriteP0.f(frameH))≠\(RewriteP0.f(exp))") }
-            }
-            RewriteP0.event("shadow", [("agree", "\(agree)"), ("mismatch", "\(mismatch.count)"),
-                                       ("detail", mismatch.joined(separator: ","))])
+            // [B6 · 2026-11-24] 此处原有「固定形状行：帧高 vs BlockStyle 声明值」的影子对账。
+            // 它依赖 `Services/Layout/` 那套未接线的影子高度服务（HeightStore/HeightPlan/
+            // HeightProducers/HeightReconciler/BlockStyle 共 667 行，应用侧零引用），
+            // 随那套一起删除。它测的正是 B1 已收口的写入路径，留着只会和真源各说一套。
         }
         #endif
 
