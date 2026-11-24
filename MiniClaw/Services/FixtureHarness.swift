@@ -43,6 +43,9 @@ enum FixtureHarness {
         var lifecycle: String?
         /// 首页模式：列表只显示夹具会话（首页像素基线的确定性前提）
         var home: Bool?
+        /// [B0] 矩阵夹具：写入 13 种块 × 可表达状态（正常/流式/中断/错误/空）的会话。
+        /// "暂停"格目前无法落盘（详见方案 §2 脚注），等暂停/错误态收口后补。
+        var matrix: Bool?
     }
 
     private static var config: Config?
@@ -90,6 +93,7 @@ enum FixtureHarness {
             await SessionManager.shared.waitForLoaded()
             if cfg.clean == true { cleanFixtures() }
             if cfg.seed == true { seedFixtures() }
+            if cfg.matrix == true { seedMatrix() }
             // 外观强制**尽早**做：导航栏的玻璃圆钮会对系统外观做背板采样，
             // 若等到快照后才覆盖，那一瞬间的材质已按深色渲染过（2026-11-23 实测：
             // 深色设备上 02/03 两点在导航圆环处差 135/1081 像素，内容区完全一致）。
@@ -144,6 +148,66 @@ enum FixtureHarness {
     }
 
     // MARK: - 播种
+
+    // MARK: - [B0] 覆盖矩阵夹具（块类型 × 状态）
+
+    /// 矩阵会话固定 id（幂等：重复 seed 覆盖同一个会话）
+    static let matrixSessionID = UUID(uuidString: "F1C00000-0000-0000-0000-00000000FF01")!
+
+    /// 用工具名驱动块类型，确保走生产投影路径（而不是伪造 AssistantBlockKind）
+    private static let matrixToolNames: [String] = [
+        "ask_user", "dispatch_subagent", "shell_execute", "file_read", "file_write",
+        "file_edit", "browser", "apple_image", "memory_write",
+    ]
+
+    /// 可表达的状态；`paused` 暂不可落盘，误差格留待状态机收口
+    private static let matrixStates: [(name: String, outcome: Outcome?)] = [
+        ("正常", .completed), ("流式", nil), ("中断", .interrupted), ("错误", .error), ("空", .completed),
+    ]
+
+    static func seedMatrix() {
+        var conv = Conversation(id: matrixSessionID, kind: .main, runState: .idle)
+        conv.title = "[FIXTURE] 覆盖矩阵"
+        conv.createdAt = epoch
+        conv.updatedAt = epoch
+        var seq: Int64 = 0
+        var count = 0
+
+        func add(_ name: String, tool: String, state: (name: String, outcome: Outcome?), kind: Block.Kind) {
+            seq += 1
+            let isEmpty = (state.name == "空")
+            var payload: String?
+            if kind == .toolCall {
+                let dict: [String: Any] = [
+                    "name": tool,
+                    "arguments": "{\"activity\": \"\(name)·\(state.name)\"}",
+                    "resultText": isEmpty ? "" : "\(name)·\(state.name) 的结果",
+                    "success": state.outcome != .error,
+                    "callID": "call_\(seq)",
+                ]
+                payload = (try? JSONSerialization.data(withJSONObject: dict))
+                    .flatMap { String(data: $0, encoding: .utf8) }
+            }
+            let text: String? = (kind == .text || kind == .thinking)
+                ? (isEmpty ? "" : "\(name)·\(state.name)：覆盖矩阵固定文本。") : nil
+            let block = Block(seq: 1, kind: kind, text: text, payloadJSON: payload)
+            var msg = Message(id: UUID(), seq: seq, role: .assistant, blocks: [block], outcome: state.outcome)
+            msg.createdAt = epoch
+            conv.messages.append(msg)
+            count += 1
+        }
+
+        for state in matrixStates {
+            add("正文", tool: "", state: state, kind: .text)
+            add("思考", tool: "", state: state, kind: .thinking)
+            for tool in matrixToolNames { add(tool, tool: tool, state: state, kind: .toolCall) }
+            add("附件", tool: "", state: state, kind: .attachment)
+        }
+
+        _ = SQLiteStore.shared.saveDomainConversation(conv)
+        AppLogger.shared.warn("[Fixture] 矩阵夹具写入 \(count) 条（\(matrixStates.count) 状态 × \(count / matrixStates.count) 块）session=\(matrixSessionID.uuidString.prefix(8))",
+                              category: category)
+    }
 
     static func seedFixtures() {
         let a = buildTextLong()

@@ -46,6 +46,18 @@ final class SQLiteStore: @unchecked Sendable {
             return FileSystemManager.shared.miniClawRoot
                 .appendingPathComponent("sessions-\(slug)/miniclaw.db")
         }
+        // [B0] 文件哨兵：App 内也可切到测试库（放 `logs/.db-slug` 内容写 test，删掉恢复）。
+        // 只在 DEBUG 生效，避免正式包被文件影响。
+        #if DEBUG
+        let flag = AppLogger.shared.logsDirectory.appendingPathComponent(".db-slug")
+        if let raw = try? String(contentsOf: flag, encoding: .utf8) {
+            let slug = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !slug.isEmpty {
+                return FileSystemManager.shared.miniClawRoot
+                    .appendingPathComponent("sessions-\(slug)/miniclaw.db")
+            }
+        }
+        #endif
         return FileSystemManager.shared.miniClawRoot.appendingPathComponent("sessions/miniclaw.db")
     }
 
