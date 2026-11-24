@@ -674,7 +674,7 @@ class SelfSizingCell: UICollectionViewCell {
     // 若将来真需要它，应连同"谁来读、读到后判什么"一起进，而不是先把字段留在热路径上写。
 
     /// markdown 块在 cell 内的**固定垂直装饰**（不含文本本身）：`AssistantBlockView` 的
-    /// `.padding(.vertical, 2)` × 2 = 4pt，与 `seedHeight` 的 `setPrecalcHeight(height+4)`、
+    /// `.padding(.vertical, 2)` × 2 = 4pt，与 `seedHeight` 的 `applyHeight(height+4)`、
     /// `estimateItemHeight` 的 `uH+4` 同源；此前该值散落在多处硬编码，收敛到此处单点定义。
     /// 用途：`preferredLayoutAttributesFitting` 的引擎下限 = 屏上文本实测 + 本值。
     static let assistantBlockVerticalChrome: CGFloat = 4

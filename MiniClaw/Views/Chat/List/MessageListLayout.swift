@@ -136,14 +136,20 @@ public final class MessageListLayout: UICollectionViewLayout {
         heightCache.setOrder(items)
     }
 
-    /// [治本·步1] `provenance` 标明**谁产出了这个估算值**（7 个调用点各不同）。
-    /// 默认 `nil` 表示"未知生产者"，诊断时回落 `source`。
-    public func setEstimatedHeight(_ height: CGFloat,provenance: String? = nil,at index: Int) {
-        setEntry(height, source: .estimated, provenance: provenance, at: index)
-    }
-
-    public func setPrecalcHeight(_ height: CGFloat,provenance: String? = nil,at index: Int) {
-        setEntry(height, source: .precalc, provenance: provenance, at: index)
+    /// [B1-4e · 2026-11-24] **行高的唯一底层写入口**。
+    ///
+    /// 此前这里是两个公开方法（`setEstimatedHeight` / `setPrecalcHeight`），21 个调用点散在
+    /// 协调器的播种路径、终态重播种路径与滚动路径里，各写各的 ⇒ "这一行的高度由谁定的"
+    /// 在结构上无法回答（只能靠 `provenance` 字符串事后猜）。
+    /// 现在底层只留这一扇门，**上层唯一调用方**是 `Services/Layout/LayoutHeights.swift`
+    /// 的 `applyHeight(_:source:provenance:at:)`；`render_gate.sh` 第 2 条按名字守住这条线
+    /// （新增写入点若绕过门，门禁直接红）。
+    ///
+    /// `provenance` = **谁产出了这个值**（各调用点不同，诊断用）；`source` = 等级
+    /// （`measured > precalc > estimated`，参与"低不覆盖高"闸门）。两者都必须显式给出，
+    /// 刻意**不留默认值**：漏写 `source` 会让一条 precalc 被静默降级成 estimated，从而被旧值压住。
+    func writeHeightEntry(_ height: CGFloat, source: HeightSource, provenance: String?, at index: Int) {
+        setEntry(height, source: source, provenance: provenance, at: index)
     }
 
     public var deferSelfSizing: Bool = false
@@ -211,6 +217,8 @@ public final class MessageListLayout: UICollectionViewLayout {
             // （只有 `:613` 检查并打 warn）。被拒时 `heightEntries` 保持旧值，而调用方以为已写入
             // ⇒ 这正是"调用方意图"与"存储实际值"失配、且**日志完全看不见**的那一类。
             // 本探针只把这条通道变成可观测：统计两个拒绝原因 + 1s 节流明细。
+            // [B1-4e] 写入入口已收敛为 `LayoutHeights.applyHeight`（唯一），但**它仍丢弃
+            // `setEntry` 的返回值** —— 本条探针因此仍然必要，不能随入口收敛一起删。
             Self.noteSetEntryRejected(index: index, source: source, height: height,
                                       reason: "priority", existing: existing)
             #endif

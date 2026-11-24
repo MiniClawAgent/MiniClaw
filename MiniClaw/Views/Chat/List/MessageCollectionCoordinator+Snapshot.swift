@@ -655,9 +655,11 @@ extension MessageCollectionView.Coordinator {
                                 ? Self.measureAttributedStringHeight($0, width: textWidth) : nil
                         }
                         layout.invalidateHeight(at: j, memo: .indexOnly)
-                        layout.setPrecalcHeight((remeasured ?? uH) + 4,
-                                                 provenance: remeasured == nil ? "precalc.unifiedCache" : "precalc.tailHitRemeasure",
-                                                 at: j)
+                        layout.applyHeight(
+                            (remeasured ?? uH) + 4,
+                            source: .precalc,
+                            provenance: remeasured == nil ? "precalc.unifiedCache" : "precalc.tailHitRemeasure",
+                            at: j)
                         AppLogger.shared.info(
                             "[Reseed] HIT blk=\(b2.uuidString.prefix(8)) h=\(Int(uH)) idx=\(j)",
                             category: "ChatList.Heights")
@@ -689,7 +691,7 @@ extension MessageCollectionView.Coordinator {
                     if let uH = MarkdownRenderCache.shared.cachedHeight(for: uKey, width: Int(textWidth)) {
                         // [2026-09-11 修正] 同 reseedTextBlock：MISS 不 purge（保留实测高）。
                         layout.invalidateHeight(at: j, memo: .indexOnly)
-                        layout.setPrecalcHeight(uH+4,provenance: "precalc.unifiedCache",at: j)
+                        layout.applyHeight(uH+4, source: .precalc, provenance: "precalc.unifiedCache",at: j)
                         AppLogger.shared.info(
                             "[Reseed] TAIL-HIT blk=\(bid.uuidString.prefix(8)) h=\(Int(uH)) idx=\(j)",
                             category: "ChatList.Heights")
@@ -705,7 +707,7 @@ extension MessageCollectionView.Coordinator {
                         // 终态只发生一次，这里用与初始播种同源的精确测量补算，避免把流式中间态高度留成终态。
                         let measured = Self.measureAttributedStringHeight(attrStr, width: textWidth)
                         layout.invalidateHeight(at: j, memo: .indexOnly)
-                        layout.setPrecalcHeight(measured + 4, provenance: "precalc.tailRemeasure", at: j)
+                        layout.applyHeight(measured + 4, source: .precalc, provenance: "precalc.tailRemeasure", at: j)
                         AppLogger.shared.info(
                             "[Reseed] TAIL-MISS-REMEASURE blk=\(bid.uuidString.prefix(8)) idx=\(j) h=\(Int(measured))",
                             category: "ChatList.Heights")
@@ -768,7 +770,7 @@ extension MessageCollectionView.Coordinator {
                 let block = blockIndex?[bid]
                     ?? messages.first(where: { $0.id == mid })?.blocks.first(where: { $0.id == bid })
                 if let block, block.kind == .text, !block.hasVisibleText {
-                    layout.setEstimatedHeight(0, provenance: "est.invisible", at: i)
+                    layout.applyHeight(0, source: .estimated, provenance: "est.invisible", at: i)
                     return
                 }
             }
@@ -786,7 +788,7 @@ extension MessageCollectionView.Coordinator {
                 && contentKey.hasPrefix("b:")
             if !plannedTextBlock,
                let memo = layout.measuredHeight(forKey: contentKey,width: cvWidth) {
-                layout.setPrecalcHeight(memo,provenance: "precalc.memo",at: i)
+                layout.applyHeight(memo, source: .precalc, provenance: "precalc.memo",at: i)
                 return
             }
             // [2026-11-21 阶段 3] item 级学习高度：用户气泡/头/尾等无独立测量器的条目，
@@ -796,7 +798,7 @@ extension MessageCollectionView.Coordinator {
             // [P3b] 终态正文块也纳入「实测优先」的播种：item 记忆里只存 PLAF 实测值（record 唯一入口），
             // 且写入前已过首屏对账 ⇒ 读取安全；随后 P3a 的对账仍会纠偏。
             if let learned = ItemHeightMemory.shared.height(forKey: contentKey, width: cvWidth) {
-                layout.setPrecalcHeight(learned, provenance: "item.memo", at: i)
+                layout.applyHeight(learned, source: .precalc, provenance: "item.memo", at: i)
                 return
             }
 
@@ -808,15 +810,15 @@ extension MessageCollectionView.Coordinator {
                 //   `h(header) 帧28.0 / 条目25.5 / PLAF成型25.7`
                 // ⇒ **帧停在 28**、条目已是 25.5，而**后写的那个不会刷新帧** ⇒ 屏上留 2.3pt 空白。
                 // 收口：header 只由 `estimateItemHeight` 这一个生产者产出（其 25.5 由视图度量推导）。
-                layout.setEstimatedHeight(
+                layout.applyHeight(
                     Self.estimateItemHeight(item,messages: messages,width: cvWidth),
-                    provenance: "est.estimateItemHeight",at: i)
+                    source: .estimated, provenance: "est.estimateItemHeight", at: i)
 
             case .assistantFooter:
                 // Prominent banners (error/resume) measure
                 // ~44-56pt; quiet status row / replying indicator
                 // ~18pt; empty footer ~0-4pt.
-                layout.setEstimatedHeight(footerEstimate,provenance: "est.footer",at: i)
+                layout.applyHeight(footerEstimate, source: .estimated, provenance: "est.footer",at: i)
 
             case .assistantBlock(let msgId,let blockId):
                 // [2026-09-13 P3·失败必须显式] 原先这两处是**静默 `return`**：查不到消息、或消息里
@@ -831,14 +833,14 @@ extension MessageCollectionView.Coordinator {
                 // 故仍可能给出该块类型的真实量级；彻底查不到时退 44pts 保守值。最坏也比"无条目 ⇒ 类型常量"好。
                 guard let msgIdx = messageIndex[msgId],msgIdx<messages.count else {
                     let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
-                    layout.setEstimatedHeight(est,provenance: "est.estimateItemHeight",at: i)
+                    layout.applyHeight(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
                     AppLogger.shared.info("[Seed] messageIndex 无 \(msgId.uuidString.prefix(8)) → 兜底估高 \(Int(est))pt idx=\(i) reseed=\(isReseed ? 1 : 0)（原为静默留空 ⇒ 该格位无高度条目，prepare 退到块间通用常量）", category: "ChatList.Heights")
                     return
                 }
                 let msg = messages[msgIdx]
                 guard let block = msg.blocks.first(where: { $0.id == blockId }) else {
                     let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
-                    layout.setEstimatedHeight(est,provenance: "est.estimateItemHeight",at: i)
+                    layout.applyHeight(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
                     AppLogger.shared.info("[Seed] 消息 \(msgId.uuidString.prefix(8)) 无块 \(blockId.uuidString.prefix(8)) → 兜底估高 \(Int(est))pt idx=\(i) reseed=\(isReseed ? 1 : 0)", category: "ChatList.Heights")
                     return
                 }
@@ -847,7 +849,7 @@ extension MessageCollectionView.Coordinator {
                 // 这些行在渲染上是空视图；但播种仍按块类型给了 36pt ⇒ 每颗球下面
                 // 垫一条空白，松手重测归零才收起（真机日志 16:31:25 rows 3/4 h=36/estimated）。
                 if ChatInlineToolBadges.isEnabled, block.toolStatus != nil {
-                    layout.setEstimatedHeight(0, provenance: "est.inlineBadge", at: i)
+                    layout.applyHeight(0, source: .estimated, provenance: "est.inlineBadge", at: i)
                     return
                 }
 
@@ -857,7 +859,7 @@ extension MessageCollectionView.Coordinator {
                     // 但旧逻辑仍给 36~40pt 估算高度 ⇒ 每块留一条 20–40pt 空白，多个叠起来就是
                     // 真机看到的「大片空白」。这类块高度必须归零。
                     if !block.hasVisibleText {
-                        layout.setEstimatedHeight(0, provenance: "est.invisible", at: i)
+                        layout.applyHeight(0, source: .estimated, provenance: "est.invisible", at: i)
                         return
                     }
                     // [2026-11-21 阶段 2] 优先用测量服务的落盘高度：与屏上渲染同源、
@@ -919,7 +921,7 @@ extension MessageCollectionView.Coordinator {
                                     height: height, key: uKey, width: Int(textWidth), grade: .ct)  // S3.1：ctFramesetterHeight + 8
                             }
                         }
-                        layout.setPrecalcHeight(height+SelfSizingCell.assistantBlockVerticalChrome,provenance: "precalc.ct",at: i)
+                        layout.applyHeight(height+SelfSizingCell.assistantBlockVerticalChrome, source: .precalc, provenance: "precalc.ct",at: i)
                         #if DEBUG
                         if !isReseed,ScrollMetricsRecorder.shared.isEnabled {
                             let c = block.content
@@ -931,14 +933,14 @@ extension MessageCollectionView.Coordinator {
                         }
                         #endif
                     } else if block.content.isEmpty {
-                        layout.setEstimatedHeight(0,provenance: "est.literal0",at: i)
+                        layout.applyHeight(0, source: .estimated, provenance: "est.literal0",at: i)
                     } else {
                         let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
-                        layout.setEstimatedHeight(est,provenance: "est.estimateItemHeight",at: i)
+                        layout.applyHeight(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
                     }
                 case .thinking:
                     let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
-                    layout.setEstimatedHeight(est,provenance: "est.estimateItemHeight",at: i)
+                    layout.applyHeight(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
                 // [Stage 1 · R7] 工具类兜底表已收口到 `AssistantBlockKind.seedFallbackHeight`
                 //（唯一定义见 RenderModels.swift）—— 与 `estimateItemHeight` 共用同一张表，
                 // 此前两处各自维护同一组常量。等价性：四个返回值与原值逐字相同
@@ -947,9 +949,13 @@ extension MessageCollectionView.Coordinator {
                 // `messages.first(where:)` + `blocks.first(where:)` 的 **O(n) 查找**，
                 // 而这里 `block` 就在手上 —— 收口不应引入新的扫描成本。
                 default:
-                    layout.setEstimatedHeight(block.kind.seedFallbackHeight(content: block.content),provenance: block.kind.authoredHeight != nil
-                                        ? "authored#\(String(describing: block.kind).prefix(14))"
-                                        : "est.seedFallbackHeight#\(String(describing: block.kind).prefix(14))",at: i)
+                    layout.applyHeight(
+                        block.kind.seedFallbackHeight(content: block.content),
+                        source: .estimated,
+                        provenance: block.kind.authoredHeight != nil
+                            ? "authored#\(String(describing: block.kind).prefix(14))"
+                            : "est.seedFallbackHeight#\(String(describing: block.kind).prefix(14))",
+                        at: i)
                 }
 
             case .wholeMessage(let msgId):
@@ -962,7 +968,7 @@ extension MessageCollectionView.Coordinator {
                     let h = Self.measureUserBubbleHeight(for: msg,cvWidth: effWidth,
                                                          allowRender: false)
                     if let h {
-                        layout.setPrecalcHeight(h,provenance: "precalc.userBubble",at: i)
+                        layout.applyHeight(h, source: .precalc, provenance: "precalc.userBubble",at: i)
                         #if DEBUG
                         if !isReseed,ScrollMetricsRecorder.shared.isEnabled {
                             let c = msg.content
@@ -975,12 +981,13 @@ extension MessageCollectionView.Coordinator {
                         }
                         #endif
                     } else {
-                        layout.setEstimatedHeight(
-                            Self.estimateItemHeight(item,messages: messages,width: cvWidth),provenance: "est.estimateItemHeight",at: i)
+                        layout.applyHeight(
+                            Self.estimateItemHeight(item,messages: messages,width: cvWidth),
+                            source: .estimated, provenance: "est.estimateItemHeight", at: i)
                     }
                 } else {
                     let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
-                    layout.setEstimatedHeight(est,provenance: "est.estimateItemHeight",at: i)
+                    layout.applyHeight(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
                 }
             }
         }
