@@ -33,8 +33,20 @@ final class SQLiteStore: @unchecked Sendable {
     /// 库文件路径:Documents/MiniClaw/sessions/miniclaw.db
     /// (虚拟路径 /var/MiniClaw/sessions/miniclaw.db,2026-08-13 一步到位迁入子目录,
     /// 未上线不做旧库迁移)。
+    ///
+    /// [B0 · 2026-11-24 独立测试库] 测试进程可通过环境变量把库切到独立目录，
+    /// **生产路径完全不变**（未设环境变量时与原来逐字节一致）：
+    /// - `MINICLAW_DB_SLUG=test` ⇒ `sessions-test/miniclaw.db`
+    /// - `MINICLAW_DB_FRESH=1`   ⇒ 首次打开前删掉该库（每次测试从空库开始）
+    /// 为什么用环境变量而不是注入单例：XCTest 与 App 同进程，App 启动期就会打开库，
+    /// 运行时再替换已经来不及。环境变量由 scheme 的 TestAction 下发，只影响测试。
     private var dbURL: URL {
-        FileSystemManager.shared.miniClawRoot.appendingPathComponent("sessions/miniclaw.db")
+        let env = ProcessInfo.processInfo.environment
+        if let slug = env["MINICLAW_DB_SLUG"], !slug.isEmpty {
+            return FileSystemManager.shared.miniClawRoot
+                .appendingPathComponent("sessions-\(slug)/miniclaw.db")
+        }
+        return FileSystemManager.shared.miniClawRoot.appendingPathComponent("sessions/miniclaw.db")
     }
 
     /// 打开(或已打开则跳过)+ PRAGMA + 建表。仅内部调用。
@@ -42,6 +54,12 @@ final class SQLiteStore: @unchecked Sendable {
         guard !opened else { return }
         let fm = FileManager.default
         try? fm.createDirectory(at: dbURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // [B0] 测试库每次运行从空库开始（仅当环境变量显式要求时；生产永不触发）。
+        if ProcessInfo.processInfo.environment["MINICLAW_DB_FRESH"] == "1" {
+            for suffix in ["", "-wal", "-shm"] {
+                try? fm.removeItem(at: URL(fileURLWithPath: dbURL.path + suffix))
+            }
+        }
         let rc = sqlite3_open(dbURL.path, &db)
         guard rc == SQLITE_OK, db != nil else {
             AppLogger.shared.error("SQLiteStore.open 失败: rc=\(rc)", category: "Session", subsystem: "SQLite")
