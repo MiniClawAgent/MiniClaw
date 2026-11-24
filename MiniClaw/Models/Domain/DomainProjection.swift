@@ -58,7 +58,12 @@ enum DomainProjection {
         default: msg.setPhase(.finished)
         }
         msg.wasStopped = (m.outcome == .stopped)
+        // [R8] 失败不再伪装成"中断"：还原独立错误字段，渲染层据此出红色错误卡。
         msg.wasInterrupted = (m.outcome == .interrupted)
+        if m.outcome == .error {
+            msg.errorText = m.errorText ?? "本轮执行失败"
+            msg.errorKind = m.errorKind ?? "unknown"
+        }
         msg.reasoning = m.blocks.first { $0.kind == .thinking }?.text
         msg.apiContextSuffix = m.apiContextSuffix
         msg.previewText = m.previewText

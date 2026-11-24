@@ -116,6 +116,10 @@ struct Message: Sendable, Hashable, Identifiable {
     /// 本轮总耗时 / 输出速度：终态快照，旧数据为 nil。
     var taskElapsedSeconds: Double?
     var outputSpeedTPS: Double?
+    /// [R8 · 2026-11-25] 失败原因与分类。与 `outcome == .error` 配套：
+    /// 存进 `metrics_json`（不新增列，旧包忽略未知键即可，降级安全）。
+    var errorText: String?
+    var errorKind: String?
 
     init(id: UUID = UUID(),
          seq: Int64,

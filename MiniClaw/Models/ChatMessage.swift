@@ -26,6 +26,15 @@ final class ChatMessage: Identifiable, Codable {
 
     /// 唯一写入口：三档互斥，不可能再出现"既在流式又已暂停"。
     func setPhase(_ new: Phase) { phase = new }
+    /// [R8 · 2026-11-25] 这一轮**失败**的原因（nil = 没失败）。
+    ///
+    /// 与 `wasInterrupted` 的分工：`wasInterrupted` 是"异常提前结束"的旧语义（已废弃用于失败），
+    /// 本字段是**错误态的唯一真源** —— 落盘 `outcome=.error`、重进后还原成红色错误卡。
+    /// 文案不再拼进 `content`（那是本次要消灭的兜底路径）。
+    var errorText: String?
+    /// 错误分类（network / auth / timeout / cancelledByUser …），只用于文案与图标分档。
+    var errorKind: String?
+
     /// 用户是否主动中断了本条 智能体回复。可选类型兼容旧数据。
     var wasStopped: Bool?
     /// 智能体回复因异常/警告（网络失败、工具熔断、无效工具、无有效内容等）被迫中断，并未正常完成。

@@ -23,6 +23,8 @@ enum MiniClawChatAdapter {
         // 终态状态行桥接（2026-09-05）：footer 状态行需要已停止/已中断/耗时。
         kitMessage.wasStopped = message.wasStopped ?? false
         kitMessage.wasInterrupted = message.wasInterrupted ?? false
+        // [R8] 错误态桥接：footer 据此走红色 inlineError（此前该字段全库无写入点，恒 nil）。
+        kitMessage.error = message.errorText
         kitMessage.taskElapsedSeconds = message.taskElapsedSeconds
         kitMessage.outputSpeedTPS = message.outputSpeedTPS
         // 2026-08-12 治本:附件桥接——宿主消息 attachments 是会话相对路径

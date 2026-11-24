@@ -88,6 +88,8 @@ enum SessionToDomain {
         result.previewText = message.previewText
         result.taskElapsedSeconds = message.taskElapsedSeconds
         result.outputSpeedTPS = message.outputSpeedTPS
+        result.errorText = message.errorText
+        result.errorKind = message.errorKind
         return result
     }
 
@@ -98,6 +100,9 @@ enum SessionToDomain {
         // 刷新后既看不到「已暂停」，也拿不到「继续」入口。放在 stopped/interrupted 之前：
         // 暂停是"等继续"的活跃态，被 stopped 语义覆盖就等于把它降级成终止。
         if message.isPaused { return .paused }
+        // [R8 · 2026-11-25] **失败是独立终态**，必须先于 stopped/interrupted 判定：
+        // 以前失败被折叠成"正文里一行文案 + wasInterrupted"，库里没有"失败"这个事实。
+        if message.errorText != nil { return .error }
         if message.wasStopped == true { return .stopped }
         if message.wasInterrupted { return .interrupted }
         return .completed

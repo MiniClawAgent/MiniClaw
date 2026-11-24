@@ -1343,6 +1343,9 @@ extension SQLiteStore {
         if let v = m.previewText { dict["previewText"] = v }
         if let v = m.taskElapsedSeconds { dict["taskElapsedSeconds"] = v }
         if let v = m.outputSpeedTPS { dict["outputSpeedTPS"] = v }
+        // [R8] 错误态随 metrics 一起存（不新增列：旧包忽略未知键，降级安全）。
+        if let v = m.errorText { dict["errorText"] = v }
+        if let v = m.errorKind { dict["errorKind"] = v }
         guard let data = try? JSONSerialization.data(withJSONObject: dict) else { return "{}" }
         return String(data: data, encoding: .utf8) ?? "{}"
     }
@@ -1353,5 +1356,7 @@ extension SQLiteStore {
         m.previewText = dict["previewText"] as? String
         m.taskElapsedSeconds = dict["taskElapsedSeconds"] as? Double
         m.outputSpeedTPS = dict["outputSpeedTPS"] as? Double
+        m.errorText = dict["errorText"] as? String
+        m.errorKind = dict["errorKind"] as? String
     }
 }

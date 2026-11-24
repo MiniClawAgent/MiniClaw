@@ -1009,6 +1009,10 @@ struct ChatView: View {
         .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.resumeNotification)) { _ in
             resumeGeneration()
         }
+        // [R8 回归] 夹具自动「停止」：走真实 stopGeneration（验证 stopped 不被记成 error）。
+        .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.stopRunNotification)) { _ in
+            stopGeneration()
+        }
         #endif
         .sheet(isPresented: $showRenderDiagnostics) {
             NavigationStack {

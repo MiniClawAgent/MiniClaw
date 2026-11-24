@@ -453,7 +453,17 @@ final class AgentRunService {
                 // [2026-09-09] 最终失败同样先回滚到安全点：已完成轮次内容保留，
                 // 只丢当前轮半截输出 —— 否则落盘 content 只剩错误提示。
                 runtime.rollbackToRoundSafePoint()
-                runtime.streamingContent += String(format: String(localized: "n_n_request_failed"), error.localizedDescription)
+                let kind = MessageErrorKind.classify(error)
+                if kind == .cancelledByUser {
+                    // 取消不是错误：走 stopped 语义，别污染错误态。
+                    assistantMessage.wasStopped = true
+                    assistantMessage.errorText = nil
+                    assistantMessage.errorKind = nil
+                } else {
+                    assistantMessage.errorKind = kind.rawValue
+                    assistantMessage.errorText = kind.message(underlying: error)
+                }
+                // [R8 · 2026-11-25] 失败**不再拼进正文**：分类后写独立字段，正文保持回滚后的安全内容。
                 assistantMessage.content = runtime.streamingContent
                 AppLogger.shared.info(String(format: String(localized: "agent_persist_onerror"), assistantMessage.content.count, assistantMessage.toolCalls.count, assistantMessage.reasoningSegments.count), category: "Agent", subsystem: "Persist")
                 // 失败也是终态：结算耗时（if nil 防用户停止路径已结算）。
@@ -463,7 +473,8 @@ final class AgentRunService {
                 assistantMessage.reasoningSegments = runtime.streamingReasoningSegments
                 assistantMessage.reasoning = runtime.streamingReasoningSegments.map { $0.text }.joined(separator: "\n\n")
                 (runtime as ChatSessionRuntime?)?.finishStreaming()   // [P5] 显式终态：提交最后一帧并置 isFinal
-                assistantMessage.wasInterrupted = true
+                // [R8] 失败不再是"中断"：错误由 errorText 表达（否则读回时又被投影成已中断）。
+                if assistantMessage.errorText != nil { assistantMessage.wasInterrupted = false } else { assistantMessage.wasInterrupted = true }
                 // 终态落盘前把仍在执行的工具标记「已中断」：否则落空结果文本且 wasInterrupted=false，
                 // 恢复后显示红色「失败」，与主动停止（黄色「已取消」）语义不一致。
                 for exec in runtime.streamingToolExecutions where exec.result == nil {

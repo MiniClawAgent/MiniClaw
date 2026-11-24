@@ -63,6 +63,10 @@ enum FixtureHarness {
         var failRun: Bool?
         /// [R7] 自动点一次「继续」（真实 resumeGeneration）。
         var resume: Bool?
+        /// [R8] 注入失败时用的文案（默认"网络中断"），用于触发不同分类（401/超时）。
+        var failRunText: String?
+        /// [R8] 自动点一次「停止」（验证"停止不是错误"）。
+        var stopAfterSend: Bool?
         var longCount: Int?
         /// [P1] 程序化滚动测量窗口：按 runloop 节拍滚 `perfSteps` 步（默认 120 步 × 24pt），
         /// 用 `FramePacer` 采帧，然后截图。**只测不改**：不调整任何布局/滚动参数。
@@ -212,8 +216,15 @@ enum FixtureHarness {
             }
             if let text = cfg.sendText, !text.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                    if cfg.failRun == true { FaultInjection.pendingRunFailure = "（注入）网络中断" }
+                    if cfg.failRun == true {
+                        FaultInjection.pendingRunFailure = cfg.failRunText ?? "（注入）网络中断"
+                    }
                     NotificationCenter.default.post(name: sendTextNotification, object: text)
+                    if cfg.stopAfterSend == true {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            NotificationCenter.default.post(name: stopRunNotification, object: nil)
+                        }
+                    }
                     AppLogger.shared.warn("[Fixture] 已注入发送：\(text.prefix(20)) failRun=\(cfg.failRun == true)", category: category)
                 }
             }
@@ -331,6 +342,8 @@ enum FixtureHarness {
     static let sendTextNotification = Notification.Name("fixture.sendText")
     /// [R7 回归] 让 ChatView 触发一次真实「继续」（走 resumeGeneration）。
     static let resumeNotification = Notification.Name("fixture.resume")
+    /// [R8] 让 ChatView 触发一次「停止」（验证 stopped ≠ error）。
+    static let stopRunNotification = Notification.Name("fixture.stopRun")
     static let presentSubagentNotification = Notification.Name("fixture.presentSubagent")
 
     static func takePendingSubagent() -> SubagentConversation? {
