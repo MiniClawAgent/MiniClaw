@@ -168,6 +168,18 @@ struct DeveloperOptionsView: View {
             // 胶囊形态已按 §11-2 删除，关掉它也没有可回退的画法 ⇒ 开关同步移除（暂定决策 D3）。
 
             Section {
+                NavigationLink {
+                    RenderDiagnosticsView()
+                } label: {
+                    Label("渲染诊断", systemImage: "waveform.path.ecg")
+                }
+                Text("行数/测量次数/缓存命中率/最大偏差/最近 50 条 [Row]，并可导出 render-health.json。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } header: {
+                Text("渲染")
+            }
+
+            Section {
                 if dumpFiles.isEmpty {
                     Text("还没有转储。开启上面的开关后，发一条消息就会生成。")
                         .font(.footnote)

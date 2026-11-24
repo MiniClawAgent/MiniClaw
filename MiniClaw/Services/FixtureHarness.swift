@@ -48,6 +48,8 @@ enum FixtureHarness {
         var matrix: Bool?
         /// [B4] 子代理页夹具：打开会话后自动弹出子代理详情页，用于该页的像素基线。
         var subagent: Bool?
+        /// [C1] 渲染诊断页夹具：打开会话后自动弹出「渲染诊断」页，用于验收"页面与 JSON 同源"。
+        var diagnostics: Bool?
     }
 
     private static var config: Config?
@@ -132,6 +134,13 @@ enum FixtureHarness {
                 return
             }
             appState.selectedSession = session
+            // [C1] 诊断页夹具：先让会话跑起来产生样本，再弹页并截窗口。
+            if cfg.diagnostics == true {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                    NotificationCenter.default.post(name: presentDiagnosticsNotification, object: nil)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { captureWindow(reason: "diagnostics") }
+                }
+            }
             // [B4] 子代理页夹具：等 ChatView 挂上 `onReceive` 再发通知，然后延时截图。
             if cfg.subagent == true {
                 pendingSubagent = buildSubagentFixture()
@@ -177,6 +186,8 @@ enum FixtureHarness {
 
     /// ChatView 取走待弹出的子代理会话（一次性）。
     private(set) static var pendingSubagent: SubagentConversation?
+    /// [C1] 诊断页弹出通知（ChatView 监听）。
+    static let presentDiagnosticsNotification = Notification.Name("fixture.presentDiagnostics")
     static let presentSubagentNotification = Notification.Name("fixture.presentSubagent")
 
     static func takePendingSubagent() -> SubagentConversation? {

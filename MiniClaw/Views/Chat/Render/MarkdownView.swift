@@ -113,21 +113,25 @@ final class MarkdownRenderCache {
     /// 消费方"命中"语义 = 存在**非空**的有效渲染结果。
     func cachedAttributed(for key: String) -> NSAttributedString? {
         guard let entry = entries[key], let attr = entry.attributed, attr.length > 0 else {
+            RenderHealth.shared.noteCache(hit: false)
             Self.cacheLogger.info("[RC] MISS-ATT key=\(key)")
             return nil
         }
+        RenderHealth.shared.noteCache(hit: true)
         logHit("ATT",key: key)
         return attr
     }
 
     func cachedHeight(for key: String, width: Int) -> CGFloat? {
         guard let h = entries[key]?.heights[width]?.height else {
+            RenderHealth.shared.noteCache(hit: false)
             #if DEBUG
             Self.noteM6(width: width, hit: false)
             #endif
             Self.cacheLogger.info("[RC] MISS-H key=\(key) w=\(width)")
             return nil
         }
+        RenderHealth.shared.noteCache(hit: true)
         #if DEBUG
         Self.noteM6(width: width, hit: true)
         #endif
@@ -1245,6 +1249,9 @@ struct MarkdownView: UIViewRepresentable {
     }
 
     static func ctFramesetterHeight(for attrStr: NSAttributedString,width: CGFloat) -> CGFloat {        guard attrStr.length>0,width>0 else { return 0 }
+        // [C1] CT 快路径也是"一次测量"。§10 的 `measurements` 要能反映总开销，
+        // 不能只统计 TextKit 那一条（此前这一路完全不计，诊断页上显示 0 是假象）。
+        RenderHealth.shared.noteMeasure()
         let framesetter = CTFramesetterCreateWithAttributedString(attrStr)
         let constraint = CGSize(width: width,height: .greatestFiniteMagnitude)
         let size = CTFramesetterSuggestFrameSizeWithConstraints(

@@ -58,6 +58,8 @@ enum RowMeasure {
 
     /// 每次测量都调一次：若此刻正在滚动，记一条告警并累加。
     @MainActor static func noteMeasure() {
+        // [C1] 全局测量计数进健康画像（不依赖滚动状态；滚动期的那份另有计数）。
+        RenderHealth.shared.noteMeasure()
         guard isScrolling else { return }
         measureCountWhileScrolling += 1
         if measureCountWhileScrolling <= 10 || measureCountWhileScrolling % 50 == 0 {
@@ -71,6 +73,9 @@ enum RowMeasure {
         if isScrolling { isScrolling = false }
         AppLogger.shared.warn("[ScrollMeasure] 本次滚动期测量次数=\(measureCountWhileScrolling)",
                               category: "RenderMeasure")
+        // [C1] §10 的 `[Scroll]` 行（same data as render-health.json）
+        RenderHealth.shared.noteScroll(measure: measureCountWhileScrolling,
+                                       drops: RenderHealth.shared.counters.scrollDrops)
         measureCountWhileScrolling = 0
     }
 }

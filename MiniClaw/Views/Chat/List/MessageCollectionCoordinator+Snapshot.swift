@@ -424,6 +424,8 @@ extension MessageCollectionView.Coordinator {
             dataSource.apply(snapshot,animatingDifferences: false)
             (viewController?.collectionView as? NoAnimationCollectionView)?.isApplyingSnapshot = false
             viewController?.collectionView.setNeedsLayout()
+            // [C1 · §10] 行数进健康画像（`render-health.json` 的 rows）。
+            RenderHealth.shared.noteSnapshot(rows: snapshot.itemIdentifiers.count)
 
             // [2026-11-21] 队列接续时 isProcessing 可能 true→true（旧轮结束与新轮启动发生在同一
             // runloop，Combine 的 removeDuplicates 把这次翻转吞掉）⇒ updateLastCellBridge 不触发

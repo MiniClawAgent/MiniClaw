@@ -45,6 +45,8 @@ struct ChatView: View {
     // 用量数据仍由全局 `ContextUsageStore` 承载（syncContextSnapshot 继续写它），用量页照常读取。
     // 子代理（general-purpose-2）穷尽排查确认：菜单内容与标题依赖均非元凶，唯此延迟状态写入是。
     @State private var activeSubagentConversation: SubagentConversation? = nil
+    /// [C1] 渲染诊断页（仅夹具/调试用；正式入口在 设置 → 关于 → 开发者选项）。
+    @State private var showRenderDiagnostics = false
     /// 长按胶囊待确认关闭的子代理（弹二次确认框；确认才走 SubagentLifecycle.close）。
     @State private var pendingRemoveSubagent: SubagentCard? = nil
     @State private var lastMessageID: UUID?
@@ -988,7 +990,21 @@ struct ChatView: View {
                 activeSubagentConversation = conv
             }
         }
+        // [C1] 诊断页夹具
+        .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.presentDiagnosticsNotification)) { _ in
+            showRenderDiagnostics = true
+        }
         #endif
+        .sheet(isPresented: $showRenderDiagnostics) {
+            NavigationStack {
+                RenderDiagnosticsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { showRenderDiagnostics = false }
+                        }
+                    }
+            }
+        }
         .sheet(isPresented: Binding(
             get: { browserURL != nil },
             set: { if !$0 {

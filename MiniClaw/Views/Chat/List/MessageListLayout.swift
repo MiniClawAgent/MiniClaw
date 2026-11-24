@@ -222,6 +222,7 @@ public final class MessageListLayout: UICollectionViewLayout {
             Self.noteSetEntryRejected(index: index, source: source, height: height,
                                       reason: "priority", existing: existing)
             #endif
+            RenderHealth.shared.noteWriteRejected(streamingShrink: false)
             return false
         }
         // [2026-09-09 NaN 治理·单一入口闸门] 高度必须是**有限非负值**。
@@ -250,6 +251,7 @@ public final class MessageListLayout: UICollectionViewLayout {
            source != .measured,
            let existing = currentEntry(at: index),
            height < existing.height {
+            RenderHealth.shared.noteWriteRejected(streamingShrink: true)
             return false
         }
         guard height.isFinite, height >= 0 else {
@@ -773,6 +775,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 #endif
             } else {
                 dropped += 1
+                RenderHealth.shared.noteDeferredDropped()
             }
         }
         if !detail.isEmpty || dropped>0 {
@@ -1074,7 +1077,22 @@ public final class MessageListLayout: UICollectionViewLayout {
         #if DEBUG
         Self.notePLAFMeasuredWrite()
         #endif
+        // [C1 · §10] 行级对账样本：plan（布局给的高度）vs rendered（屏上实测）。
+        // 只在**实测写回成功**时记一条，才能保证 plan/rendered 是同一行的同一轮。
+        let planH = oldH
+        let planProv = currentEntry(at: index)?.provenance ?? currentEntry(at: index)?.source.rawValue ?? "-"
         let measuredEntryOK = setEntry(newH, source: .measured, at: index)
+        if measuredEntryOK {
+            let key = contentKey(at: index) ?? "-"
+            RenderHealth.shared.noteRow(
+                id: String(key.prefix(24)),
+                kind: String(key.prefix(2)),
+                plan: planH,
+                rendered: newH,
+                prov: planProv,
+                gen: RenderHealth.shared.currentGeneration,
+                cache: (planProv.contains("unifiedCache") || planProv.contains("memo")) ? "hit" : "miss")
+        }
         if measuredEntryOK, let firedKey = contentKey(at: index) {
             // [P3] 标记已对账：同一内容键不再重复测量（滚动期保持冻结）。
             reconciledKeys.insert(firedKey)

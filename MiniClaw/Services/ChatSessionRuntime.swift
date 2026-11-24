@@ -89,6 +89,7 @@ final class ChatSessionRuntime: ObservableObject, @MainActor Identifiable {
     private lazy var streamPipeline = StreamPipeline(window: 0.1) { [weak self] snap in
         guard let self else { return }
         self.lastStreamGeneration = snap.generation
+        RenderHealth.shared.noteGeneration(snap.generation)
         self.commitReasoningBuffer()
         self.commitStreamBuffer()
     }
