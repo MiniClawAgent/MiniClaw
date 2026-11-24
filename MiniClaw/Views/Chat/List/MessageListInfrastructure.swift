@@ -251,150 +251,6 @@ public final class MessageListViewController: UIViewController {
 final class NoAnimationCollectionView: UICollectionView {
     var isApplyingSnapshot = false
 
-    #if DEBUG
-    // [Stage 2 · 症状 1 · M19] 显示态重叠观测的状态（只观测，不参与任何判定）。
-    // 计数口径 = **layout pass 数**（不是"打了几条日志"）：诊断的对象是"某个 pass 的显示态"，
-    // 而瞬时窗口只有一个 pass（≈16ms）⇒ 必须按 pass 记，否则看不出"偶发"还是"常态"。
-    private static var m19Passes = 0
-    private static var m19OverlapPasses = 0
-    private static var m19ContentOverPasses = 0
-    private static var m19ClipOffPasses = 0
-    /// [M19v2] A/D 两型"内容与帧不匹配"的 pass 计数（每 pass 采，见函数内说明）。
-    private static var m19AShapePasses = 0
-    private static var m19DShapePasses = 0
-    /// [2026-09-17] A 型按"流式 cell / 终态 cell"分开的**总命中次数**（不是 pass 数）。
-    private static var m19AStreamingTotal = 0
-    private static var m19ATerminalTotal = 0
-    private static var m19LastLogAt: CFAbsoluteTime = 0
-    /// 「全 0」读数自己的节流时间戳与计数（见函数末尾说明：沉默不是证据）。
-    private static var m19CleanLogAt: CFAbsoluteTime = 0
-
-    /// [Stage 2 · 症状 1 · M19] **显示态**判据：cell 帧彼此是否相交 + 内容是否高过自己的帧
-    /// + 裁剪是否真的开着（三问一次答完，见 `layoutSubviews` 内的说明）。
-    ///
-    /// ⚠️ **初版有一个结构性缺陷，此处已修**：初版把 1s 节流放在函数**入口**
-    /// （`guard now-m19LastLogAt >= 1.0 else { return }`）⇒ 它节流的是**采样**，不是**日志**。
-    /// 而症状 1 的窗口是"某一次提交与它之后那次属性应用之间"，约**一个 layout pass（≈16ms）**
-    /// ⇒ 1s 采样**结构上不可能**采到它，于是初版读数里的 `内容超高=0` 是**无信息的 0**。
-    /// 这正是本会话反复出现的同一类错误（探针必须量到那个会随现象变化的量/时刻）。
-    /// 故现结构为：**廉价的 cell×cell 相交与裁剪判定每 pass 必采**（O(n log n)，n≈可见 cell 数），
-    /// 只把**较贵**的"逐 cell 走子树取正文 view"留给要打日志的那些 pass。
-    static func diagnoseDisplayedFrames(_ cv: UICollectionView) {
-        let cells = cv.visibleCells
-        guard cells.count > 1 else { return }
-        m19Passes &+= 1
-
-        // ① 逐对相邻帧相交（按 minY 排序后只需比相邻——帧若不单调，最坏值仍会被捕获）
-        //    ＋ ③ 裁剪是否真的开着（一次布尔读，同样每 pass 采）
-        var worstOverlap: CGFloat = 0
-        var worstPair = "—"
-        var clipOff = 0
-        let sorted = cells.compactMap { c -> (UICollectionViewCell,IndexPath)? in
-            guard let ip = cv.indexPath(for: c) else { return nil }
-            return (c,ip)
-        }.sorted { $0.0.frame.minY < $1.0.frame.minY }
-        for i in 0..<sorted.count where !sorted[i].0.contentView.clipsToBounds { clipOff += 1 }
-        if sorted.count > 1 {
-            for i in 1..<sorted.count {
-                let ov = sorted[i-1].0.frame.maxY - sorted[i].0.frame.minY
-                if ov > worstOverlap {
-                    worstOverlap = ov
-                    worstPair = "#\(sorted[i-1].1.item)(maxY=\(String(format: "%.0f", sorted[i-1].0.frame.maxY)))×#\(sorted[i].1.item)(minY=\(String(format: "%.0f", sorted[i].0.frame.minY)))"
-                }
-            }
-        }
-        let overlapHit = worstOverlap > 0.5
-        if overlapHit { m19OverlapPasses &+= 1 }
-        if clipOff > 0 { m19ClipOffPasses &+= 1 }
-
-        // [M19v2 2026-09-17] **A/D 两型"内容与帧不匹配"每 pass 必采**（O(1)/cell，纯 cell 本地状态）。
-        // 初版把"内容高过帧"的判定放在"要打日志的 pass"里 ⇒ 与它自己的采样节流是同一个毛病
-        //（瞬时窗口≈一个 layout pass，仍会漏）。改用 cell 上本来就有的量后，可以每 pass 采：
-        //   · **A 型**：`lastCalcH`（cell 自测需要的高度）> `cell.bounds.height` ⇒ 帧比需要更矮；
-        //   · **D 型**：`engineTextHeight`（引擎实测文本高）> `committedTextHeight`（已提交的文本高）
-        //     ⇒ 引擎认为正文更高，而 cell 只提交了更少（frame 跟不上）。
-        var shortWorst: CGFloat = 0
-        var shortIdx = -1
-        var aShapePasses = 0
-        var dShapePasses = 0
-        var aStreaming = 0
-        var aTerminal = 0
-        var dWorst: CGFloat = 0
-        var dIdx = -1
-        for (cell,ip) in sorted {
-            guard let c = cell as? SelfSizingCell else { continue }
-            let snap = c.debugSizingSnapshot
-            if let need = snap.lastCalcH,need-cell.bounds.height > 1 {
-                aShapePasses &+= 1
-                // [2026-09-17 拆分] A 型必须**按"该 cell 是不是流式 cell"分开计**：
-                // 首轮机 A帧短=299/3726(8%) 但 D引擎高=0，两者是同一现象（引擎测量领先于提交）的
-                // 两侧；而流式期"引擎领先"是**设计内**的（下一帧由 PLAF 提交），非流式期才是缺陷。
-                // 不拆开就永远只是"推断"，拆开即成为结论。
-                if (cv.collectionViewLayout as? MessageListLayout)?.isStreamingCell(ip.item) == true {
-                    aStreaming &+= 1
-                } else {
-                    aTerminal &+= 1
-                }
-                if need-cell.bounds.height > shortWorst {
-                    shortWorst = need-cell.bounds.height
-                    shortIdx = ip.item
-                }
-            }
-            if snap.engineTextValid,snap.engineTextHeight > 1,
-               snap.committedTextHeight > 1,
-               snap.engineTextHeight-snap.committedTextHeight > 1 {
-                dShapePasses &+= 1
-                if snap.engineTextHeight-snap.committedTextHeight > dWorst {
-                    dWorst = snap.engineTextHeight-snap.committedTextHeight
-                    dIdx = ip.item
-                }
-            }
-        }
-        if aShapePasses > 0 { m19AShapePasses &+= 1 }
-        m19AStreamingTotal &+= aStreaming
-        m19ATerminalTotal &+= aTerminal
-        if dShapePasses > 0 { m19DShapePasses &+= 1 }
-
-        let now = CFAbsoluteTimeGetCurrent()
-        let cleanDue = now-m19CleanLogAt >= 5.0
-        // 只在"要打日志的那些 pass"才做较贵的子树遍历（其余 pass 已采到全部廉价判据）。
-        let needDetail = overlapHit || clipOff > 0 || aShapePasses > 0 || dShapePasses > 0 || cleanDue
-        var worstOver: CGFloat = 0
-        var worstOverIdx = -1
-        var detail: [String] = []
-        if needDetail {
-            for (cell,ip) in sorted {
-                guard let tv = SelfSizingCell.debugFirstMarkdownTextView(in: cell.contentView) else { continue }
-                let need = tv.contentSize.height+SelfSizingCell.assistantBlockVerticalChrome
-                let over = need-cell.bounds.height
-                if over > 1 {
-                    if over > worstOver { worstOver = over; worstOverIdx = ip.item }
-                    if detail.count < 4 {
-                        detail.append("#\(ip.item) 需\(String(format: "%.0f", need))>帧\(String(format: "%.0f", cell.bounds.height)) Δ+\(String(format: "%.0f", over)) tvOff=\(String(format: "%.0f", tv.contentOffset.y))")
-                    }
-                }
-            }
-            if worstOver > 1 { m19ContentOverPasses &+= 1 }
-        }
-
-        let phase = cv.isDragging ? "drag" : (cv.isDecelerating ? "decel" : "idle")
-        let streamIdx = (cv.collectionViewLayout as? MessageListLayout)?.streamingCellIndex.map(String.init) ?? "—"
-        let acc = "累计(pass口径) 采样\(m19Passes) 重叠\(m19OverlapPasses) A帧短\(m19AShapePasses) D引擎高\(m19DShapePasses) 超高\(m19ContentOverPasses) clipOff\(m19ClipOffPasses) ‖ A型拆分 流式\(m19AStreamingTotal) 终态\(m19ATerminalTotal)"
-
-        // [M19 补强] **干净的读数也必须可关闭假设**：`全 0` 时若一行不打，日志里"没有 M19"
-        // 就既可能"真不重叠"、也可能"根本没采样到"（M18 首轮机踩过同一个坑，见 §10.2）。
-        // 非 0 ⇒ 1s 节流打 warn；全 0 ⇒ 5s 节流打 info。两者都进白名单类别 ⇒ 真机可验收。
-        if !overlapHit, worstOver <= 1, clipOff == 0, aShapePasses == 0, dShapePasses == 0 {
-            guard cleanDue else { return }
-            m19CleanLogAt = now
-            AppLogger.shared.info("[Stage0][M19] 显示态 cell重叠=0 内容超高=0 clipOff=0/\(sorted.count) A帧短=0 D引擎高=0 scroll=\(phase) streaming=\(streamIdx) \(acc) — 本 pass 显示态无重叠/无溢出", category: "ChatList.CellMetrics")
-            return
-        }
-        guard now-m19LastLogAt >= 1.0 else { return }
-        m19LastLogAt = now
-        AppLogger.shared.warn("[Stage0][M19] 显示态 cell重叠=\(String(format: "%.1f", worstOverlap))pt @\(worstPair) ‖ 内容超高=\(String(format: "%.1f", worstOver))pt @idx\(worstOverIdx) ‖ clipOff=\(clipOff)/\(sorted.count) ‖ A帧短=\(aShapePasses)个 最坏+\(String(format: "%.1f", shortWorst))pt @idx\(shortIdx) ‖ D引擎高=\(dShapePasses)个 最坏+\(String(format: "%.1f", dWorst))pt @idx\(dIdx) ‖ \(detail.joined(separator: " | ")) ‖ \(acc) scroll=\(phase) streaming=\(streamIdx) — 症状 1/2 的**直接判据**", category: "ChatList.CellMetrics")
-    }
-    #endif
 
     // [2026-09-13 死代码清理] 原处有 `var streamingGrowAnimationEnabled = true`：
     // 全库仅「此处声明 + 下方读取」两处，**无任何写入点** ⇒ 恒真、永不可配 —— 是死开关。
@@ -421,10 +277,6 @@ final class NoAnimationCollectionView: UICollectionView {
     /// 既有 `[WatchdogProbe][cv-bounds]` 只在**尺寸**变化时打；**位置**变化不打 —— 而
     /// 「整屏内容一起小幅上下弹」正是「CV 自身被移动」的典型表现（尺寸不变、位置在动）。
 
-    #if DEBUG
-    private var lastBounds: CGSize = .zero
-    private static let watchdogProbe = AppLogger(category: "ChatList.Watchdog")
-    #endif
 
     override func layoutSubviews() {
 
@@ -434,17 +286,6 @@ final class NoAnimationCollectionView: UICollectionView {
         }
         guard window != nil else { return }
 
-        #if DEBUG
-        let newSize = bounds.size
-        let widthChanged = abs(newSize.width-lastBounds.width)>0.5
-        let heightChanged = abs(newSize.height-lastBounds.height)>0.5
-        if widthChanged || heightChanged {
-            let visibleCount = visibleCells.count
-            Self.watchdogProbe.info("[WatchdogProbe][cv-bounds] \(widthChanged ? "W" : " ")\(heightChanged ? "H" : " ") old=\(Int(lastBounds.width))x\(Int(lastBounds.height)) new=\(Int(newSize.width))x\(Int(newSize.height)) visibleCells=\(visibleCount) tracking=\(isTracking ? 1 : 0) decel=\(isDecelerating ? 1 : 0)")
-            lastBounds = newSize
-        }
-        let t0 = CFAbsoluteTimeGetCurrent()
-        #endif
 
         #if DEBUG
         // [Stage 2 · 症状 1 · M19] **屏上 cell 帧彼此之间的重叠**（只观测）。
@@ -463,11 +304,9 @@ final class NoAnimationCollectionView: UICollectionView {
         // 同时验证 §2.7.2 被当作**证明**用的那条假设：「`contentView.clipsToBounds = true`
         // ⇒ 内容不可能溢出 cell ⇒ 几何路径整条关闭」。若实测 `clip=0`，则该证明塌掉，
         // 而"文字盖住上方工具指示器"就有了直接的几何解释。
-        // [2026-11-22 阶段 5] 探针默认关：M19 每 pass 必采（含逐 cell 遍历），只在
-        // 诊断开关打开时运行，避免 DEBUG 包常态开销（基线 §5 记录它是卡顿来源之一）。
-        if ScrollMetricsRecorder.shared.isEnabled {
-            defer { Self.diagnoseDisplayedFrames(self) }
-        }
+        // [C2c · 2026-11-24] 此处原有 M19「显示态 cell×cell 重叠」探针（`defer` 在
+        // `layoutSubviews` 所有出口采样，逐 cell 遍历）。它是 DEBUG 包卡顿来源之一，已删除；
+        // 屏上重叠若再出现，用 §10 的 `[Row]` 样本 + 新探针重新定位。
         #endif
 
         // Animate ONLY while a message is actively
@@ -531,12 +370,6 @@ final class NoAnimationCollectionView: UICollectionView {
             }
         }
 
-        #if DEBUG
-        let elapsed = (CFAbsoluteTimeGetCurrent()-t0)*1000
-        if elapsed >= 200 {
-            Self.watchdogProbe.warning("[WatchdogProbe][cv-layout] slow layoutSubviews elapsed=\(String(format: "%.1f", elapsed))ms visibleCells=\(visibleCells.count) bounds=\(Int(newSize.width))x\(Int(newSize.height)) widthChanged=\(widthChanged ? 1 : 0)")
-        }
-        #endif
     }
 
     override func scrollRectToVisible(_ rect: CGRect,animated: Bool) {
@@ -913,44 +746,6 @@ class SelfSizingCell: UICollectionViewCell {
         return nil
     }
 
-    #if DEBUG
-    /// [Stage 2 · 症状 1 · M19] 供**集合视图**在"属性已应用之后"取该 cell 的正文视图（只读）。
-    /// 上面那个 `firstMarkdownTextView` 是 private 实例方法，集合视图拿不到；
-    /// 这里给一个同实现的外部入口，避免为探针去放宽生产方法可见性或复制一份遍历逻辑。
-    static func debugFirstMarkdownTextView(in root: UIView) -> MarkdownTextView? {
-        var queue: [UIView] = [root]
-        var head = 0
-        while head < queue.count {
-            let v = queue[head]
-            head += 1
-            if let tv = v as? MarkdownTextView { return tv }
-            queue.append(contentsOf: v.subviews)
-        }
-        return nil
-    }
-
-    /// [Stage 2 · 症状 2 · M19v2] **每 pass 可用的 O(1) 自 sizing 快照**（只读）。
-    ///
-    /// 为什么要它：M19 初版判"内容高过帧"要走一遍子树找正文视图（较贵），所以只在打日志的 pass 算
-    /// ⇒ 瞬时窗口（≈一个 layout pass）仍然漏判。而"细胞自己认为需要多高"这件事**cell 上本来就有**：
-    ///   · `lastCalcH`（`preferredLayoutAttributesFitting` 算出的 cell 高）对 `cell.bounds.height`
-    ///     ⇒ **A 型**（cell 的帧比它自己测出的需要更矮）；
-    ///   · `engineTextHeight`（引擎实测文本高）对 `committedTextHeight`（已提交给 cell 的文本高）
-    ///     ⇒ **D 型**（引擎认为正文更高，而 cell 只提交了更少）。
-    /// 两个比较都是常数代价 ⇒ 可以**每 pass 采**，不必再节流到日志节奏。
-    ///
-    /// ⚠️ **D 型必须要求 `committedTextHeight > 1`**（首次上机 2026-09-17 11:38 的假阳教训）：
-    /// 未提交过的 cell（首测、`[CellSize] FIRST-MEASURE SKIP`）其 `committedTextHeight == 0`，
-    /// 于是 `engineTextHeight − 0` 必然是一个很大的正数 ⇒ 假阳。真机对照两行同 idx 同数值：
-    ///   `[CellSize] FIRST-MEASURE SKIP #2 cellH=355.3 newH=351.3 idx=15`
-    ///   `[Stage0][M19] … D引擎高=1个 最坏+351.3pt @idx15`
-    /// 而 `351.3 = 355.3 − 4(chrome)` ⇒ **两者本来就一致**，纯属缺省值被当成缺陷。
-    /// 教训与 M18/M19 同族：**探针不能在"未初始化/未发生"的状态上判定**。
-    var debugSizingSnapshot: (lastCalcH: CGFloat?,engineTextValid: Bool,
-                              engineTextHeight: CGFloat,committedTextHeight: CGFloat) {
-        (lastCalcH,engineTextValid,engineTextHeight,committedTextHeight)
-    }
-    #endif
 
     override func preferredLayoutAttributesFitting(
         _ layoutAttributes: UICollectionViewLayoutAttributes

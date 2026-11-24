@@ -514,20 +514,6 @@ final class MarkdownNSRenderer: @unchecked Sendable {
         let blockId: UUID?
     }
     private var blockMemo: [BlockNode: BlockMemoEntry] = [:]
-    #if DEBUG
-    private var memoHit = 0
-    private var memoMissNew = 0
-    private var memoMissBlockId = 0
-    private var memoStored = 0
-    private var memoHasAttachment = 0
-    private var aggN = 0
-    private var aggTotalMs = 0.0
-    private var aggBlockMs = 0.0
-    private var aggMergeMs = 0.0
-    private var aggWorstMs = 0.0
-    private var aggLastLogAt: CFAbsoluteTime = 0
-    #endif
-
     private static func ms(_ v: Double) -> String { String(format: "%.1f", v) }
 
     func render(blocks: [BlockNode]) -> NSAttributedString {
@@ -545,10 +531,6 @@ final class MarkdownNSRenderer: @unchecked Sendable {
         let elapsed = (t2-t0)*1000
         let blockMs = (t1-t0)*1000
         let mergeMs = (t2-t1)*1000
-
-        #if DEBUG
-        logAggregateIfDue(elapsed: elapsed,blockMs: blockMs,mergeMs: mergeMs)
-        #endif
 
         if elapsed >= 20 || tableIndex>0 {
             let level = elapsed >= 100 ? "🔥" : ""
@@ -570,29 +552,14 @@ final class MarkdownNSRenderer: @unchecked Sendable {
     private func renderTopLevelBlock(_ block: BlockNode) -> RenderedBlock {
         if let e = blockMemo[block] {
             if e.blockId == blockId {
-                #if DEBUG
-                memoHit += 1
-                #endif
                 return e.rendered
             }
-            #if DEBUG
-            memoMissBlockId += 1
-            #endif
         } else {
-            #if DEBUG
-            memoMissNew += 1
-            #endif
         }
         let rendered = renderBlock(block,listDepth: 0,quoteDepth: 0)
         if Self.containsAttachment(rendered.attributed) {
-            #if DEBUG
-            memoHasAttachment += 1
-            #endif
         } else {
             blockMemo[block] = BlockMemoEntry(rendered: rendered,blockId: blockId)
-            #if DEBUG
-            memoStored += 1
-            #endif
         }
         return rendered
     }
@@ -607,30 +574,8 @@ final class MarkdownNSRenderer: @unchecked Sendable {
         return found
     }
 
-    #if DEBUG
-    /// [Stage 4] **本渲染器**的累计成本 + memo 归因，5s 节流打 `warn`。
-    /// 为什么必须要它：`[M7]` 只覆盖 `renderMarkdownBlocks`（throwaway renderer）那一路，
-    /// 而真正跑流式的是**复用渲染器**这一路 —— 它的会话累计成本此前**无处可见**。
-    private func logAggregateIfDue(elapsed: Double,blockMs: Double,mergeMs: Double) {
-        aggN += 1
-        aggTotalMs += elapsed
-        aggBlockMs += blockMs
-        aggMergeMs += mergeMs
-        if elapsed > aggWorstMs { aggWorstMs = elapsed }
-        let now = CFAbsoluteTimeGetCurrent()
-        // [降噪 2026-09-17] 首次调用只初始化时间戳：**一次性（throwaway）渲染器占多数**，
-        // 若每条都打，探针自己就成了新的噪声源（实测 40 行/40 秒，占新会话日志 27%）。
-        if aggLastLogAt == 0 { aggLastLogAt = now }
-        guard aggN > 1 else { return }              // 只报"被复用"的渲染器 —— 那才是流式路径
-        guard now-aggLastLogAt >= 5.0 else { return }
-        aggLastLogAt = now
-        let rId = String(ObjectIdentifier(self).hashValue&0xFFFFFF,radix: 16)
-        let mid = messageId?.uuidString.prefix(8) ?? "?"
-        let total = memoHit+memoMissNew+memoMissBlockId
-        let pct = total > 0 ? Double(memoHit)/Double(total)*100 : 0
-        Self.rendererLogger.warn("[RNDΣ] rnd=\(rId) mid=\(mid) n=\(aggN) 合计=\(Self.ms(aggTotalMs))ms 逐块=\(Self.ms(aggBlockMs))ms 合并=\(Self.ms(aggMergeMs))ms worst=\(Self.ms(aggWorstMs))ms ‖ memo hit=\(memoHit) miss新=\(memoMissNew) miss换id=\(memoMissBlockId) 含附件=\(memoHasAttachment) 命中率=\(Self.ms(pct))% 表=\(blockMemo.count)")
-    }
-    #endif
+    // [C2c · 2026-11-24] 此处原有 [RNDΣ] 累计成本/memo 归因探针（5s 节流 warn）。
+    // 它和 §10 的 RenderHealth 指标重复，且只在 DiagnosticsGate 打开时才统计 ⇒ 删除。
 
     fileprivate static let rendererLogger = AppLogger(category: "MarkdownRenderer")
 
@@ -1384,92 +1329,13 @@ final class MarkdownNSRenderer: @unchecked Sendable {
 //   是常见情形，不是罕见路径。
 //   收益侧也不成立：表格 MISS 的实际开销（`computeLayout`）已由进程级
 //   `TableAttachment.sharedLayoutCache` 承担，重建 TableAttachment 实例本身很廉价。
-#if DEBUG
-/// [Stage 4 · 准入度量 M7] **全量 render 的频次与耗时**（计划 §3.1 M7）。
-///
-/// 为什么补它：Stage 4 的候选 **S4.5「Bridge 同步渲染复用 renderer」**要求
-/// 「该项成本 ≥100ms/会话 或 ≥10% 累计」，而这个量此前**从未被度量**（M7 是计划里的"待测项"）。
-/// 本探针只统计本函数 —— 它**每次调用都 new 一个 `MarkdownNSRenderer`**（注释自述：
-/// `mid=?` 即 throwaway renderer），正是 S4.5 要消除的那个开销。
-/// 5s 节流打 `warn`（不受控制台白名单限制）。**不统计 `MarkdownView.rendererCache` 那一路**
-/// （复用路径的成本特征不同，混在一起会互相掩盖）。
-@MainActor
-enum BridgeRenderProbe {
-    // [2026-09-17 细化] 原探针只记「总耗时」，回答不了「2.1s 花在构造还是渲染、是否随内容增大」。
-    // 现拆成 ctor / render 两段，并按**产物长度**分档。日志只加两类，避免把日志量推得更高：
-    //   ① 5s 节流的周期行（含分档直方图 + 最慢 5 个样本）
-    //   ② **单次 >200ms 的慢样本**立即打点（首 40 条 + 每次刷新最坏值）
-    private static var count = 0
-    private static var totalCtorMs = 0.0
-    private static var totalRenderMs = 0.0
-    private static var worstCtorMs = 0.0
-    private static var worstRenderMs = 0.0
-    private static var worstTotalMs = 0.0
-    private static var lastLogAt: CFAbsoluteTime = 0
-    private static var slowLogged = 0
-
-    /// 产物长度分档上界；最后一档表示「大于最后一档」。
-    private static let bucketEdges = [256, 1024, 4096, 16384]
-    private static var bucketN = [Int](repeating: 0, count: 5)
-    private static var bucketMs = [Double](repeating: 0, count: 5)
-
-    /// 只保留最慢的 5 个样本 —— 本探针要的是**定位最坏单次**，不是流水账。
-    private static var slow: [(len: Int, blk: Int, ctor: Double, render: Double, total: Double)] = []
-
-    private static func fmt(_ v: Double) -> String { String(format: "%.1f", v) }
-
-    private static func bucketIndex(_ len: Int) -> Int {
-        for (i, e) in bucketEdges.enumerated() where len <= e { return i }
-        return bucketEdges.count
-    }
-
-    static func note(ctorMs: Double, renderMs: Double, blocks: Int, length: Int) {
-        guard DiagnosticsGate.isEnabled else { return }
-        count &+= 1
-        totalCtorMs += ctorMs
-        totalRenderMs += renderMs
-        if ctorMs > worstCtorMs { worstCtorMs = ctorMs }
-        if renderMs > worstRenderMs { worstRenderMs = renderMs }
-        let total = ctorMs + renderMs
-        let isNewWorst = total > worstTotalMs
-        if isNewWorst { worstTotalMs = total }
-        let bi = bucketIndex(length)
-        bucketN[bi] += 1
-        bucketMs[bi] += total
-
-        if total > 200, slowLogged < 40 || isNewWorst {
-            slowLogged += 1
-            slow.append((length, blocks, ctorMs, renderMs, total))
-            slow.sort { $0.total > $1.total }
-            if slow.count > 5 { slow.removeLast() }
-            AppLogger.shared.warn("[Stage0][M7b] 慢样本 ctor=\(fmt(ctorMs))ms render=\(fmt(renderMs))ms total=\(fmt(total))ms len=\(length) blk=\(blocks)", category: "MarkdownSTF")
-        }
-
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now-lastLogAt >= 5.0 else { return }
-        lastLogAt = now
-        let hist = (0..<bucketN.count).map { i -> String in
-            let label = i < bucketEdges.count ? "≤\(bucketEdges[i])" : ">\(bucketEdges[bucketEdges.count-1])"
-            return "\(label):n=\(bucketN[i])/\(fmt(bucketMs[i]))ms"
-        }.joined(separator: " ")
-        let slowDesc = slow.isEmpty ? "无" : slow.map { "len=\($0.len),blk=\($0.blk),ctor=\(fmt($0.ctor)),render=\(fmt($0.render))" }.joined(separator: " | ")
-        AppLogger.shared.warn("[Stage0][M7] 同步 render（Stage 4·S4.5 准入判据）n=\(count) total=\(fmt(totalCtorMs+totalRenderMs))ms avg=\(fmt((totalCtorMs+totalRenderMs)/Double(max(count,1))))ms worst=\(fmt(worstTotalMs))ms ‖ 拆分 ctor累计=\(fmt(totalCtorMs))ms worst=\(fmt(worstCtorMs))ms ｜ render累计=\(fmt(totalRenderMs))ms worst=\(fmt(worstRenderMs))ms ‖ 按产物长度 \(hist) ‖ 最慢5[\(slowDesc)] — 每次调用都 new 一个 MarkdownNSRenderer", category: "MarkdownSTF")
-    }
-}
-#endif
+// [C2c · 2026-11-24] 此处原有 `BridgeRenderProbe`（M7/M7b：Bridge 同步 render 的频次与耗时）。
+// 它只在 DiagnosticsGate 打开时统计；每次渲染都要取两次时戳。逐层渲染耗时留到性能阶段
+// 用新探针重新量（那时会有明确口径），不在这里继续背一份旧实现。
 
 @MainActor
 func renderMarkdownBlocks(_ blocks: [BlockNode]) -> NSAttributedString {
-    #if DEBUG
-    let t0 = CFAbsoluteTimeGetCurrent()
-    let renderer = MarkdownNSRenderer(baseFontSize: FontSettings.shared.scaledMessage(16.5))
-    let t1 = CFAbsoluteTimeGetCurrent()
-    let out = renderer.render(blocks: blocks)
-    BridgeRenderProbe.note(ctorMs: (t1-t0)*1000, renderMs: (CFAbsoluteTimeGetCurrent()-t1)*1000, blocks: blocks.count, length: out.length)
-    return out
-    #else
-    return MarkdownNSRenderer(baseFontSize: FontSettings.shared.scaledMessage(16.5)).render(blocks: blocks)
-    #endif
+    MarkdownNSRenderer(baseFontSize: FontSettings.shared.scaledMessage(16.5)).render(blocks: blocks)
 }
 
 /// [2026-09-13 重构·内容指纹统一] 全库唯一的「内容是否变了」指纹。
