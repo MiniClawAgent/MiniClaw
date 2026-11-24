@@ -12,7 +12,15 @@ import UIKit
 /// - `[P0] bottom` 最后一行底边相对可视底/遮挡区（I4 算术近似）
 /// - `[P0] row`    逐行 plan 高度采样（I2 前置数据）
 enum RewriteP0 {
-    static let isEnabled: Bool = ProcessInfo.processInfo.environment["MINICLAW_REWRITE_P0"] == "1"
+    /// 两种开启方式（2026-11-24 追加文件开关，便于在真机上点图标启动时也能观察）：
+    /// 1. 启动环境变量 `MINICLAW_REWRITE_P0=1`（自动化脚本用）；
+    /// 2. 标记文件 `Documents/MiniClaw/logs/.p0-on`（放上即开、删掉即关，重启 App 生效）。
+    /// Release 恒关：整个文件都在 `#if DEBUG` 里。
+    static let isEnabled: Bool = {
+        if ProcessInfo.processInfo.environment["MINICLAW_REWRITE_P0"] == "1" { return true }
+        let flag = AppLogger.shared.logsDirectory.appendingPathComponent(".p0-on").path
+        return FileManager.default.fileExists(atPath: flag)
+    }()
     private static let logger = AppLogger(category: "RewriteP0")
 
     static func event(_ name: String, _ fields: [(String, String)]) {
