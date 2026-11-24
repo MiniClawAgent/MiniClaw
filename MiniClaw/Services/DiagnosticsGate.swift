@@ -14,6 +14,11 @@ import Foundation
 enum DiagnosticsGate {
     static var isEnabled: Bool {
         #if DEBUG
+        // [C1 补·2026-11-24] 先让录制器读一次哨兵，再判开关。
+        // 不这么做的话，启动早期的探针（`MainThreadStallProbe.startIfNeeded` 在 App 启动时调）
+        // 在哨兵还没被读取时拿到的是 `isEnabled == false` ⇒ 冷启动停顿探针**从来不会启动**，
+        // 而 `[ColdStart]` 一行都不会出现（性能阶段要用的指标就凭空消失）。
+        ScrollMetricsRecorder.shared.ensureEnabledChecked()
         if ProcessInfo.processInfo.environment["MINICLAW_DIAGNOSTICS"] == "1" { return true }
         return ScrollMetricsRecorder.shared.isEnabled
         #else
