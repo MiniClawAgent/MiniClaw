@@ -406,7 +406,7 @@ extension MessageCollectionView.Coordinator {
                         return headerH
                     }
                     let innerWidth = max(width-24,100) // 12pt horizontal pad each side
-                    let innerLineHeight: CGFloat = RowStyle.thinkingEstimatedLineHeight // [B1-1] 保留原值 21.2
+                    let innerLineHeight: CGFloat = RowStyle.thinkingRealLineHeight // [B1-4a] 21.2 → 真实行高 18.5（待确认）
                     let lines = block.content.split(separator: "\n", omittingEmptySubsequences: false)
                     var textH: CGFloat = 0
                     let cpl = max(1,innerWidth/7) // ~7pt per CJK/wide glyph at 13pt
