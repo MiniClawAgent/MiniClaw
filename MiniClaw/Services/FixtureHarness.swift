@@ -451,7 +451,8 @@ enum FixtureHarness {
     }
 
     static func cleanFixtures() {
-        for id in [textLongSessionID, thinkingToolsSessionID, pinnedSessionID]
+        for id in [textLongSessionID, thinkingToolsSessionID, pinnedSessionID,
+                   longSessionID, pausedSessionID]
             where SessionManager.shared.session(id: id) != nil {
             SessionManager.shared.deleteSession(id: id)
         }
