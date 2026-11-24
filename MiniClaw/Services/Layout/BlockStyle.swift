@@ -42,7 +42,7 @@ public enum BlockStyle {
     public static let assistantFooterHeight: CGFloat = 24
 
     /// 工具胶囊高度。
-    /// 出处：`AssistantBlockView.swift:307` — `.frame(height: 36)`（`ToolCapsuleView` 自己的声明）
+    /// 出处：原胶囊视图（B3 已删）自己声明的 `.frame(height: 36)`；保留作工具行兜底高度。
     public static let toolBadgeHeight: CGFloat = 36
 
     /// 文件行高度（单文件一条，一条一行）。

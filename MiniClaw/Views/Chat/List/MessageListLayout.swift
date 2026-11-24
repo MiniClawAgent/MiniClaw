@@ -926,7 +926,8 @@ public final class MessageListLayout: UICollectionViewLayout {
         // `pref`，从而一眼看出"是种子大了"还是"测量小了"。
         //
         // ⚠️ 已发生的教训：我一开始判定"胶囊播种 36 偏高、真值 26"，
-        // 而 `ToolCapsuleView` 里写的是 `.frame(height: 36)` ⇒ **36 才是权威值，26 是测量偏矮**。
+        // 而原胶囊视图里写的是 `.frame(height: 36)` ⇒ **36 才是权威值，26 是测量偏矮**
+        //（该胶囊已在 B3 按 §11-2 删除；这条教训仍成立，故保留原文语境）。
         // 若照原方案把种子改成 26，就是主动把种子压到视图声明高度之下（S5 反例库 #1 的补丁）。
         // 这枚探针就是为了让"谁对"先有数据、再动手。
         if let e = currentEntry(at: index),e.source != .measured,origH > 1,

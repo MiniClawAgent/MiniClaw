@@ -69,14 +69,15 @@ extension AssistantBlockKind {
     /// ⇒ 类型自己声明高度后：**播种值 = 声明值 = 渲染值**（同一个常量），既不可能偏高（无空白），
     /// 也不该被文本测量压低（测量只能"加"不能"减"）。
     ///
-    /// 取值依据：`ToolCapsuleView` 的 body 里写着 `.frame(height: 36)`（`AssistantBlockView.swift:147`）
-    /// —— 也就是**视图自己的定义**，不是估计值。`nil` = 该类型的高度随内容变化（正文/思考/info 等），
+    /// 取值依据：原胶囊视图自己声明的 `.frame(height: 36)`（该类型已在 B3 按 §11-2 删除，
+    /// 这里保留 36 作为"万一工具块没有 toolStatus"时的保守兜底；正常路径由 `est.inlineBadge` 归零）。
+    /// `nil` = 该类型的高度随内容变化（正文/思考/info 等），
     /// 必须走测量。
     var authoredHeight: CGFloat? {
         switch self {
         case .shellTool, .fileReadTool, .fileWriteTool, .fileEditTool,
              .browserTool, .readImageTool, .memoryTool, .subagentTool:
-            return 36   // = ToolCapsuleView 的 .frame(height: 36)
+            return 36   // = 原胶囊声明的 .frame(height: 36)（B3 已删，保留作兜底）
         default:
             return nil
         }

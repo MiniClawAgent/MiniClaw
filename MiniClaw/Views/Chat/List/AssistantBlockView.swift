@@ -2,16 +2,9 @@ import SwiftUI
 import Combine
 
 
-/// 工具行是否折叠成「思考指示器后面的小圆点」。
-/// 2026-11-20 TopFlow：一次思考可能连跑多个工具，每个工具占一行会把排版撑得很空。
-/// 默认开启；关闭即回到「每个工具一行」的旧形态（回退开关）。
-enum ChatInlineToolBadges {
-    static let defaultsKey = "chat.inlineToolBadges"
-    static var isEnabled: Bool {
-        let d = UserDefaults.standard
-        return d.object(forKey: defaultsKey) == nil ? true : d.bool(forKey: defaultsKey)
-    }
-}
+// [B3 · 2026-11-24] 这里原有 `ChatInlineToolBadges` 回退开关（"关掉就回到每个工具一行"）。
+// 用户已定（§11-2）：工具只留圆点簇 + 点开详情，胶囊代码删除 ⇒ 回退目标已经不存在，
+// 开关留着就是"一个能切到真空档位的按钮"，连同开发选项里那一项一起删（记入暂定决策 D3）。
 
 /// 取「本思考块之后、下一个思考块之前」的工具块。
 /// 未使用 timelineOrder：历史数据里它可能全是默认值，按数组顺序（planTimeline 已排好）更稳。
@@ -134,7 +127,7 @@ struct ToolBadgeCluster: View {
         }
     }
 
-    /// 沿用各工具原本的图标（与 `ToolCapsuleView` 的 icon 参数同源）。
+    /// 工具圆点的图标（圆点簇与详情卡共用这一张表）。
     static func icon(for kind: AssistantBlockKind) -> String {
         switch kind {
         case .question: return "questionmark.circle"
@@ -159,258 +152,6 @@ struct ToolBadgeCluster: View {
         default: return .secondary
         }
     }
-}
-
-struct ToolCapsuleView: View {
-    @ObservedObject var block: AssistantBlock
-    let icon: String
-    let accentColor: Color
-    var commandStartTime: Date?
-    var onStop: (() -> Void)?
-    var browserPool: MiniClawTabPool?
-    var toolSnapshots: [ToolSnapshotItem] = []
-    /// 快照桥：透传给浮层（结果快照更新实时刷新）。
-    var snapshotBridge: CellStateBridge? = nil
-    @Binding var detailBlock: AssistantBlock?
-    /// Drives the background-suspension info alert.
-    @State private var bgHintAlert = false
-    @ObservedObject private var keepAlive = BackgroundKeepAliveManager.shared
-
-    private var bgSuspendHint: Bool {
-        block.wasBackgroundSuspended && !keepAlive.enhancedBackgroundEffective
-    }
-    /// Used to suppress the "Re-run From
-    @EnvironmentObject private var vm: MessageListModel
-
-    private var displayStr: String {
-        if let summary = block.toolSummary,!summary.isEmpty {
-            return summary
-        }
-        return block.toolDescription
-    }
-
-    /// Human-readable, paste-back-able
-    private var toolClip: String {
-        let toolName: String
-        switch block.kind {
-        case .shellTool: toolName = "shell_execute"
-        case .fileReadTool: toolName = "file_read"
-        case .fileWriteTool: toolName = "file_write"
-        case .fileEditTool: toolName = "file_edit"
-        case .browserTool: toolName = "browser_use"
-        case .readImageTool: toolName = "read_image"
-        case .memoryTool: toolName = "memory"
-        case .subagentTool: toolName = "subagent"
-        case .question: toolName = "ask_user"
-        case .text, .thinking, .info: toolName = "unknown"
-        case .file: toolName = "file"
-        }
-
-        let inputBlk: String
-        if let raw = block.toolInputArgs,!raw.isEmpty {
-            if let data = raw.data(using: .utf8),
-               let obj = try? JSONSerialization.jsonObject(with: data),
-               let pretty = try? JSONSerialization.data(withJSONObject: obj,options: [.prettyPrinted,.sortedKeys]),
-               let prettyStr = String(data: pretty,encoding: .utf8) {
-                inputBlk = prettyStr
-            } else {
-                inputBlk = raw
-            }
-        } else {
-            inputBlk = "(no input captured)"
-        }
-
-        var resultText = block.content
-        if resultText.isEmpty,let tuId = block.toolUseId,
-           let snap = toolSnapshots.first(where: { $0.id == tuId }) {
-            resultText = snap.snapshot.text ?? ""
-        }
-        let hasScreenshot = block.imageFilePath != nil
-            || (block.toolUseId.flatMap { tuId in toolSnapshots.first(where: { $0.id == tuId }) }?.snapshot.type == .image)
-
-        let statusLabel: String
-        switch block.toolStatus {
-        case .success: statusLabel = "success"
-        case .failed: statusLabel = "failed"
-        case .cancelled: statusLabel = "cancelled"
-        case .running: statusLabel = "running"
-        case .streaming: statusLabel = "streaming"
-        case .none: statusLabel = "unknown"
-        }
-
-        var resultMetaStr = "(\(resultText.count) chars, \(statusLabel)"
-        if hasScreenshot { resultMetaStr += ", screenshot" }
-        resultMetaStr += ")"
-
-        return """
-        ## Tool Call
-        name: \(toolName)
-        id: \(block.toolUseId ?? "(none)")
-        input:
-        \(inputBlk)
-
-        ## Tool Result
-        \(resultMetaStr)
-        \(resultText)
-        """
-    }
-
-    private var isStreaming: Bool {
-        if case .streaming = block.toolStatus { return true }
-        return false
-    }
-
-    private var isActive: Bool {
-        switch block.toolStatus {
-        case .streaming,.running: return true
-        default: return false
-        }
-    }
-
-    var body: some View {
-        HStack {
-            HStack(spacing: 8) {
-                statusOrGlyph
-
-                HStack(spacing: 0) {
-                    Text(displayStr)
-                        .font(.system(size: 13,weight: .medium))
-                        .foregroundStyle(ChatColors.primaryText)
-                        .lineLimit(1)
-                    if isStreaming {
-                        BouncingDots()
-                    }
-                }
-                .lineLimit(1)
-
-                if let dur = durationLabel {
-                    Text(dur)
-                        .font(.system(size: 11,weight: .regular,design: .monospaced))
-                        .foregroundStyle(ChatColors.tertiaryText)
-                }
-
-                if case .running = block.toolStatus {
-                    Button {
-                        onStop?()
-                    } label: {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(.red)
-                            .frame(width: 10,height: 10)
-                            .frame(width: 24,height: 24)
-                            .contentShape(Rectangle())
-                            .padding(-3)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal,12)
-            .frame(height: 36)
-            .background(Color(UIColor.systemGray6))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                Group {
-                    if isActive {
-                        ShimmerOverlay()
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .allowsHitTesting(false)
-                    }
-                }
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(ChatColors.toolBorder,lineWidth: 0.5)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 12))
-            .onTapGesture {
-                detailBlock = block
-            }
-            .contextMenu {
-                // Gate the eager menu
-                // recursion in incident 98E8805F). `toolClip` is read
-                // (blockId) and whether the Re-run branch is shown (isProcessing).
-                EquatableMenuGate(key: ToolMenuKey(
-                    blockId: block.id,
-                    processing: vm.isProcessing
-                )) {
-                    //
-                    Button {
-                        UIPasteboard.general.string = toolClip
-                    } label: {
-                        Label(String(localized: "Copy Tool Details"), systemImage: "doc.on.doc")
-                    }
-                    // Only expose the
-                    if !vm.isProcessing {
-                        Divider()
-                        Button(role: .destructive) {
-                            // hosting chain — ChatView's RerunFromToolBlockListener
-                            NotificationCenter.default.post(
-                                name: .rerunFromToolBlock,
-                                object: nil,
-                                userInfo: ["blockId": block.id]
-                            )
-                        } label: {
-                            Label(String(localized: "Re-run From Here"), systemImage: "arrow.clockwise")
-                        }
-                    }
-                }
-                .equatable()
-            }
-            // Yellow ⓘ just outside the capsule's
-            if bgSuspendHint {
-                Button {
-                    bgHintAlert = true
-                } label: {
-                    Image(systemName: "info.circle.fill")
-                        .font(.system(size: 15))
-                        .foregroundStyle(.yellow)
-                }
-                .buttonStyle(.plain)
-                .padding(.leading,6)
-                .accessibilityLabel(Text(String(localized: "Background suspension info")))
-            }
-            Spacer(minLength: 0)
-        }
-        .alert(
-            String(localized: "Task may have been paused"),
-            isPresented: $bgHintAlert
-        ) {
-            Button(String(localized: "Go Enable")) {
-                // (= miniclaw://settings/background?focus=…:true,…:true). Location
-                DeepLinkCoordinator.shared.setFocus(
-                    rawQueryValue: "enhancedBackgroundExecution:true,backgroundSpeakEnabled:true,locationTrackingEnabled:true")
-                DeepLinkCoordinator.shared.pendingSettingsTarget = .background
-            }
-            Button(String(localized: "Maybe Later"), role: .cancel) {}
-        } message: {
-            Text(String(localized: "This tool may have been paused by the system while running in the background. Enable enhanced background execution to improve background task reliability."))
-        }
-    }
-
-    @ViewBuilder
-    private var statusOrGlyph: some View {
-        Image(systemName: icon)
-            .font(.system(size: 13))
-            .foregroundStyle(glyphColor)
-    }
-
-    private var glyphColor: Color {
-        switch block.toolStatus {
-        case .success: return .green
-        case .failed: return .red
-        case .cancelled: return .yellow
-        default: return accentColor
-        }
-    }
-
-    private var durationLabel: String? {
-        guard let dur = block.toolDuration else { return nil }
-        if dur<1 { return String(format: "%.1fs", dur) }
-        if dur<60 { return String(format: "%.0fs", dur) }
-        let mins = Int(dur)/60
-        let secs = Int(dur)%60
-        return "\(mins)m \(secs)s"
-    }
-
 }
 
 struct ThinkingBlockView: View {
@@ -743,7 +484,7 @@ struct AssistantBlockView: View {
     }
 
     var body: some View {
-        if ChatInlineToolBadges.isEnabled, block.toolStatus != nil {
+        if block.toolStatus != nil {
             // 工具已折叠成思考行后面的圆点；本行只保留零高度占位（高度侧也已归零）。
             EmptyView()
         } else {
@@ -780,7 +521,7 @@ struct AssistantBlockView: View {
                 .frame(maxWidth: block.isThinkingExpanded ? .infinity : nil,
                        alignment: .leading)
                 .layoutPriority(1)
-                if ChatInlineToolBadges.isEnabled, !toolBlocks.isEmpty {
+                if !toolBlocks.isEmpty {
                     ToolBadgeCluster(blocks: toolBlocks,
                                      mode: block.isThinkingExpanded ? .single : .flat,
                                      detailBlock: $detailBlock)
@@ -793,45 +534,19 @@ struct AssistantBlockView: View {
             // 收缩后的 HStack 居中,加 .leading 对齐保证思考指示器靠左。
             .frame(maxWidth: .infinity,alignment: .leading)
             .padding(.vertical,2)
-        case .question:
-            // [2026-11-16 23:00] 提问内容走授权弹窗；会话里与其它工具一致，只留指示器。
-            ToolCapsuleView(block: block, icon: "questionmark.circle", accentColor: .purple,
-                            commandStartTime: commandStartTime, onStop: onStop,
-                            browserPool: browserPool,
-                            toolSnapshots: toolSnapshots, snapshotBridge: snapshotBridge,
-                            detailBlock: $detailBlock)
-        case .shellTool:
-            ToolCapsuleView(block: block, icon: "terminal", accentColor: .green,
-                            commandStartTime: commandStartTime,onStop: onStop,browserPool: browserPool,
-                            toolSnapshots: toolSnapshots,snapshotBridge: snapshotBridge,detailBlock: $detailBlock)
-        case .fileReadTool:
-            ToolCapsuleView(block: block, icon: "doc.text", accentColor: .cyan,
-                            commandStartTime: commandStartTime,onStop: onStop,
-                            toolSnapshots: toolSnapshots,snapshotBridge: snapshotBridge,detailBlock: $detailBlock)
-        case .fileWriteTool:
-            ToolCapsuleView(block: block, icon: "doc.text.fill", accentColor: .blue,
-                            commandStartTime: commandStartTime,onStop: onStop,
-                            toolSnapshots: toolSnapshots,snapshotBridge: snapshotBridge,detailBlock: $detailBlock)
-        case .fileEditTool:
-            ToolCapsuleView(block: block, icon: "square.and.pencil", accentColor: .orange,
-                            commandStartTime: commandStartTime,onStop: onStop,
-                            toolSnapshots: toolSnapshots,snapshotBridge: snapshotBridge,detailBlock: $detailBlock)
-        case .browserTool:
-            ToolCapsuleView(block: block, icon: "globe", accentColor: .blue,
-                            commandStartTime: commandStartTime,onStop: onStop,browserPool: browserPool,
-                            toolSnapshots: toolSnapshots,snapshotBridge: snapshotBridge,detailBlock: $detailBlock)
-        case .readImageTool:
-            ToolCapsuleView(block: block, icon: "photo", accentColor: .purple,
-                            commandStartTime: commandStartTime,onStop: onStop,
-                            toolSnapshots: toolSnapshots,snapshotBridge: snapshotBridge,detailBlock: $detailBlock)
-        case .subagentTool:
-            ToolCapsuleView(block: block, icon: "person.2.fill", accentColor: .purple,
-                            commandStartTime: commandStartTime,onStop: onStop,
-                            toolSnapshots: toolSnapshots,snapshotBridge: snapshotBridge,detailBlock: $detailBlock)
-        case .memoryTool:
-            ToolCapsuleView(block: block, icon: "brain.head.profile", accentColor: .pink,
-                            commandStartTime: commandStartTime,onStop: onStop,
-                            toolSnapshots: toolSnapshots,snapshotBridge: snapshotBridge,detailBlock: $detailBlock)
+        case .question, .shellTool, .fileReadTool, .fileWriteTool, .fileEditTool,
+             .browserTool, .readImageTool, .subagentTool, .memoryTool:
+            // [B3 · 2026-11-24] 工具块**不再有第二种画法**。
+            //
+            // 改造前这里挂着 9 个 `ToolCapsuleView`（每个工具一张胶囊卡），而 `body` 里
+            // 「工具已折叠成圆点」的早退让它们**运行期不可达**（开发选项关掉圆点折叠才看得到）。
+            // 两套画法各自维护图标/配色/停表时间，`icon(for:)` 甚至因此与胶囊耦合。
+            // 用户已定（§11-2）：只留圆点簇 + 点开详情 ⇒ 胶囊整型删除，这里保留零高度占位。
+            //
+            // 为什么是 EmptyView 而不是"再画一个圆点"：本行的圆点由**它所属的思考行**
+            // （`ToolBadgeCluster`）统一画，工具块自己再画一个就会出现两个球。
+            // 无思考块的工具由 header 的簇负责（见 `BridgedAssistantHeader`）。
+            EmptyView()
         case .info:
             // [治本 2026-09-17] **原处有一份"哪些行会被渲染"的私有实现**，而播种侧另有一份
             // "按原始行数外推"的猜测 —— 两者必然漂移（真机：播种 148 / 真值 20.3）。

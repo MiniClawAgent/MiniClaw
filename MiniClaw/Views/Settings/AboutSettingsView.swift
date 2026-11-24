@@ -151,7 +151,6 @@ struct AboutView: View {
 /// 目前只放"把发给模型的提示词落盘"，用于核对实际注入内容，不做任何 UI 提示。
 struct DeveloperOptionsView: View {
     @AppStorage("dev.promptDump") private var promptDumpEnabled = false
-    @AppStorage("chat.inlineToolBadges") private var inlineToolBadges = true
     @State private var dumpFiles: [(name: String, size: Int)] = []
 
     var body: some View {
@@ -165,14 +164,8 @@ struct DeveloperOptionsView: View {
                 Text("提示词转储")
             }
 
-            Section {
-                Toggle("工具指示器折叠为圆点", isOn: $inlineToolBadges)
-                Text("关闭后回到「每个工具占一行」的旧形态（用于对比）。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } header: {
-                Text("会话页")
-            }
+            // [B3 · 2026-11-24] 原有一项「工具指示器折叠为圆点」回退开关。
+            // 胶囊形态已按 §11-2 删除，关掉它也没有可回退的画法 ⇒ 开关同步移除（暂定决策 D3）。
 
             Section {
                 if dumpFiles.isEmpty {

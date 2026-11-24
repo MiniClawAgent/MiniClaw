@@ -19,8 +19,7 @@ private struct BridgedAssistantHeader: View {
             Text(soulMeta.name.isEmpty ? "MiniClaw" : soulMeta.name)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(ChatColors.primaryText)
-            if ChatInlineToolBadges.isEnabled,
-               !message.blocks.contains(where: { if case .thinking = $0.kind { return true }; return false }),
+            if !message.blocks.contains(where: { if case .thinking = $0.kind { return true }; return false }),
                let detail = detailBlock {
                 let toolBlocks = message.blocks.filter { $0.toolStatus != nil }
                 if !toolBlocks.isEmpty {
