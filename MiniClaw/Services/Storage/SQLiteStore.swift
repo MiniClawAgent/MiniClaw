@@ -77,6 +77,11 @@ final class SQLiteStore: @unchecked Sendable {
             AppLogger.shared.error("SQLiteStore.open 失败: rc=\(rc)", category: "Session", subsystem: "SQLite")
             return
         }
+        // [B1.5 · 2026-11-24] 把**实际打开的库路径**写进日志。
+        // 为什么必须留：`MINICLAW_DB_SLUG` / `logs/.db-slug` 两条切库通道都是隐式的，
+        // 一旦哨兵没生效，夹具就会写进真实库且**没有任何可见信号**（本机制唯一的危险面）。
+        // 这一行是"夹具到底写了哪个库"的唯一直接证据，别删。
+        AppLogger.shared.warn("[DB] 打开 \(dbURL.path)", category: "Session", subsystem: "SQLite")
         _ = exec("PRAGMA journal_mode=WAL")
         _ = exec("PRAGMA foreign_keys=ON")
         _ = exec("PRAGMA busy_timeout=5000")
