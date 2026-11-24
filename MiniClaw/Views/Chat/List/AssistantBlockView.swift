@@ -893,7 +893,7 @@ struct AssistantBlockView: View {
 
     private var markdownView: some View {
         MarkdownView(
-            markdown: block.displayContent,
+            markdown: block.renderText,
             cachedContent: block.cachedMarkdown,
             cachedAttributedString: block.cachedAttributedString,
             isStreaming: isStreamingBlock,

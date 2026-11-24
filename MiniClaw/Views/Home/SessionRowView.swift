@@ -61,8 +61,8 @@ struct SessionRowView: View {
                     }
                     // 搜索时直接在这一行高亮命中文字（优先展示命中的那条消息内容）
                     (highlight.isEmpty
-                        ? Text(displayContent)
-                        : highlightedText(displayContent, keyword: highlight))
+                        ? Text(previewLine)
+                        : highlightedText(previewLine, keyword: highlight))
                         // 2026-08-09 字体适配：14pt 基准随系统动态字体缩放（原硬编码 14 不跟随）
                         .font(.system(size: UIFontMetrics.default.scaledValue(for: 14)))
                         .foregroundStyle(.secondary)
@@ -257,7 +257,7 @@ struct SessionRowView: View {
 
     /// 搜索时该行小字展示的内容：优先取「第一个命中关键字的消息」内容并就地高亮；
     /// 否则回退到最新的 智能体回复。避免再单独开一行片段。
-    private var displayContent: String {
+    private var previewLine: String {
         guard !highlight.isEmpty else { return lastAssistantContent }
         let matched = session.messages
             .first(where: { $0.content.localizedCaseInsensitiveContains(highlight) })?

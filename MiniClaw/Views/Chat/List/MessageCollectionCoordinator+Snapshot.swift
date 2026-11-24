@@ -554,7 +554,9 @@ extension MessageCollectionView.Coordinator {
             for m in messages where m.role == .assistant {
                 for blk in m.blocks where blk.kind == .text && !blk.content.isEmpty {
                     guard let attr = blk.cachedAttributedString, attr.length > 0 else { continue }
-                    let c = blk.content
+                    // [B2] 预热的 key 必须与绘制侧同一个串（renderText），否则预热写进去的高度
+                    // 在屏上永远命中不了 —— "后台算了一遍、前台再算一遍"的隐性浪费。
+                    let c = blk.renderText
                     // [2026-09-13 缓存串味修复] 补结构判据：源文启发式 `hasRichSyntax` 只查
                     // `$$`，漏判行内 `$...$`（会产出 MathAttachment）⇒ 会放行带附件的产物
                     // 进共享缓存。故对渲染产物本身再判一次，与 MarkdownView 写入口径统一。
@@ -640,7 +642,7 @@ extension MessageCollectionView.Coordinator {
                    blk.kind == .text,!blk.content.isEmpty {
                     let textWidth = max(cv.bounds.width-32,100)
                     let uKey = MarkdownRenderCache.key(
-                        for: blk.content, fontSize: FontSettings.shared.scaledMessage(16.5))
+                        for: blk.renderText, fontSize: FontSettings.shared.scaledMessage(16.5))
                     if let uH = MarkdownRenderCache.shared.cachedHeight(for: uKey, width: Int(textWidth)) {
                         // [2026-09-11 修正] 仅在统一缓存有**真实精高**时才 purge+播种——
                         // 此前缓存 MISS 时无条件 purge 后落粗估：把 cell 自 sizing 正在
@@ -687,7 +689,7 @@ extension MessageCollectionView.Coordinator {
                    blk.kind == .text,!blk.content.isEmpty {
                     let textWidth = max(cv.bounds.width-32,100)
                     let uKey = MarkdownRenderCache.key(
-                        for: blk.content, fontSize: FontSettings.shared.scaledMessage(16.5))
+                        for: blk.renderText, fontSize: FontSettings.shared.scaledMessage(16.5))
                     if let uH = MarkdownRenderCache.shared.cachedHeight(for: uKey, width: Int(textWidth)) {
                         // [2026-09-11 修正] 同 reseedTextBlock：MISS 不 purge（保留实测高）。
                         layout.invalidateHeight(at: j, memo: .indexOnly)
@@ -875,7 +877,7 @@ extension MessageCollectionView.Coordinator {
                         // MarkdownView 渲染分支/后台预填充同 key 体系：content+字号，
                         // 宽度=textWidth 整数化）——重进会话/预填充后全部命中，零排版。
                         let uKey = MarkdownRenderCache.key(
-                            for: block.content, fontSize: FontSettings.shared.scaledMessage(16.5))
+                            for: block.renderText, fontSize: FontSettings.shared.scaledMessage(16.5))
                         if let uH = MarkdownRenderCache.shared.cachedHeight(for: uKey, width: Int(textWidth)) {
                             height = uH  // 统一缓存高度（含 8pt inset）
                         } else {

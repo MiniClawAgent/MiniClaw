@@ -245,19 +245,26 @@ public final class AssistantBlock: Identifiable,ObservableObject {
     /// （真机实测空白带 21/42pt，与 M21「播种 40/42/53 → 真值 20.3」吻合）。
     /// 渲染判据、估高判据、可达性判据统一走这里，避免三处各写一份而漂移。
     var hasVisibleText: Bool {
-        !displayContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !renderText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// 清洗结果的进程内缓存（按原文相等性失效）：渲染每帧都会读，不能每帧跑正则。
     private var sanitizedCache: (source: String, result: String)?
 
-    /// **显示用正文**：剔除模型泄漏进正文的协议标记。
+    /// **唯一渲染输入**（L1 产出）：剔除模型泄漏进正文的协议标记后的正文。
     ///
     /// 2026-11-14 真机实证：NeoHorse-1-9B 会把 XML 风格的工具调用语法直接写进 content，
     /// 会话库原文形如 `…」>\n\n</tool_call>\n\n…`，屏上就出现 `</tool_call>`、`/>` 这类
-    /// "莫名其妙的字符"。模型侧不可控 ⇒ 在**显示边界**统一清洗；原始 `content` 保持不动
+    /// "莫名其妙的字符"。模型侧不可控 ⇒ 在**内容投影边界**统一清洗；原始 `content` 保持不动
     /// （历史回放 / 复制仍可取到原文）。
-    var displayContent: String {
+    ///
+    /// [B2 · 2026-11-24] **渲染侧只许读这一个串**：绘制（`AssistantBlockView` → `MarkdownView`）、
+    /// 测量（`estimateTextBlockHeight`）、预构建（`cacheRenderedContent` 的 `cachedMarkdown`/
+    /// 统一缓存 key）、判空（`hasVisibleText`）全部走它。
+    /// 改名前的事实是"画的人读清洗串、预构建和缓存 key 读原始串"——同一个块存在两份不同的
+    /// 渲染输入，带协议标记的块会先按脏串预构建、再按净串绘制。收敛到一处后这种分叉在
+    /// 结构上不可能再出现（`tools/render_gate.sh` 第 4 条按"不许多一份"守门）。
+    var renderText: String {
         if let c = sanitizedCache, c.source == content { return c.result }
         let result = ProtocolMarkupSanitizer.sanitize(content)
         sanitizedCache = (content, result)
@@ -542,10 +549,15 @@ extension AssistantBlock {
         // 判据与渲染侧 prebuilt 采用点同源（cachedAttrFingerprint）。
         guard !hasFreshRenderedContent else { return }
         let fontSize = FontSettings.shared.scaledMessage(16.5)
-        let hasAttachmentSyntax = Self.hasRichSyntax(content)
-        let cacheKey = hasAttachmentSyntax ? nil : MarkdownRenderCache.key(for: content, fontSize: fontSize)
+        // [B2 · 2026-11-24] 预构建与绘制必须喂**同一个串**。
+        // 此前这三行读的是原始 `content`，而绘制（AssistantBlockView）读清洗后的串：
+        // 带协议标记的块会被"先按脏串预构建、再按净串绘制"，统一缓存 key 也跟着错位。
+        // 现在全部改读 `renderText`（唯一渲染输入），分叉从结构上消失。
+        let renderInput = renderText
+        let hasAttachmentSyntax = Self.hasRichSyntax(renderInput)
+        let cacheKey = hasAttachmentSyntax ? nil : MarkdownRenderCache.key(for: renderInput, fontSize: fontSize)
         // 内容已变化 → 解析结果一并失效，必须重解析（旧实现只在 nil 时建，同样滞留）。
-        cachedMarkdown = MarkdownContent(prepareMarkdownForRender(content))
+        cachedMarkdown = MarkdownContent(prepareMarkdownForRender(renderInput))
         if let cacheKey,
            let cached = MarkdownRenderCache.shared.cachedAttributed(for: cacheKey),
            cached.length > 0 {
@@ -601,7 +613,7 @@ extension RenderMessage {
 ///
 /// 设计边界：
 /// - 只清「协议标记」与它们留下的**纯标点残行**，不碰正文；
-/// - 原文不改（见 `AssistantBlock.displayContent`），历史/复制仍可追溯；
+/// - 原文不改（见 `AssistantBlock.renderText`），历史/复制仍可追溯；
 /// - 纯标点残行只在本次确实命中过协议标记时才清，避免误删正常代码块里的符号行。
 enum ProtocolMarkupSanitizer {
 

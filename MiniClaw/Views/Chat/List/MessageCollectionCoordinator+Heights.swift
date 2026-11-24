@@ -392,14 +392,14 @@ extension MessageCollectionView.Coordinator {
                         // 测量写入，含 8pt textContainerInset），命中即与渲染一致；
                         // miss 才退回 CT 粗估（首帧占位语义不变）。
                         let uKeyEst = MarkdownRenderCache.key(
-                            for: block.content, fontSize: FontSettings.shared.scaledMessage(16.5))
+                            for: block.renderText, fontSize: FontSettings.shared.scaledMessage(16.5))
                         if let uH = MarkdownRenderCache.shared.cachedHeight(for: uKeyEst, width: Int(textWidth)) {
                             return uH+SelfSizingCell.assistantBlockVerticalChrome   // uH 已含 8pt inset，+4 = 块上下 padding
                         }
                         let textH = MarkdownView.ctFramesetterHeight(for: attrStr,width: textWidth)
                         return textH+12
                     }
-                    return Self.estimateTextBlockHeight(block.displayContent,width: width,scale: scale,lineHeight: lineHeight)
+                    return Self.estimateTextBlockHeight(block.renderText,width: width,scale: scale,lineHeight: lineHeight)
                 case .thinking:
                     // capsules,).
                     let headerH: CGFloat = 40
