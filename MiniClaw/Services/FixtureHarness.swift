@@ -46,6 +46,8 @@ enum FixtureHarness {
         /// [B0] 矩阵夹具：写入 13 种块 × 可表达状态（正常/流式/中断/错误/空）的会话。
         /// "暂停"格目前无法落盘（详见方案 §2 脚注），等暂停/错误态收口后补。
         var matrix: Bool?
+        /// [B4] 子代理页夹具：打开会话后自动弹出子代理详情页，用于该页的像素基线。
+        var subagent: Bool?
     }
 
     private static var config: Config?
@@ -130,6 +132,14 @@ enum FixtureHarness {
                 return
             }
             appState.selectedSession = session
+            // [B4] 子代理页夹具：等 ChatView 挂上 `onReceive` 再发通知，然后延时截图。
+            if cfg.subagent == true {
+                pendingSubagent = buildSubagentFixture()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                    NotificationCenter.default.post(name: presentSubagentNotification, object: nil)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { captureWindow(reason: "subagent") }
+                }
+            }
             AppLogger.shared.warn("[Fixture] 已打开 sid=\(session.id.uuidString) title=\(session.title) msgs=\(session.messages.count)",
                                   category: category)
         }
@@ -162,6 +172,46 @@ enum FixtureHarness {
     }
 
     // MARK: - 播种
+
+    // MARK: - [B4] 子代理详情页夹具
+
+    /// ChatView 取走待弹出的子代理会话（一次性）。
+    private(set) static var pendingSubagent: SubagentConversation?
+    static let presentSubagentNotification = Notification.Name("fixture.presentSubagent")
+
+    static func takePendingSubagent() -> SubagentConversation? {
+        defer { pendingSubagent = nil }
+        return pendingSubagent
+    }
+
+    /// 确定性文案（不读真实数据、不含随机串），保证同一构建两次采集逐位相同。
+    private static func buildSubagentFixture() -> SubagentConversation {
+        let conv = SubagentConversation(id: UUID(uuidString: "F1C00000-0000-4000-8000-0000000000A1")!,
+                                        name: "子代理·渲染取证",
+                                        status: .completed)
+        conv.modelDisplay = fixedModelName
+        conv.thinkingDisplay = "高"
+        conv.messages.append(SubagentMsg(
+            role: .task,
+            text: "请把这段会话的渲染层检查一遍：先看正文与代码块的行高是否被裁，再看工具圆点是否能点开详情。",
+            isStreaming: false))
+        let reply = SubagentMsg(
+            role: .response,
+            text: """
+            检查完成，结论如下：
+
+            1. 正文块的测量与绘制已同源（`renderText` 唯一输入）；
+            2. 工具行不再占高度，圆点由思考行统一绘制；
+            3. 代码块在附件路径下走 TextKit 精测，不走 CT 快路径。
+
+            ```swift
+            let height = RowMeasure.textHeight(attrs, width: 343)
+            ```
+            """,
+            isStreaming: false)
+        conv.messages.append(reply)
+        return conv
+    }
 
     // MARK: - [B0] 覆盖矩阵夹具（块类型 × 状态）
 

@@ -981,6 +981,14 @@ struct ChatView: View {
             } else {
             }
         }
+        #if DEBUG
+        // [B4] 子代理页夹具：由 `FixtureHarness` 发通知，这里把详情页弹出来（仅 DEBUG / 仅哨兵模式）。
+        .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.presentSubagentNotification)) { _ in
+            if let conv = FixtureHarness.takePendingSubagent() {
+                activeSubagentConversation = conv
+            }
+        }
+        #endif
         .sheet(isPresented: Binding(
             get: { browserURL != nil },
             set: { if !$0 {
