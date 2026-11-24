@@ -488,6 +488,15 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         }
         if pausedBeforeRun { await state.clearPause() }
 
+        #if DEBUG
+        // [R8] 夹具注入的一次性失败：走真实 onError 链路（不伪造状态），用后自动清除。
+        if let injected = FaultInjection.takeRunFailure() {
+            let err = NSError(domain: "FaultInjection", code: -1,
+                              userInfo: [NSLocalizedDescriptionKey: injected])
+            deliverOnMain { [weak self] in self?.onError?(err) }
+            return
+        }
+        #endif
         await state.configureRunning()
 
         // 速度锚点按「单次模型调用」计时（见 callFirstDeltaAt / callLastDeltaAt），

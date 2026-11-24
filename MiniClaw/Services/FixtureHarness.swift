@@ -57,6 +57,10 @@ enum FixtureHarness {
         var longSession: Bool?
         /// [R7] 暂停态夹具（写一条 `paused` 消息，验证往返）。
         var pausedSession: Bool?
+        /// [R8] 自动发送一条消息（走真实 sendMessage 链路），用于触发真实 run。
+        var sendText: String?
+        /// [R8] 让下一次 run 立刻失败（故障注入，仅 DEBUG），用于验证错误态落盘/渲染。
+        var failRun: Bool?
         var longCount: Int?
         /// [P1] 程序化滚动测量窗口：按 runloop 节拍滚 `perfSteps` 步（默认 120 步 × 24pt），
         /// 用 `FramePacer` 采帧，然后截图。**只测不改**：不调整任何布局/滚动参数。
@@ -185,6 +189,13 @@ enum FixtureHarness {
                     runPerfScroll(cv: cv, steps: steps)
                 }
             }
+            if let text = cfg.sendText, !text.isEmpty {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                    if cfg.failRun == true { FaultInjection.pendingRunFailure = "（注入）网络中断" }
+                    NotificationCenter.default.post(name: sendTextNotification, object: text)
+                    AppLogger.shared.warn("[Fixture] 已注入发送：\(text.prefix(20)) failRun=\(cfg.failRun == true)", category: category)
+                }
+            }
             // [C1] 诊断页夹具：先让会话跑起来产生样本，再弹页并截窗口。
             if cfg.diagnostics == true {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
@@ -295,6 +306,8 @@ enum FixtureHarness {
     private(set) static var pendingSubagent: SubagentConversation?
     /// [C1] 诊断页弹出通知（ChatView 监听）。
     static let presentDiagnosticsNotification = Notification.Name("fixture.presentDiagnostics")
+    /// [R8] 让 ChatView 走真实 `sendMessage`（DEBUG 夹具专用）。
+    static let sendTextNotification = Notification.Name("fixture.sendText")
     static let presentSubagentNotification = Notification.Name("fixture.presentSubagent")
 
     static func takePendingSubagent() -> SubagentConversation? {

@@ -372,7 +372,14 @@ struct ChatView: View {
         isInputFocused = false
 
         // 未接入模型：不生成任何 智能体回复，顶部提示横幅已引导用户去配置
-        guard appState.hasConfiguredModel else { return }
+        // [R8] 夹具模式下允许"无模型配置"也走一次真实发送：引擎会在 routingPlan 守卫处
+        // 以 `.notConfigured` 失败 —— 这正是错误态链路最稳定、可复现的触发器。
+        #if DEBUG
+        let modelGate = appState.hasConfiguredModel || FixtureHarness.isActive
+        #else
+        let modelGate = appState.hasConfiguredModel
+        #endif
+        guard modelGate else { return }
 
         // 空闲 → 常规启动。（回复进行中的分支已在函数开头拦截并入队）
         startAgentResponse(to: sentText, userMessageID: userMessage.id, injectedSkill: injectedSkill, attachments: userMessage.attachments, thinkingLevel: session.thinkingLevel)
@@ -993,6 +1000,10 @@ struct ChatView: View {
         // [C1] 诊断页夹具
         .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.presentDiagnosticsNotification)) { _ in
             showRenderDiagnostics = true
+        }
+        // [R8] 夹具自动发送：走真实 sendMessage（用于触发真实 run / 失败链路）。
+        .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.sendTextNotification)) { note in
+            if let text = note.object as? String { sendMessage(text) }
         }
         #endif
         .sheet(isPresented: $showRenderDiagnostics) {
