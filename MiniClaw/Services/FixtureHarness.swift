@@ -53,6 +53,13 @@ enum FixtureHarness {
         /// [C4] 假流式驱动：不依赖网络，用真实 `StreamPipeline` 跑一段可控流，验证代际单调 /
         /// 陈旧帧被丢后内容仍连续（"丢帧不停更"）。
         var fakeStream: Bool?
+        /// [P1] 长会话夹具：造 `longCount`（默认 220）条消息，用于长会话滚动性能基线。
+        var longSession: Bool?
+        var longCount: Int?
+        /// [P1] 程序化滚动测量窗口：按 runloop 节拍滚 `perfSteps` 步（默认 120 步 × 24pt），
+        /// 用 `FramePacer` 采帧，然后截图。**只测不改**：不调整任何布局/滚动参数。
+        var perfScroll: Bool?
+        var perfSteps: Int?
     }
 
     private static var config: Config?
@@ -83,6 +90,8 @@ enum FixtureHarness {
     static let thinkingToolsSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000002")!
     /// 置顶夹具：让首页基线覆盖「置顶」分组与置顶徽标。
     static let pinnedSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000003")!
+    /// [P1] 长会话夹具（≥200 条消息），性能基线专用。
+    static let longSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000004")!
     /// 固定时间基准：夹具消息时间戳全部基于此，保证「同一内容 × 任意时刻采集」都一致。
     static let epoch = Date(timeIntervalSince1970: 1_766_000_000)
 
@@ -107,6 +116,11 @@ enum FixtureHarness {
             await SessionManager.shared.waitForLoaded()
             if cfg.clean == true { cleanFixtures() }
             if cfg.seed == true { seedFixtures() }
+            if cfg.longSession == true {
+                let count = max(200, cfg.longCount ?? 220)
+                SessionManager.shared.insertFixtureSession(buildLongSession(count: count))
+                AppLogger.shared.warn("[Fixture] 长会话夹具已播种 count=\(count)", category: category)
+            }
             if cfg.matrix == true { seedMatrix() }
             // [B0 · 2026-11-24] 采集类夹具先清空"学出来的行高缓存"，把起点钉死：
             // 该缓存边跑边学，两次采集之间会差 1~2px 的滚动位移（实测 dy=2px、内容完全一致），
@@ -139,6 +153,16 @@ enum FixtureHarness {
             appState.selectedSession = session
             if cfg.fakeStream == true {
                 FakeStreamProbe.run()
+            }
+            if cfg.perfScroll == true {
+                let steps = cfg.perfSteps ?? 120
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    guard let cv = FixtureHarness.currentCollectionView() else {
+                        AppLogger.shared.warn("[Fixture] perfScroll 拿不到列表", category: category)
+                        return
+                    }
+                    runPerfScroll(cv: cv, steps: steps)
+                }
             }
             // [C1] 诊断页夹具：先让会话跑起来产生样本，再弹页并截窗口。
             if cfg.diagnostics == true {
@@ -181,6 +205,7 @@ enum FixtureHarness {
     private static func resolveSession(_ key: String) -> ChatSession? {
         let lower = key.lowercased()
         if lower == "text-long" { return SessionManager.shared.session(id: textLongSessionID) }
+        if lower == "long" { return SessionManager.shared.session(id: longSessionID) }
         if lower == "thinking-tools" { return SessionManager.shared.session(id: thinkingToolsSessionID) }
         if let uuid = UUID(uuidString: key) { return SessionManager.shared.session(id: uuid) }
         return nil
@@ -405,6 +430,62 @@ enum FixtureHarness {
         return m
     }
 
+    // MARK: - [P1] 长会话夹具（≥200 条）与程序化滚动测量
+
+    /// 造一条 ≥200 条消息的会话：一问一答成对，正文短（3~4 行）以保证 220 条也不会把
+    /// 单条渲染成本放大到失真——基线要测的是**列表滚动**，不是单块排版。
+    static func buildLongSession(count: Int = 220) -> ChatSession {
+        let s = ChatSession(id: longSessionID, title: "[FIXTURE] 长会话 220",
+                            modelName: "fixture", agentName: "MiniClaw", source: "fixture")
+        s.createdAt = epoch
+        s.updatedAt = epoch.addingTimeInterval(TimeInterval(count * 20))
+        ConversationRuntimeStore.shared.set(s, to: .completed, reason: "fixture.long")
+        s.titleIsPlaceholder = false
+        var msgs: [ChatMessage] = []
+        var t: TimeInterval = 0
+        var i = 0
+        while msgs.count < count {
+            let n = i / 2 + 1
+            if i % 2 == 0 {
+                msgs.append(makeMessage(s, role: .user,
+                                        "第 \(n) 问：这一条用于长会话滚动基线，内容固定。",
+                                        at: t, idSeed: 0x600 + i))
+            } else {
+                msgs.append(makeMessage(s, role: .assistant,
+                                        "第 \(n) 答：固定三段文本，用于测量滚动时的布局与绘制开销。\n\n第二段保持同等长度，避免单条高度差过大影响基线。\n\n第三段结束。",
+                                        at: t, idSeed: 0x600 + i))
+            }
+            t += 20
+            i += 1
+        }
+        s.attachMessages(msgs)
+        return s
+    }
+
+    /// 程序化滚动测量窗口：按 runloop 节拍逐步下移，`FramePacer` 采帧，结束后截图。
+    /// 边界：它不是"真实拖动"——`setContentOffset` 不产生 decel/drag 事件，
+    /// 因此只能代表"列表在有新内容进入视口时的布局+绘制开销"，不能替代手势期的表现。
+    static func runPerfScroll(cv: UICollectionView, steps: Int) {
+        FramePacer.shared.start(reason: "perfScroll.runloop.\(steps)steps")
+        var i = 0
+        func step() {
+            guard i < steps else {
+                FramePacer.shared.stop()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    captureWindow(reason: "perfScroll")
+                }
+                return
+            }
+            let maxY = max(0, cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom)
+            let y = min(maxY, cv.contentOffset.y + 24)
+            cv.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+            cv.layoutIfNeeded()
+            i += 1
+            DispatchQueue.main.async { step() }
+        }
+        step()
+    }
+
     // MARK: - 夹具 A：纯文本长文（≥6 屏，全部为正文段落 + 小标题 + 列表，无表格/无思考）
 
     static func buildTextLong() -> ChatSession {
@@ -614,7 +695,12 @@ enum FixtureHarness {
     // MARK: - 滚动与截图
 
     /// 由 `applySnapshot` 在 `layoutIfNeeded()` 之后调用。只在配置了 `open` 时动作，且每次进程只跑一次。
+    /// [P1] 最近一次被夹具用到的列表（性能测量窗口要用同一个实例）。
+    private static weak var lastCollectionView: UICollectionView?
+    static func currentCollectionView() -> UICollectionView? { lastCollectionView }
+
     static func noteSnapshotApplied(cv: UICollectionView, vm: MessageListModel?) {
+        lastCollectionView = cv
         guard let cfg = config, cfg.open != nil, !scrollScheduled else { return }
         scrollScheduled = true
         if cfg.expandThinking == true { expandThinking(vm) }

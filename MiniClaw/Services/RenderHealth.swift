@@ -57,6 +57,11 @@ final class RenderHealth {
         var writeRejected = 0
         /// 流式行的收缩被拒次数（"只长不缩"闸门命中次数，正常应 >0 且不增长过快）。
         var streamShrinkRejected = 0
+        /// 帧采集窗口数 / 总帧数 / 总掉帧 / 最长帧间隔（`FramePacer` 喂入）。
+        var frameWindows = 0
+        var frameSamples = 0
+        var frameDrops = 0
+        var frameMaxGapMs = 0.0
 
         var cacheHitRate: Double {
             let total = cacheHit + cacheMiss
@@ -109,6 +114,19 @@ final class RenderHealth {
         if lag > counters.generationLag { counters.generationLag = lag }
     }
 
+    /// 最近 5 个帧采集窗口（新→旧），供诊断页与基线表对照。
+    private(set) var frameWindows: [FramePacer.Window] = []
+
+    func noteFrameWindow(_ w: FramePacer.Window) {
+        counters.frameWindows &+= 1
+        counters.frameSamples &+= w.frames
+        counters.frameDrops &+= w.drops
+        if w.maxGapMs > counters.frameMaxGapMs { counters.frameMaxGapMs = w.maxGapMs }
+        frameWindows.insert(w, at: 0)
+        if frameWindows.count > 5 { frameWindows.removeLast(frameWindows.count - 5) }
+        scheduleWrite()
+    }
+
     /// 记录一条行级对账样本（`plan` = 布局给的高度，`rendered` = 屏上实测）。
     /// 只把**异常**（|delta|>1pt）打成 warn —— §10「默认 warn 级，仅异常时打」。
     func noteRow(id: String,
@@ -156,6 +174,7 @@ final class RenderHealth {
             "uptimeSec": Int(CFAbsoluteTimeGetCurrent() - startedAt),
             "counters": jsonObject(from: counters),
             "recentRows": jsonObject(from: recentRows),
+            "frameWindows": jsonObject(from: frameWindows),
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
               let text = String(data: data, encoding: .utf8) else {

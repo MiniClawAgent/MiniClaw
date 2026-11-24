@@ -38,6 +38,9 @@ struct RenderDiagnosticsView: View {
                 row("延迟高度丢弃", "\(health.counters.scrollDrops)")
                 row("被拒写入", "\(health.counters.writeRejected)（其中流式收缩 \(health.counters.streamShrinkRejected)）")
                 row("流式代际", "\(health.currentGeneration)")
+                row("帧采集", "\(health.counters.frameWindows) 窗口 / \(health.counters.frameSamples) 帧")
+                row("掉帧", "\(health.counters.frameDrops)（最长帧间隔 \(String(format: "%.1f", health.counters.frameMaxGapMs))ms）")
+                row("采集状态", FramePacer.shared.runningReason.map { "进行中：\($0)" } ?? "空闲")
             } header: {
                 Text("计数器")
             } footer: {
@@ -68,6 +71,23 @@ struct RenderDiagnosticsView: View {
                 }
             } header: {
                 Text("最近 \(health.recentRows.count) 条 [Row]（新→旧）")
+            }
+
+            if !health.frameWindows.isEmpty {
+                Section {
+                    ForEach(Array(health.frameWindows.enumerated()), id: \.offset) { _, w in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(w.reason)").font(.system(size: 12, weight: .semibold))
+                            Text(String(format: "%.2fs / %d 帧 / %.1f fps / 掉帧 %d / 最长 %.1fms / 直方图 %@",
+                                        w.seconds, w.frames, w.fps, w.drops, w.maxGapMs,
+                                        w.histogram.map(String.init).joined(separator: "/")))
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("最近帧采集窗口（新→旧）")
+                }
             }
 
             Section {
