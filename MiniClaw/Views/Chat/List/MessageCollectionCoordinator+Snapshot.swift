@@ -684,6 +684,12 @@ extension MessageCollectionView.Coordinator {
                         AppLogger.shared.info(
                             "[Reseed] TAIL-HIT blk=\(bid.uuidString.prefix(8)) h=\(Int(uH)) idx=\(j)",
                             category: "ChatList.Heights")
+                        // [B1-4b 影子] 终态直接采纳缓存值，是否与真实渲染一致？只测不改。
+                        if RowMeasure.isEnabled, let attr = blk.cachedAttributedString, blk.hasFreshRenderedContent {
+                            let realH = Self.measureAttributedStringHeight(attr, width: textWidth)
+                            RowMeasure.shadow("tailHit", old: uH + 4, new: realH + 4,
+                                              detail: "blk=\(bid.uuidString.prefix(8)) idx=\(j)")
+                        }
                     } else if let attrStr = blk.cachedAttributedString, blk.hasFreshRenderedContent {
                         // [2026-11-22 空白修复] 统一缓存 MISS 时，旧逻辑「保留流式实测高」，
                         // 而流式期的实测高可能比终态内容高一行（真机：正文结束到状态行 ~52pt 空白）。
