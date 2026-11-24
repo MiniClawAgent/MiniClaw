@@ -55,6 +55,8 @@ enum FixtureHarness {
         var fakeStream: Bool?
         /// [P1] 长会话夹具：造 `longCount`（默认 220）条消息，用于长会话滚动性能基线。
         var longSession: Bool?
+        /// [R7] 暂停态夹具（写一条 `paused` 消息，验证往返）。
+        var pausedSession: Bool?
         var longCount: Int?
         /// [P1] 程序化滚动测量窗口：按 runloop 节拍滚 `perfSteps` 步（默认 120 步 × 24pt），
         /// 用 `FramePacer` 采帧，然后截图。**只测不改**：不调整任何布局/滚动参数。
@@ -95,6 +97,9 @@ enum FixtureHarness {
     static let pinnedSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000003")!
     /// [P1] 长会话夹具（≥200 条消息），性能基线专用。
     static let longSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000004")!
+    /// [R7] 暂停态夹具：最后一条助手消息落成 `Phase.paused`（走真实写投影），
+    /// 用于"暂停 → 杀进程 → 重进是否还显示已暂停"的回归。
+    static let pausedSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000005")!
     /// 固定时间基准：夹具消息时间戳全部基于此，保证「同一内容 × 任意时刻采集」都一致。
     static let epoch = Date(timeIntervalSince1970: 1_766_000_000)
 
@@ -119,6 +124,10 @@ enum FixtureHarness {
             await SessionManager.shared.waitForLoaded()
             if cfg.clean == true { cleanFixtures() }
             if cfg.seed == true { seedFixtures() }
+            if cfg.pausedSession == true {
+                SessionManager.shared.insertFixtureSession(buildPausedSession())
+                AppLogger.shared.warn("[Fixture] 暂停态夹具已播种", category: category)
+            }
             if cfg.longSession == true {
                 let count = max(200, cfg.longCount ?? 220)
                 SessionManager.shared.insertFixtureSession(buildLongSession(count: count))
@@ -218,6 +227,7 @@ enum FixtureHarness {
         let lower = key.lowercased()
         if lower == "text-long" { return SessionManager.shared.session(id: textLongSessionID) }
         if lower == "long" { return SessionManager.shared.session(id: longSessionID) }
+        if lower == "paused" { return SessionManager.shared.session(id: pausedSessionID) }
         if lower == "thinking-tools" { return SessionManager.shared.session(id: thinkingToolsSessionID) }
         if let uuid = UUID(uuidString: key) { return SessionManager.shared.session(id: uuid) }
         return nil
@@ -334,7 +344,8 @@ enum FixtureHarness {
 
     /// 可表达的状态；`paused` 暂不可落盘，误差格留待状态机收口
     private static let matrixStates: [(name: String, outcome: Outcome?)] = [
-        ("正常", .completed), ("流式", nil), ("中断", .interrupted), ("错误", .error), ("空", .completed),
+        ("正常", .completed), ("流式", nil), ("暂停", .paused), ("中断", .interrupted),
+        ("错误", .error), ("空", .completed),
     ]
 
     static func seedMatrix() {
@@ -408,7 +419,9 @@ enum FixtureHarness {
         // 此前只写库：`SessionManager` 的会话在启动时已从库加载过一遍，本次新写入的
         // 消息不会自动出现在内存里 ⇒ 夹具打开的是**上一轮**的旧内容（旧的坏 payload），
         // 表现为"改了夹具但截图没变"。
-        SessionManager.shared.insertFixtureSession(DomainProjection.session(from: conv))
+        // `persist: false`：库已由 `saveDomainConversation` 写好，这里只刷新内存。
+        // 再回写一次会走有损投影（error → completed），矩阵的"错误"列会被抹平（实测）。
+        SessionManager.shared.insertFixtureSession(DomainProjection.session(from: conv), persist: false)
         AppLogger.shared.warn("[Fixture] 矩阵夹具写入 \(count) 条（\(matrixStates.count) 状态 × \(count / matrixStates.count) 块）session=\(matrixSessionID.uuidString.prefix(8))",
                               category: category)
     }
@@ -446,6 +459,24 @@ enum FixtureHarness {
 
     /// 造一条 ≥200 条消息的会话：一问一答成对，正文短（3~4 行）以保证 220 条也不会把
     /// 单条渲染成本放大到失真——基线要测的是**列表滚动**，不是单块排版。
+    static func buildPausedSession() -> ChatSession {
+        let s = ChatSession(id: pausedSessionID, title: "[FIXTURE] 暂停态",
+                            modelName: "fixture", agentName: "MiniClaw", source: "fixture")
+        s.createdAt = epoch
+        s.updatedAt = epoch.addingTimeInterval(120)
+        ConversationRuntimeStore.shared.set(s, to: .paused, reason: "fixture.paused")
+        s.titleIsPlaceholder = false
+        var msgs: [ChatMessage] = []
+        msgs.append(makeMessage(s, role: .user, "把这一轮的结论列出来。", at: 0, idSeed: 0x700))
+        let answer = makeMessage(s, role: .assistant,
+                                 "我先说两点：\n\n1) 高度权威已经收口；\n2) 剩下的就是暂停态往返。\n\n（本轮被暂停，随时可以继续。）",
+                                 at: 30, idSeed: 0x701)
+        answer.setPhase(.paused)
+        msgs.append(answer)
+        s.attachMessages(msgs)
+        return s
+    }
+
     static func buildLongSession(count: Int = 220) -> ChatSession {
         let s = ChatSession(id: longSessionID, title: "[FIXTURE] 长会话 220",
                             modelName: "fixture", agentName: "MiniClaw", source: "fixture")

@@ -364,6 +364,7 @@
 		EB9E4A0100000000000000A1 /* HeightEngineEquivalenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4A0100000000000000A2 /* HeightEngineEquivalenceTests.swift */; };
 		EB9E4B0100000000000000B1 /* RenderTextProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000B2 /* RenderTextProjectionTests.swift */; };
 		EB9E4B0100000000000000B3 /* OutcomeDecodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000B4 /* OutcomeDecodingTests.swift */; };
+		EB9E4B0100000000000000B5 /* PausedRoundTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000B6 /* PausedRoundTripTests.swift */; };
 		EB9E4B0100000000000000C1 /* StreamingHeightContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000C2 /* StreamingHeightContractTests.swift */; };
 		EB9E4B0100000000000000D1 /* RowTextHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000D2 /* RowTextHost.swift */; };
 		EC64F49110B940D1A27E5C3671B5C5CE /* footnotes.c in Sources */ = {isa = PBXBuildFile; fileRef = D53F06A5CB4C8287CB98B739F8066B83 /* footnotes.c */; };
@@ -853,6 +854,7 @@
 		EB9E4A0100000000000000A2 /* HeightEngineEquivalenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeightEngineEquivalenceTests.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000B2 /* RenderTextProjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderTextProjectionTests.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000B4 /* OutcomeDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutcomeDecodingTests.swift; sourceTree = "<group>"; };
+		EB9E4B0100000000000000B6 /* PausedRoundTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PausedRoundTripTests.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000C2 /* StreamingHeightContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingHeightContractTests.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000D2 /* RowTextHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RowTextHost.swift; sourceTree = "<group>"; };
 		ED3D1E7412ACE2CC16656D6820D9977C /* AgentTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTask.swift; sourceTree = "<group>"; };
@@ -1684,6 +1686,7 @@
 				EB9E4A0100000000000000A2 /* HeightEngineEquivalenceTests.swift */,
 				EB9E4B0100000000000000B2 /* RenderTextProjectionTests.swift */,
 				EB9E4B0100000000000000B4 /* OutcomeDecodingTests.swift */,
+				EB9E4B0100000000000000B6 /* PausedRoundTripTests.swift */,
 				EB9E4B0100000000000000C2 /* StreamingHeightContractTests.swift */,
 			);
 			path = MiniClawTests;
@@ -1969,6 +1972,7 @@
 				EB9E4A0100000000000000A1 /* HeightEngineEquivalenceTests.swift in Sources */,
 				EB9E4B0100000000000000B1 /* RenderTextProjectionTests.swift in Sources */,
 				EB9E4B0100000000000000B3 /* OutcomeDecodingTests.swift in Sources */,
+				EB9E4B0100000000000000B5 /* PausedRoundTripTests.swift in Sources */,
 				EB9E4B0100000000000000C1 /* StreamingHeightContractTests.swift in Sources */,
 				3F0692FDC986D02461BF67A5 /* ConversationStoreTests.swift in Sources */,
 				F3DDC911D4AC424D0FBC25B78A3A57AF /* BrowserActionHelpersTests.swift in Sources */,

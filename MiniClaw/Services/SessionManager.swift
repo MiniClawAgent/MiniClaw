@@ -196,14 +196,18 @@ final class SessionManager: ObservableObject {
     ///
     /// 与 `createSession` 的差别只有两点：id 由调用方给定（夹具要求跨构建不变），
     /// 且已存在的同 id 会话就地替换（重复播种幂等）。其余侧效完全一致（落盘 + 建隔离目录）。
-    func insertFixtureSession(_ session: ChatSession) {
+    /// - Parameter persist: 是否回写库。**默认 true**（普通夹具播种要落盘）。
+    ///   `false` 用于"库已经用域模型写好、只要内存可见"的场景（矩阵）：此时再从
+    ///   `ChatSession` 回写会走一遍**有损**投影（例：`Outcome.error` 在 `ChatMessage`
+    ///   上没有对应字段 ⇒ 回写会把 12 条 error 全压成 completed，实测踩到）。
+    func insertFixtureSession(_ session: ChatSession, persist: Bool = true) {
         if let idx = sessions.firstIndex(where: { $0.id == session.id }) {
             sessions[idx] = session
         } else {
             sessions.insert(session, at: 0)
         }
         objectWillChange.send()
-        persist(session)
+        if persist { self.persist(session) }
         SessionFileRouter.shared.ensureHostDirs(for: session.id)
     }
     #endif

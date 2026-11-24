@@ -94,6 +94,10 @@ enum SessionToDomain {
     /// 终态。`isStreaming == true` ⇒ 未收尾（nil），与 `DomainProjection` 的读回口径对称。
     static func outcome(from message: ChatMessage) -> Outcome? {
         if message.isStreaming { return nil }
+        // [R7b · 2026-11-24] **暂停优先**：暂停中的消息此前落到 `completed`（R7 的根因），
+        // 刷新后既看不到「已暂停」，也拿不到「继续」入口。放在 stopped/interrupted 之前：
+        // 暂停是"等继续"的活跃态，被 stopped 语义覆盖就等于把它降级成终止。
+        if message.isPaused { return .paused }
         if message.wasStopped == true { return .stopped }
         if message.wasInterrupted { return .interrupted }
         return .completed

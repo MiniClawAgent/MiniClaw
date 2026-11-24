@@ -188,6 +188,9 @@ enum Outcome: String, Sendable, Hashable, Codable, CaseIterable {
     case stopped
     case interrupted
     case error
+    /// [R7b · 2026-11-24] 暂停：模型侧已经停下、但这一轮内容还可以续写。
+    /// 与 `stopped` 的区别是**语义**：stopped 是用户终止本轮；paused 是等用户点「继续」。
+    case paused
 
     // [R7a · 2026-11-24] **解码兜底**：未知 outcome 降级成 `.completed` 并告警，不再整条抛错。
     //

@@ -50,7 +50,13 @@ enum DomainProjection {
                               role: MessageRole(m.role),
                               content: text)
         msg.createdAt = m.createdAt
-        msg.setPhase(m.outcome == nil ? .streaming : .finished)
+        // [R7b · 2026-11-24] 三态还原：paused 必须回到 `Phase.paused`，否则「继续」入口
+        // （`MiniClawChatBridge:115` 用 `lastAssistant?.isPaused` 恢复 canResume）永远不可达。
+        switch m.outcome {
+        case .none: msg.setPhase(.streaming)
+        case .paused: msg.setPhase(.paused)
+        default: msg.setPhase(.finished)
+        }
         msg.wasStopped = (m.outcome == .stopped)
         msg.wasInterrupted = (m.outcome == .interrupted)
         msg.reasoning = m.blocks.first { $0.kind == .thinking }?.text
