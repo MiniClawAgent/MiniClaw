@@ -72,4 +72,19 @@ final class HeightEngineEquivalenceTests: XCTestCase {
         XCTAssertEqual(delta, 0, accuracy: 1.0,
                        "量画不同源：TextKit 与 CoreText 对同一文本高度不一致（delta=\(delta)）")
     }
+
+    /// [B1-4c] 用 **app 内真实的** CT 快路径（`MarkdownView.ctFramesetterHeight`）与 TextKit 比。
+    @MainActor func testAppCoreTextPathVsTextKit() {
+        let text = String(repeating: "高度必须只有一个事实来源，否则改一处另一处照旧在跑。\n", count: 20)
+        let attr = makeAttributed(text)
+        let width: CGFloat = 343
+
+        let tk = measureTextKit(attr, width: width)
+        let appCT = MarkdownView.ctFramesetterHeight(for: attr, width: width)
+        let delta = appCT - tk
+        print("[B1-4c] TextKit=\(tk) appCT=\(appCT) delta=\(delta)")
+        XCTExpectFailure("量画不同源（app 内 CT 快路径）：与 TextKit 实测不一致，B1-4 收敛后应为 0")
+        XCTAssertEqual(delta, 0, accuracy: 1.0,
+                       "app 内 CT 快路径与 TextKit 实测不一致（delta=\(delta)）")
+    }
 }
