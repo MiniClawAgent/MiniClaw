@@ -60,6 +60,9 @@ enum FixtureHarness {
         /// 用 `FramePacer` 采帧，然后截图。**只测不改**：不调整任何布局/滚动参数。
         var perfScroll: Bool?
         var perfSteps: Int?
+        /// [P1] 纯帧采集窗口（秒）：启动后开 `FramePacer`，到点自动停并落日志 + 截图。
+        /// 用于**人手拖动**期间采帧（夹具自己不会拖动，真手势只能人来做）。
+        var frameWindowSec: Int?
     }
 
     private static var config: Config?
@@ -153,6 +156,15 @@ enum FixtureHarness {
             appState.selectedSession = session
             if cfg.fakeStream == true {
                 FakeStreamProbe.run()
+            }
+            if let sec = cfg.frameWindowSec, sec > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    FramePacer.shared.start(reason: "manualDrag.window")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Double(sec)) {
+                        FramePacer.shared.stop()
+                        captureWindow(reason: "manualDrag")
+                    }
+                }
             }
             if cfg.perfScroll == true {
                 let steps = cfg.perfSteps ?? 120
@@ -465,25 +477,46 @@ enum FixtureHarness {
     /// 程序化滚动测量窗口：按 runloop 节拍逐步下移，`FramePacer` 采帧，结束后截图。
     /// 边界：它不是"真实拖动"——`setContentOffset` 不产生 decel/drag 事件，
     /// 因此只能代表"列表在有新内容进入视口时的布局+绘制开销"，不能替代手势期的表现。
+    /// 程序化滚动测量窗口：**按 60Hz 节拍逐步下移**（每帧一步，≈ 一次快速滑动），
+    /// `FramePacer` 同期采帧，滚完截图。
+    ///
+    /// 为什么不用 `DispatchQueue.main.async` 连发：那样 120 步会在**一个 runloop 里**跑完
+    /// （实测 0.10s 就到底），等于"瞬移一次"，采不到任何滚动期的帧数据。
+    private static var perfTimer: Timer?
+
     static func runPerfScroll(cv: UICollectionView, steps: Int) {
-        FramePacer.shared.start(reason: "perfScroll.runloop.\(steps)steps")
+        // 从**当前贴底位置向上**滚：会话页在贴底时会把 offset 钉回底部（自动跟随），
+        // 往下滚会被它拉回 ⇒ 实测 y 一直停在 25613、等于没滚。向上翻历史不会被钉，
+        // 而且这正是用户最常见的动作（回看）。
+        cv.layoutIfNeeded()
+        // 关掉"自动贴底"：会话页在贴底时会把 offset 反复钉回底部（实测 120 步只走了 669pt，
+        // 其余全被拉回）⇒ 采到的帧里混着回拉。测量窗口只要纯滚动的负载。
+        (cv.collectionViewLayout as? MessageListLayout)?.isAutoScrollPinning = false
+        AppLogger.shared.warn("[Fixture] perfScroll 开始 steps=\(steps) contentH=\(Int(cv.contentSize.height)) y=\(Int(cv.contentOffset.y))", category: category)
+        let beginAt = CACurrentMediaTime()
+        // 回顶后先静一帧再开始采：避免把"跳回顶部"那一次重排算进滚动窗口。
+        while CACurrentMediaTime() - beginAt < 0.2 { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        FramePacer.shared.start(reason: "perfScroll.60hz.\(steps)steps")
         var i = 0
-        func step() {
+        perfTimer?.invalidate()
+        perfTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { t in
             guard i < steps else {
-                FramePacer.shared.stop()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                t.invalidate()
+                perfTimer = nil
+                let w = FramePacer.shared.stop()
+                AppLogger.shared.warn("[Fixture] perfScroll 结束 steps=\(steps) frames=\(w?.frames ?? -1) y=\(Int(cv.contentOffset.y))", category: category)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     captureWindow(reason: "perfScroll")
                 }
                 return
             }
             let maxY = max(0, cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom)
-            let y = min(maxY, cv.contentOffset.y + 24)
+            let floorY = -cv.adjustedContentInset.top
+            let y = max(floorY, min(maxY, cv.contentOffset.y - 24))
             cv.setContentOffset(CGPoint(x: 0, y: y), animated: false)
             cv.layoutIfNeeded()
             i += 1
-            DispatchQueue.main.async { step() }
         }
-        step()
     }
 
     // MARK: - 夹具 A：纯文本长文（≥6 屏，全部为正文段落 + 小标题 + 列表，无表格/无思考）
@@ -704,6 +737,9 @@ enum FixtureHarness {
         guard let cfg = config, cfg.open != nil, !scrollScheduled else { return }
         scrollScheduled = true
         if cfg.expandThinking == true { expandThinking(vm) }
+        // [P1] 性能测量窗口自己控制滚动与截图：这里若继续跑"定位到 scroll=top"的定型循环，
+        // 会和测量驱动抢 offset（实测：滚到 2880 又被拉回 40），采到的帧就不是滚动的帧。
+        if cfg.perfScroll == true { return }
         if let mode = cfg.appearance?.lowercased() {
             cv.window?.overrideUserInterfaceStyle = (mode == "dark") ? .dark : .light
             AppLogger.shared.warn("[Fixture] 强制外观 \(mode)", category: category)

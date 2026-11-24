@@ -95,7 +95,13 @@ final class FramePacer {
         link = nil
         isRunning = false
         let seconds = CACurrentMediaTime() - begunAt
-        guard frames > 2, seconds > 0.05 else { return nil }
+        // 采样不足也要留痕：否则"探针没启动"和"跑了但没帧"在日志里长得一样。
+        guard frames > 2, seconds > 0.05 else {
+            AppLogger.shared.warn(String(format: "[Frame] reason=%@ 采样不足 frames=%d sec=%.2f（多为窗口期 app 不在前台 / display link 被暂停）",
+                                         reason, frames, seconds),
+                                  category: "RenderHealth")
+            return nil
+        }
         let w = Window(reason: reason, seconds: seconds, frames: frames, drops: drops,
                        maxGapMs: maxGapMs, histogram: histogram)
         AppLogger.shared.warn(String(format: "[Frame] reason=%@ sec=%.2f frames=%d fps=%.1f drops=%d maxGap=%.1fms hist=%@",
