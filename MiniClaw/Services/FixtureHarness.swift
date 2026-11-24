@@ -242,12 +242,25 @@ enum FixtureHarness {
             let isEmpty = (state.name == "空")
             var payload: String?
             if kind == .toolCall {
+                // [矩阵修正 · 2026-11-24] **必须写全 `ToolCallEvent` 的字段**：
+                // 投影侧用 `JSONDecoder().decode(ToolCallEvent.self)` 还原工具调用，
+                // 缺任一必填字段（id/wasInterrupted/timestamp/position/timelineOrder）
+                // 就整条 decode 失败 ⇒ `toolCalls` 为空 ⇒ 该消息**一个块都没有**，
+                // 屏上只剩标题行和状态行。此前矩阵里那 9 类工具行全是这种空行，
+                // 等于"数据有实例、渲染没被验到"。
+                // 时间戳用 `timeIntervalSinceReferenceDate`：Codable 的 Date 默认按 2001 纪元编码。
                 let dict: [String: Any] = [
+                    "id": UUID().uuidString,
                     "name": tool,
                     "arguments": "{\"activity\": \"\(name)·\(state.name)\"}",
                     "resultText": isEmpty ? "" : "\(name)·\(state.name) 的结果",
                     "success": state.outcome != .error,
                     "callID": "call_\(seq)",
+                    "wasInterrupted": state.outcome == .interrupted,
+                    "timestamp": epoch.timeIntervalSinceReferenceDate,
+                    "position": 0,
+                    "duration": 1.0,
+                    "timelineOrder": seq,
                 ]
                 payload = (try? JSONSerialization.data(withJSONObject: dict))
                     .flatMap { String(data: $0, encoding: .utf8) }
@@ -269,6 +282,11 @@ enum FixtureHarness {
         }
 
         _ = SQLiteStore.shared.saveDomainConversation(conv)
+        // [矩阵修正 · 2026-11-24] 落库之后**必须**再投影回内存会话列表。
+        // 此前只写库：`SessionManager` 的会话在启动时已从库加载过一遍，本次新写入的
+        // 消息不会自动出现在内存里 ⇒ 夹具打开的是**上一轮**的旧内容（旧的坏 payload），
+        // 表现为"改了夹具但截图没变"。
+        SessionManager.shared.insertFixtureSession(DomainProjection.session(from: conv))
         AppLogger.shared.warn("[Fixture] 矩阵夹具写入 \(count) 条（\(matrixStates.count) 状态 × \(count / matrixStates.count) 块）session=\(matrixSessionID.uuidString.prefix(8))",
                               category: category)
     }
