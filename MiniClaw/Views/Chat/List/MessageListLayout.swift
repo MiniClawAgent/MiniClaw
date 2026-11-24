@@ -119,12 +119,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         return contentKeyByItem[item]
     }
 
-    #if DEBUG
-    private func metricsTag(at index: Int) -> String? {
-        guard let item = rowItem(at: index) else { return nil }
-        return metricsTagByItem[item]
-    }
-    #endif
 
     private func footerHug(at index: Int) -> Bool? {
         guard let item = rowItem(at: index) else { return nil }
@@ -209,19 +203,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 判据与 `currentEntry` **同源**：键不一致即视为无条目 ⇒ 允许覆盖。
         if let existing = currentEntry(at: index), !isStaleEntry(at: index),
            rank(existing.source) > rank(source) {
-            #if DEBUG
-            // [Stage 0 · M17] **静默拒绝**观测（只观测；拒绝本身是设计正确的，不予取消）。
-            // 上方注释自述：「新值**被静默拒绝**（调用方不看返回值，没有任何信号）」——
-            // 而 `setEntry` 的四个调用点里有**三个丢弃返回值**：
-            //   `:80 setEstimatedHeight` / `:84 setPrecalcHeight` / `:418 applyDeferredHeights`
-            // （只有 `:613` 检查并打 warn）。被拒时 `heightEntries` 保持旧值，而调用方以为已写入
-            // ⇒ 这正是"调用方意图"与"存储实际值"失配、且**日志完全看不见**的那一类。
-            // 本探针只把这条通道变成可观测：统计两个拒绝原因 + 1s 节流明细。
-            // [B1-4e] 写入入口已收敛为 `LayoutHeights.applyHeight`（唯一），但**它仍丢弃
-            // `setEntry` 的返回值** —— 本条探针因此仍然必要，不能随入口收敛一起删。
-            Self.noteSetEntryRejected(index: index, source: source, height: height,
-                                      reason: "priority", existing: existing)
-            #endif
             RenderHealth.shared.noteWriteRejected(streamingShrink: false)
             return false
         }
@@ -255,11 +236,6 @@ public final class MessageListLayout: UICollectionViewLayout {
             return false
         }
         guard height.isFinite, height >= 0 else {
-            #if DEBUG
-            // [Stage 0 · M17] 第二个拒绝原因（非有限/负高度）。同样只观测。
-            Self.noteSetEntryRejected(index: index, source: source, height: height,
-                                      reason: height.isFinite ? "negative" : "nonfinite", existing: nil)
-            #endif
             return false
         }
         heightCache.set(
@@ -473,42 +449,9 @@ public final class MessageListLayout: UICollectionViewLayout {
             Self.bottomPadLogger.info(
                 "[Geom] bh=\(String(format: "%.0f", cv.bounds.height)) contentH=\(String(format: "%.0f", y)) total=\(String(format: "%.0f", totalHeight)) items=\(itemCount) changed=\(changed) offY=\(String(format: "%.0f", collectionView?.contentOffset.y ?? .nan)) adjT=\(String(format: "%.0f", cv.adjustedContentInset.top)) adjB=\(String(format: "%.0f", cv.adjustedContentInset.bottom)) ‖ \(pieces.joined(separator: " "))\(more)")
         }
-        #if DEBUG
-        // [Stage 0 · M13] **帧重叠终审探针**（只观测，不改返回值、不改几何）。
-        //
-        // 动机：用户症状 1「拖动期重叠」的几何类解释此前只是**推理**被排除（§2.7.2：cell 一定裁剪、
-        // `itemAttributes` 只有 `:271` 一个写入点、`prepare()` 用单调 `y += h`）。这里是**直接检测**：
-        // 本函数既然是唯一的帧写入者，逐对检查相邻帧即可一次性判定"重叠是不是帧层面的"。
-        // 恒不报 ⇒ 几何路径整条彻底关闭，重叠必在 cell 内部绘制或图层层面。
-        // 报出 ⇒ §2.7.2 的推理有漏，须立即复核（那将是最有价值的一条数据）。
-        if itemAttributes.count > 1 {
-            Self.frameOverlapChecks &+= 1
-            var worstOverlap: CGFloat = 0
-            var worstIdx = -1
-            for i in 1..<itemAttributes.count {
-                let ov = itemAttributes[i-1].frame.maxY - itemAttributes[i].frame.minY
-                if ov > worstOverlap { worstOverlap = ov; worstIdx = i }
-            }
-            if worstOverlap > 0.5 {
-                Self.frameOverlapCount &+= 1
-                let ovTs = CFAbsoluteTimeGetCurrent()
-                if ovTs - Self.frameOverlapLastLogAt >= 1.0 {
-                    Self.frameOverlapLastLogAt = ovTs
-                    AppLogger.shared.warning("[Stage0][M13] ⚠️ prepare() 产出重叠帧 overlapHits=\(Self.frameOverlapCount) 最坏=\(String(format: "%.1f", worstOverlap))pt @idx=\(worstIdx) items=\(itemAttributes.count) totalH=\(String(format: "%.0f", totalHeight)) — 帧层面确实重叠（与 §2.7.2 的推理矛盾，须立即复核）", category: "ChatList.CellMetrics")
-                }
-            }
-        }
-        #endif
         // [Stall] prepare() runs on every invalidateLayout; on long
         let elapsed = (CACurrentMediaTime()-t0)*1000
         Self.prepareCallCount &+= 1
-        #if DEBUG
-        // Record every full re-flow.
-        ScrollMetricsRecorder.shared.record(
-            kind: "prepare", a: Double(itemCount), b: totalHeight,
-            offset: Double(collectionView?.contentOffset.y ?? 0),
-            note: String(format: "%.1fms", elapsed))
-        #endif
         if elapsed >= 5 {
             AppLogger.shared.debug("[prepare] #\(Self.prepareCallCount) \(String(format: "%.1f", elapsed))ms items=\(itemCount) totalH=\(String(format: "%.0f", totalHeight)) cacheHits=\(self.heightCache.count)", category: "ChatList.Stall")
         }
@@ -593,78 +536,6 @@ public final class MessageListLayout: UICollectionViewLayout {
     public override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
         let t0 = CACurrentMediaTime()
         guard !itemAttributes.isEmpty else { return nil }
-        #if DEBUG
-        // [Stage 0 · M15] **屏上帧 vs 布局帧一致性**（只观测，1s 节流）。
-        //
-        // 为什么需要它：M13 检查的是 `prepare()` 的产物 `itemAttributes` —— 而集合视图实际使用的帧
-        // 还可能来自 **PLAF 提交路径**：`invalidationContext(forPreferredLayoutAttributes:…)` 拿的是
-        // cell 自己算出的 `preferredAttributes` **副本**，其高度**不经过 `prepare()`**。
-        // ⇒ `itemAttributes` 可以完全自洽（M13 读到 0 重叠），而**屏上真实帧互不一致**。
-        // 也就是说：重叠可能发生在 `prepare()` 之外，而 M13 结构上看不见它。
-        //
-        // 本探针在集合视图**即将取用**这些帧的时刻（本方法每次布局都被调用），把
-        // `cv.visibleCells` 的真实 frame 与 `itemAttributes` 逐项比对。两者一旦背离，
-        // 就说明"帧自洽"与"屏上不重叠"是两回事 —— 那将同时解释症状 1 与 M13=0。
-        if let cv = collectionView {
-            let dvTs = CFAbsoluteTimeGetCurrent()
-            if dvTs - Self.frameDivergenceLastLogAt >= 1.0 {
-                Self.frameDivergenceLastLogAt = dvTs
-                var diverged = 0
-                var worst: CGFloat = 0
-                var worstIdx = -1
-                // [Stage 0 · M18] **判别 M15 的背离是「应用时序」还是「真分叉」**（只观测）。
-                //
-                // 动机（本会话第 11 次自纠）：M15 埋在本方法里，而本方法是**产出属性**的时刻 ——
-                // 集合视图**尚未**把本轮返回的属性应用到 cell 上。因此只要本轮几何变过，
-                // `cell.frame` 必然还是上一轮的 ⇒ M15 读到的"背离"结构上必然非零，
-                // 与"帧模型到底有没有分叉"无关。真机日志的形状正是如此：
-                //   `M15 最坏=24.0pt @idx=25 :: M16 最近一次提交 idx=25 delta=24.0`
-                // 背离值**逐位等于刚刚提交的 delta**；而 `.measured` 提交**不可能被 `setEntry` 拒绝**
-                //（`rank(.measured)==3` 已最高，闸门条件 `rank(existing)>rank(source)` 恒假）
-                // ⇒ `heightEntries` 必已是新值 ⇒ 若 `prepare()` 已重跑，`itemAttributes` 也是新值
-                // ⇒ 与 `cell.frame` 之差只可能是"本轮还没应用"，不是存储与模型的分叉。
-                //
-                // 判别键 = **上一轮本方法实际返回过的 frame**（`lastEmittedFrames`）：
-                //   · `cell.frame ≈ lastEmitted` ⇒ 集合视图**如实采用**了我们给它的帧
-                //     ⇒ 与 `itemAttributes` 的差 = 本轮尚未应用 ⇒ `lag`（非分叉）；
-                //   · 两者都不等 ⇒ 屏上帧既不等于旧模型、也不等于新模型 ⇒ `fork`（真分叉）。
-                // 只有 `fork > 0` 才构成 S2.12 的准入证据。
-                var lag = 0
-                var fork = 0
-                for cell in cv.visibleCells {
-                    guard let ip = cv.indexPath(for: cell), ip.item < itemAttributes.count else { continue }
-                    let a = itemAttributes[ip.item].frame
-                    let d = max(abs(cell.frame.minY - a.minY), abs(cell.frame.height - a.height))
-                    if d > 1 {
-                        diverged += 1
-                        if d > worst { worst = d; worstIdx = ip.item }
-                        if let prev = Self.lastEmittedFrames[ip.item] {
-                            let dp = max(abs(cell.frame.minY-prev.minY), abs(cell.frame.height-prev.height))
-                            if dp <= 1 { lag += 1 } else { fork += 1 }
-                        } else {
-                            fork += 1
-                        }
-                    }
-                }
-                if diverged > 0 {
-                    Self.frameDivergenceHits &+= 1
-                    // [Stage 0 · M16] 判别"提交之后 prepare() 有没有重跑"（见 invalidationContext 内说明）。
-                    let ranPrepare = Self.prepareCallCount != Self.lastCommitPrepareCount
-                    AppLogger.shared.warning("[Stage0][M15] ⚠️ 屏上帧与布局帧背离 divergedCells=\(diverged)/\(cv.visibleCells.count) 最坏=\(String(format: "%.1f", worst))pt @idx=\(worstIdx) scroll=\((cv.isDragging) ? "drag" : (cv.isDecelerating ? "decel" : "idle")) :: M16 最近一次提交 idx=\(Self.lastCommitIdx) delta=\(String(format: "%.1f", Self.lastCommitDelta)) preparesThen=\(Self.lastCommitPrepareCount) preparesNow=\(Self.prepareCallCount) ⇒ \(ranPrepare ? "提交后【已】重跑 prepare（背离另有原因）" : "提交后【未】重跑 prepare ⇒ itemAttributes 未跟上") :: M18 应用滞后=\(lag) 真分叉=\(fork)（分叉>0 才是 S2.12 的准入证据）", category: "ChatList.CellMetrics")
-                } else {
-                    Self.frameDivergenceClean &+= 1
-                    // [Stage 0 · M18] **干净的读数也必须可关闭假设**。原先 `diverged==0` 时一行不打，
-                    // 于是"日志里没有 M15"既可能是「真分叉=0」，也可能是「根本没采样到」，两者不可区分——
-                    // 首轮机（2026-09-17 10:15）正是这种沉默：全窗口 0 条 M15，无法据此撤回 S2.12。
-                    // 故每 5s 至少打一条 0 读数明细，使 `真分叉=0` 成为**正面证据**。
-                    if dvTs - Self.frameDivergenceCleanLogAt >= 5.0 {
-                        Self.frameDivergenceCleanLogAt = dvTs
-                        AppLogger.shared.info("[Stage0][M18] 屏上帧与布局帧**一致** diverged=0/\(cv.visibleCells.count) scroll=\((cv.isDragging) ? "drag" : (cv.isDecelerating ? "decel" : "idle")) 自洽采样累计=\(Self.frameDivergenceClean) :: M18 应用滞后=0 真分叉=0", category: "ChatList.CellMetrics")
-                    }
-                }
-            }
-        }
-        #endif
 
         let prefetchMargin = rect.height*0.5
         let expandedRect = CGRect(
@@ -680,12 +551,6 @@ public final class MessageListLayout: UICollectionViewLayout {
             if attrs.frame.minY>expandedRect.maxY { break }
             result.append(attrs)
         }
-
-        #if DEBUG
-        // [Stage 0 · M18] 记录**本轮实际返回给集合视图的帧**（下一轮据此判别
-        // "应用滞后 vs 真分叉"）。只读观测：不改返回值、不改几何。
-        for attrs in result { Self.lastEmittedFrames[attrs.indexPath.item] = attrs.frame }
-        #endif
 
         return result
     }
@@ -731,14 +596,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                 if abs(delta)>0.5 {
                     detail.append("idx\(idx) \(pos) \(String(format: "%+.1f", delta)) (\(String(format: "%.0f", old))→\(String(format: "%.0f", h)))")
                 }
-                #if DEBUG
-                //
-                ScrollMetricsRecorder.shared.record(
-                    kind: "flush", idx: idx, a: old, b: h,
-                    key: String(contentKey(at: idx)?.prefix(2) ?? ""),
-                    pos: pos,offset: vpTop,
-                    tag: metricsTag(at: idx) ?? "")
-                #endif
             } else {
                 dropped += 1
                 RenderHealth.shared.noteDeferredDropped()
@@ -755,32 +612,7 @@ public final class MessageListLayout: UICollectionViewLayout {
         return aboveSum
     }
 
-    #if DEBUG
-    /// [Stage 0 · M15] 屏上帧 vs 布局帧的背离计数（见 `layoutAttributesForElements` 内说明）。
-    /// `Clean` 用于给出"抽查了 N 次、0 次背离"这种**可关闭假设**的证据。
-    private static var frameDivergenceHits = 0
-    private static var frameDivergenceClean = 0
-    private static var frameDivergenceLastLogAt: CFAbsoluteTime = 0
-    /// [Stage 0 · M18] 「一致」读数自身的节流时间戳（见 `diverged == 0` 分支内说明）。
-    private static var frameDivergenceCleanLogAt: CFAbsoluteTime = 0
-    /// [Stage 0 · M18] **上一轮 `layoutAttributesForElements` 实际返回过的帧**（见 M18 内说明）。
-    /// 这是判别"应用时序 vs 真分叉"的唯一判据键：集合视图只能应用我们**给过**的帧。
-    private static var lastEmittedFrames: [Int: CGRect] = [:]
-    static func frameDivergenceSummary() -> String {
-        "M15屏上背离=\(frameDivergenceHits)/自洽\(frameDivergenceClean)次"
-    }
-    #endif
 
-    #if DEBUG
-    /// [Stage 0 · M13] 帧重叠探测计数。`checks` = 检查过的 prepare() 次数（items>1 时）。
-    /// 供 harness END 汇总输出，从而给出"检查了 N 次、0 次重叠"这种**可关闭假设**的证据。
-    private static var frameOverlapCount = 0
-    private static var frameOverlapChecks = 0
-    private static var frameOverlapLastLogAt: CFAbsoluteTime = 0
-    static func frameOverlapSummary() -> String {
-        "M13帧重叠=\(frameOverlapCount)/检查\(frameOverlapChecks)次"
-    }
-    #endif
 
     #if DEBUG
     /// [Stage 0 · M10] 拖动期收缩绕过闸门的计数（见 `shouldInvalidateLayout` 内的说明）。
@@ -790,37 +622,6 @@ public final class MessageListLayout: UICollectionViewLayout {
     private static var gateBypassLastLogAt: CFAbsoluteTime = 0
     #endif
 
-    #if DEBUG
-    // [阶段 3 · V2/V3] PLAF 计数：`should` 调用/返回 true 的次数（按内容键前缀），
-    // 以及 `.measured` 写入次数。仅 `DiagnosticsGate` 打开时统计与打日志，零常态开销。
-    private static var diagShouldCalls = 0
-    private static var diagShouldTrue = 0
-    private static var diagTrueByPrefix: [String: Int] = [:]
-    private static var diagMeasuredWrites = 0
-    private static var diagPlafLastLog: CFAbsoluteTime = 0
-
-    private static func notePLAFShould(prefix: String?, returns isTrue: Bool) {
-        guard DiagnosticsGate.isEnabled else { return }
-        diagShouldCalls &+= 1
-        if isTrue {
-            diagShouldTrue &+= 1
-            let p = prefix?.prefix(2) ?? "nil"
-            diagTrueByPrefix[String(p), default: 0] &+= 1
-        }
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now - diagPlafLastLog >= 2.0 else { return }
-        diagPlafLastLog = now
-        let byPrefix = diagTrueByPrefix.sorted { $0.value > $1.value }
-            .prefix(6).map { "\($0.key)=\($0.value)" }.joined(separator: " ")
-        AppLogger.shared.info("[PLAF] calls=\(diagShouldCalls) true=\(diagShouldTrue) byPrefix{\(byPrefix)} measuredWrites=\(diagMeasuredWrites)",
-                              category: "ChatList.PLAF")
-    }
-
-    private static func notePLAFMeasuredWrite() {
-        guard DiagnosticsGate.isEnabled else { return }
-        diagMeasuredWrites &+= 1
-    }
-    #endif
 
     public override func shouldInvalidateLayout(
         forPreferredLayoutAttributes preferredAttributes: UICollectionViewLayoutAttributes,
@@ -839,9 +640,6 @@ public final class MessageListLayout: UICollectionViewLayout {
             // [P3f 2026-11-23] 20pt 门收紧为 1pt：P3d 之后 delta 已是**真实测量差**，
             // 保留 20pt 会让 1–20pt 的真实尺寸变化（折叠/图片/公式）永远不纠正。
             if delta <= 1 {
-                #if DEBUG
-                Self.notePLAFShould(prefix: contentKey(at: index), returns: false)
-                #endif
                 return false
             }
         }
@@ -968,9 +766,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         } else {
             mustInvalidate = delta>0.5
         }
-        #if DEBUG
-        Self.notePLAFShould(prefix: contentKey(at: index), returns: mustInvalidate)
-        #endif
         if mustInvalidate && delta>100 {
             // [2026-09-09] key 从 2 字符前缀扩为完整 contentKey（含 messageId/blockId/
             // contentCount）——高度裁切类「丢字」复盘时直接指认块，不再需要反查。
@@ -979,29 +774,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         return mustInvalidate
     }
 
-    #if DEBUG
-    /// [Stage 0 · M17] `setEntry` 静默拒绝的计数与节流（见 `setEntry` 内说明）。
-    /// 只读观测状态，不参与任何判定。
-    private static var setEntryRejectedPriority = 0
-    private static var setEntryRejectedInvalid = 0
-    private static var setEntryRejectedLastLogAt: CFAbsoluteTime = 0
-    private static func noteSetEntryRejected(index: Int,source: HeightSource,height: CGFloat,
-                                            reason: String,existing: HeightEntry?) {
-        if reason == "priority" { setEntryRejectedPriority &+= 1 } else { setEntryRejectedInvalid &+= 1 }
-        let ts = CFAbsoluteTimeGetCurrent()
-        guard ts - setEntryRejectedLastLogAt >= 1.0 else { return }
-        setEntryRejectedLastLogAt = ts
-        let have = existing.map { "\($0.source.rawValue)@\(String(format: "%.1f", $0.height))" } ?? "nil"
-        AppLogger.shared.warning("[Stage0][M17] setEntry 静默拒绝 reason=\(reason) idx=\(index) want=\(source.rawValue)@\(String(format: "%.1f", height)) have=\(have) 累计priority=\(setEntryRejectedPriority) invalid=\(setEntryRejectedInvalid) — 被拒时 heightEntries 保持旧值，而三个调用点（setEstimatedHeight/setPrecalcHeight/applyDeferredHeights）丢弃返回值、以为已写入", category: "ChatList.CellMetrics")
-    }
-
-    /// [Stage 0 · M16] 「提交之后 `prepare()` 有没有重跑」的判别状态（见 `invalidationContext` 与
-    /// `layoutAttributesForElements` 内的说明）。**判别键是现成的 `prepareCallCount`** ——
-    /// 满足 §2.9.7 立下的纪律：跨日志行建因果链必须有共同关联键，此处键 = 索引 + prepare 次数。
-    private static var lastCommitIdx = -1
-    private static var lastCommitDelta: CGFloat = 0
-    private static var lastCommitPrepareCount = 0
-    #endif
 
     public override func invalidationContext(
         forPreferredLayoutAttributes preferredAttributes: UICollectionViewLayoutAttributes,
@@ -1020,18 +792,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         // [Stage 1 · §6.3 A16] 原 `let estimateSrc = …` 声明在此处（**#if DEBUG 之外**），
         // 而它唯一的消费者是下方 `#if DEBUG` 里的 `ScrollMetricsRecorder.record(src:)`
         // ⇒ Release 构建里它是一次**纯浪费**的字典查表 + 字符串拼接。已随其消费者移入 `#if DEBUG`。
-        #if DEBUG
-        // [Stage 0 · M16] 记录"这次提交"的时刻（用 `prepareCallCount` 当时间戳）。
-        // 与 M15 的背离检测配对，用来判定：**提交之后 `prepare()` 到底有没有重跑**。
-        //   · 若背离发生时 `prepareCallCount == lastCommitPrepareCount` ⇒ 提交后**没跑过** prepare
-        //     ⇒ `itemAttributes` 仍是旧的 ⇒ S2.12 的修法是"提交后强制同步/重跑"；
-        //   · 若已跑过而仍背离 ⇒ 说明 `prepare()` 读了 `heightEntries` 却得出不同结果
-        //     ⇒ 修法转向"检查 setEntry 是否被优先级闸门拒绝"。
-        // 两条分支的改法完全不同，故必须先判别再动手。
-        Self.lastCommitIdx = index
-        Self.lastCommitDelta = delta
-        Self.lastCommitPrepareCount = Self.prepareCallCount
-        #endif
 
         // [NegMeasure 2026-09-10] 与 SelfSizingCell 的负测量闸门配对：PLAF 返回的
         // preferred 高度必须有限且非负才允许写 .measured。9-09 的 NaN 闸门只盖住了
@@ -1040,9 +800,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         // [2026-09-12 写入口收敛] 写入统一走 `setEntry`（优先级 + 有限非负闸门单一入口），
         // 不再直接对字典赋值 —— 此处曾是绕过闸门的「第四写入口」，9-09 的 -40 负高度
         // （SwiftUI hosting 损坏测量）就是从这里回流进布局的。
-        #if DEBUG
-        Self.notePLAFMeasuredWrite()
-        #endif
         // [C1 · §10] 行级对账样本：plan（布局给的高度）vs rendered（屏上实测）。
         // 只在**实测写回成功**时记一条，才能保证 plan/rendered 是同一行的同一轮。
         let planH = oldH
@@ -1103,17 +860,6 @@ public final class MessageListLayout: UICollectionViewLayout {
             if cv.contentOffset.y > 0.5, pos == "inside", !isStreamingCell(index) {
                 pendingAboveShift += delta
             }
-            #if DEBUG
-            let phase = cv.isDecelerating ? "decel" : (cv.isTracking ? "drag" : "idle")
-            // Record EVERY correction (no threshold)
-            // [Stage 1 · A16] `estimateSrc` 只服务本行 ⇒ 声明也放在本 `#if DEBUG` 内。
-            let estimateSrc = currentEntry(at: index).map { $0.source.rawValue + "!" } ?? "def"
-            ScrollMetricsRecorder.shared.record(
-                kind: "inv", idx: index, a: oldH, b: newH,
-                key: contentKey(at: index) ?? "",
-                src: estimateSrc,pos: pos,offset: vpTop,note: phase,
-                tag: metricsTag(at: index) ?? "")
-            #endif
             // [2026-09-12 抖动探针·补盲区] 原条件只覆盖 `isDecelerating` ⇒ **拖动中（isTracking）
             // 一条日志都不打**。而真机现象「只有首次上滑抖、滑得越快抖得越快、滑到顶后再往下正常」
             // 正指向拖动期间发生的位移：视口**上方**的块首次被实测（估算高 → 实测高）会让下方内容
@@ -1328,14 +1074,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         footerHugByItem[item] = hug
     }
 
-    #if DEBUG
-    /// index → stable content-hash tag, so layout-
-    private var metricsTagByItem: [MessageListItem: String] = [:]
-    public func setMetricsTag(_ tag: String,at index: Int) {
-        guard let item = rowItem(at: index) else { return }
-        metricsTagByItem[item] = tag
-    }
-    #endif
 
     /// 进程级存储（方案 C）——跨 Layout 实例、跨会话存活。
     /// [缓存观测 2026-09-10] TopFlow要求 memo 读写全量可见于日志：STORE/MISS 全打
@@ -1420,9 +1158,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         if !keepingSharedMemo { Self.clearSharedMemo() }
         contentKeyByItem.removeAll()
         footerHugByItem.removeAll()
-        #if DEBUG
-        metricsTagByItem.removeAll()
-        #endif
         // [2026-09-08] user bubble 测量 memo 同为进程级静态字典，此前**从不清理**
         // → 随会话切换单调增长（长会话残留常驻）。统一在清高度缓存时释放。
         MessageCollectionView.Coordinator.clearUserBubbleMemo()

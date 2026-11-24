@@ -630,14 +630,6 @@ extension MessageCollectionView {
                 // in invalidationContext keys offY contentKeyByIndex[index]; if
                 layout.setContentKey(key,at: indexPath.item)
 
-                #if DEBUG
-                // Stamp the stable cell tag on the
-                if ScrollMetricsRecorder.shared.isEnabled {
-                    let tag = Self.stableCellTag(for: item,messages: messages,messageIndex: messageIndex)
-                    cell.metricsTag = tag
-                    layout.setMetricsTag(tag,at: indexPath.item)
-                }
-                #endif
 
                 // STREAMING EXCLUSION. A cell
                 let itemMsgId = Self.messageId(of: item)
