@@ -188,6 +188,31 @@ enum Outcome: String, Sendable, Hashable, Codable, CaseIterable {
     case stopped
     case interrupted
     case error
+
+    // [R7a · 2026-11-24] **解码兜底**：未知 outcome 降级成 `.completed` 并告警，不再整条抛错。
+    //
+    // 为什么必须现在做：R7 要给这个枚举加 `paused`，而**旧包读新库**时 `Codable` 遇到未知
+    // 原始值会 throw ⇒ 整个会话加载失败（不是"少一个状态"，是"这条会话打不开"）。
+    // 有了这一层，"未来加枚举值"才是**增量**而不是**破坏性变更**。
+    //
+    // 口径：降级值刻意选 `.completed` —— 它是最保守的"已收尾"，不会误触发"继续"入口，
+    // 也不会把内容当流式重放。未知值原样记进 `lastUnknownRaw` 供测试与诊断。
+    // `nonisolated(unsafe)`：decode 可能发生在任意队列，这里只做诊断计数（写入竞争不影响正确性）。
+    nonisolated(unsafe) private(set) static var unknownRawCount = 0
+    nonisolated(unsafe) private(set) static var lastUnknownRaw: String?
+
+    init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        if let known = Outcome(rawValue: raw) {
+            self = known
+            return
+        }
+        Outcome.unknownRawCount += 1
+        Outcome.lastUnknownRaw = raw
+        AppLogger.shared.warn("[Domain] 未知 outcome=\(raw) → 降级 completed（数据库里可能来自更新版本的包）",
+                              category: "Domain")
+        self = .completed
+    }
 }
 
 // MARK: - 状态迁移表
