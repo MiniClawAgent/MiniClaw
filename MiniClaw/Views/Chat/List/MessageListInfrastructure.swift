@@ -287,27 +287,6 @@ final class NoAnimationCollectionView: UICollectionView {
         guard window != nil else { return }
 
 
-        #if DEBUG
-        // [Stage 2 · 症状 1 · M19] **屏上 cell 帧彼此之间的重叠**（只观测）。
-        //
-        // 为什么此前三枚探针都没看见"重叠"：
-        //   · M13 量的是 `itemAttributes`（`prepare()` 的产物）—— 那里恒自洽（单调 `y += h`），
-        //     所以它读到 0 重叠**结构上不能证明屏上不重叠**；
-        //   · M15 量的是 cell 帧 **vs** `itemAttributes` —— M18 已证明它读到的是
-        //     "本轮属性尚未应用"（`真分叉=0`），与"两帧相交"无关；
-        //   · **从来没有探针量过 cell 帧 × cell 帧**。而"重叠"的字面定义就是两帧相交。
-        //
-        // 挂载点：本函数**所有出口**（`defer`）—— 即 `super.layoutSubviews()` 已把本轮属性
-        // 应用到 cell 之后的**显示态**。这是第 11 条纪律（探针必须埋在该量被消费之后）的正解：
-        // 不再在"产出属性"的时刻测，而是在"应用完成"之后测。
-        //
-        // 同时验证 §2.7.2 被当作**证明**用的那条假设：「`contentView.clipsToBounds = true`
-        // ⇒ 内容不可能溢出 cell ⇒ 几何路径整条关闭」。若实测 `clip=0`，则该证明塌掉，
-        // 而"文字盖住上方工具指示器"就有了直接的几何解释。
-        // [C2c · 2026-11-24] 此处原有 M19「显示态 cell×cell 重叠」探针（`defer` 在
-        // `layoutSubviews` 所有出口采样，逐 cell 遍历）。它是 DEBUG 包卡顿来源之一，已删除；
-        // 屏上重叠若再出现，用 §10 的 `[Row]` 样本 + 新探针重新定位。
-        #endif
 
         // Animate ONLY while a message is actively
         let isStreamingNow = (collectionViewLayout as? MessageListLayout)?.streamingCellIndex != nil
@@ -487,12 +466,6 @@ class SelfSizingCell: UICollectionViewCell {
     private var cfgGen: UInt = 0
 
 
-    #if DEBUG
-    /// [Stage 0 · M11] 「测量期间内容代际变化」计数（见 `preferredLayoutAttributesFitting` 内说明）。
-    /// 只读观测状态，不参与任何判定。
-    private static var cfgGenChangedCount = 0
-    private static var cfgGenChangedLastLogAt: CFAbsoluteTime = 0
-    #endif
 
     private var lastCalcH: CGFloat?
 
@@ -551,10 +524,6 @@ class SelfSizingCell: UICollectionViewCell {
     private var jitterPrevH: CGFloat = 0
     private var jitterPrevKey: String?
 
-    #if DEBUG
-    /// Stable content-hash identity (set by
-    var metricsTag: String?
-    #endif
 
     func seedMeasuredHeight(_ height: CGFloat,width: CGFloat) {
         guard height >= 4,width>1 else { return }
@@ -881,13 +850,6 @@ class SelfSizingCell: UICollectionViewCell {
             return copy
         }
 
-        #if DEBUG
-        // [Stage 0 · M11] 取代际必须在 **super 测量之前**：`:932` 那个
-        // `guard cfgGen == gen else { … }` 用的 `gen` 是**测量之后**取的（`:832 let gen = cfgGen`），
-        // 而 `cfgGen` 全库只在 `applyContentConfiguration`（`:537`）自增 ⇒ 该守卫**恒真**、
-        // `cfggen-changed` 永不触发。真正该问的是「相对**测量前**的代际有没有变」。
-        let genBeforeSuper = cfgGen
-        #endif
 
         var hostingSubtree: [UIView] = []
         Self.collectSubtree(self.contentView,into: &hostingSubtree)
@@ -994,7 +956,7 @@ class SelfSizingCell: UICollectionViewCell {
                 src: lastCalcH == nil ? "first" : "re",
                 pos: phase,offset: cv.contentOffset.y,
                 note: String(format: "%.1fms", elapsed),
-                tag: metricsTag ?? "")
+                tag: "")
         }
         #endif
         if elapsed >= 5 {
@@ -1005,37 +967,9 @@ class SelfSizingCell: UICollectionViewCell {
             let cfgKind = cfg.map { String(describing: type(of: $0)) } ?? "nil"
             Self.sizingLogger.info("[CellSizing] ⚠️ SLOW MEASURE \(String(format: "%.0f", elapsed))ms idx=\(idx) width=\(String(format: "%.0f", layoutAttributes.size.width)) est=\(String(format: "%.0f", layoutAttributes.size.height))→\(String(format: "%.0f", fittingSize.height)) cfg=\(cfgKind)")
         }
-        #if DEBUG
-        // [Decel] Log every measure that happens during an active scroll
-        if elapsed >= 3,let cv = superview as? UICollectionView,cv.isDecelerating || cv.isDragging {
-            let cfgKind = self.contentConfiguration.map { String(describing: type(of: $0)) } ?? "nil"
-            let phase = cv.isDecelerating ? "decel" : "drag"
-            let firstTime = (lastCalcH == nil) ? "FIRST" : "recompute"
-            Self.sizingLogger.info("[Decel][cell-measure] phase=\(phase) \(firstTime) idx=\(idx) cost=\(String(format: "%.1f", elapsed))ms est=\(String(format: "%.0f", est))→\(String(format: "%.0f", fit)) offset=\(String(format: "%.0f", cv.contentOffset.y)) cfg=\(cfgKind)")
-        }
-        #endif
         if layoutAttributes.size.height<4 && fittingSize.height>20 {
             Self.sizingLogger.info("[TextDrift] ⚠️ CELL GREW FROM ~0: idx=\(idx) \(String(format: "%.0f", layoutAttributes.size.height))→\(String(format: "%.0f", fittingSize.height))pt — potential text overlap during this transition")
         }
-        #if DEBUG
-        // [Stage 0 · M11 —— 现为"死条件删除"的**回归见证**]
-        // 原用途：为上方那个恒真守卫（`guard cfgGen == gen`）做准入。
-        // 该守卫已按本探针的真机取样（连续为 0）**删除**；本探针**刻意保留**作为断言：
-        // 若它将来开始报警，说明"测量期间内容代际变化"确实会发生 ⇒ **当初的删除是错的**，
-        // 那时必须按上方注释在 `super.preferredLayoutAttributesFitting` **之前**取代际，
-        // 把"丢弃陈旧测量"真正实现出来。
-        // 判据本身与代际守卫无关：`genBeforeSuper != cfgGen` 只说"这次超测结果**可能属于上一版内容**"，
-        // 而 `commitHeight`/`setEntry` 会把它记成**当前**键（`setEntry` 盖 `contentKeyByIndex[index]`）
-        // ⇒ 陈旧测量被当成新内容的有效实测值，正是「裁尾 / 3 行消失」那一类。
-        if genBeforeSuper != cfgGen {
-            Self.cfgGenChangedCount &+= 1
-            let genNowTs = CFAbsoluteTimeGetCurrent()
-            if genNowTs - Self.cfgGenChangedLastLogAt >= 1.0 {
-                Self.cfgGenChangedLastLogAt = genNowTs
-                Self.sizingLogger.warning("[Stage0][M11] 测量期间内容代际变化 cfgGenChanged=\(Self.cfgGenChangedCount) idx=\(idx) genBefore=\(genBeforeSuper) genNow=\(cfgGen) attrsH=\(String(format: "%.1f", attrs.size.height)) fitH=\(String(format: "%.1f", fittingSize.height)) — 原 cfggen-changed 守卫因恒真从不触发")
-            }
-        }
-        #endif
         // [Stage 1 · 死条件删除] 此处原有：
         //     guard cfgGen == gen else {
         //         tracePLAF("cfggen-changed", attrs.size.height, attrs.size.width)

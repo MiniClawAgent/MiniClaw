@@ -1031,10 +1031,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
         lastUAVWidth = self.textContainer.size.width
         lastUAVViewCount = newViewMap.count
         setNeedsDisplay()
-        #if DEBUG
-        // Capture immediately after attachment views
-        // (via rebuildAttachViews), so this is the most likely site where
-        #endif
     }
 
     private func rebuildAttachViews() {

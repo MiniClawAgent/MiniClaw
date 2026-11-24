@@ -537,13 +537,6 @@ final class MarkdownNSRenderer: @unchecked Sendable {
             let mid = messageId?.uuidString.prefix(8) ?? "?"
             let rId = String(ObjectIdentifier(self).hashValue&0xFFFFFF,radix: 16)
             let msg = "[RND]\(level) mid=\(mid) rnd=\(rId) blocks=\(blocks.count) tables=\(tableIndex) codeBlocks=\(codeBlockIndex) attrLen=\(result.length) \(Self.ms(elapsed))ms 拆分[逐块=\(Self.ms(blockMs))ms 合并=\(Self.ms(mergeMs))ms] tableCache=\(tableCountBefore)→\(tableAttachmentCache.count)"
-            #if DEBUG
-            // category `MarkdownRenderer` 在 `AppLogger.quietInfoCategories` 里 ⇒ 原 `info` 级既不落盘也不打印
-            // （实测当天日志 `[RND]` 0 条）。慢样本（≥20ms）改走 `warn` 以确保落盘；量很小。
-            if elapsed >= 20 { Self.rendererLogger.warn(msg) } else { Self.rendererLogger.info(msg) }
-            #else
-            Self.rendererLogger.info(msg)
-            #endif
         }
         return result
     }

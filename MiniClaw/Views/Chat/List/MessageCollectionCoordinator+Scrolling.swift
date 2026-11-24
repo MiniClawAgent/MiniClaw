@@ -888,12 +888,6 @@ extension MessageCollectionView.Coordinator {
             lastKnownPinned = isNearBottom(80)
             // [Decel] DECELERATION END — summarize the phase: total
             if decelStartTime>0 {
-                #if DEBUG
-                let dur = (CACurrentMediaTime()-decelStartTime)*1000
-                AppLogger.shared.info("[Decel][END] dur=\(String(format: "%.0f", dur))ms frames=\(self.decelFrameCount) slowFrames=\(self.decelSlowFrameCount) offset \(String(format: "%.0f→%.0f", self.decelStartOffset, scrollView.contentOffset.y)) (target was \(String(format: "%.0f", self.decelTargetOffset)))", category: "ChatList.Decel")
-                logDecelDisplayLinkSummary()
-                stopDecelDisplayLink()
-                #endif
                 decelStartTime = 0
             }
             DispatchQueue.main.async { [weak self] in
@@ -904,19 +898,6 @@ extension MessageCollectionView.Coordinator {
         /// [Decel] Called from scrollViewDidScroll. While decelerating,
         /// measures the gapH since the previous frame; a gapH above the threshold
         func logDecelFrameIfSlow(_ scrollView: UIScrollView) {
-            #if DEBUG
-            guard decelStartTime>0,scrollView.isDecelerating else { return }
-            let now = CACurrentMediaTime()
-            let gapH = now-decelLastFrameTime
-            decelLastFrameTime = now
-            decelFrameCount += 1
-            guard gapH>decelSlowFrameThreshold else { return }
-            decelSlowFrameCount += 1
-            // [2026-09-14 降噪] 删除**逐帧**告警（实测全天 719 行）。聚合信号早已存在：
-            // `[Decel][END]` 的 `slowFrames=` 与 `[DecelDisplayLink][SUMMARY]` 的
-            // `frames=/drops=/gapRange=[min..max]ms`。逐帧行只多告诉"是第几帧"，
-            // 代价却是把真正的异常行淹掉（skill「per-frame logging floods the real signal out」）。
-            #endif
         }
 
         //
@@ -1148,20 +1129,6 @@ extension MessageCollectionView.Coordinator {
                 // 两笔锚定整体丢弃 ⇒ 视口上方的高度变化会 1:1 平移可见内容 = 松手跳一下。
                 // 浏览态同样需要锚定：只补偿"视口上方"的部分，不改变用户当前看的位置语义。
                 cv.contentOffset.y = savedOffset + aboveSum + settleAbove
-                #if DEBUG
-                // [Stage 0 · M12] 只观测：`scrollMode == .userBrowsing` 时上面 ①② 两处锚定
-                // （`aboveSum` + `settleAbove`）被这一行**整体丢弃**。而视口**上方**的高度变化会
-                // 1:1 平移可见内容 ⇒ 丢掉补偿就等于"松手跳一下"（用户症状 3 的签名）。
-                // ⚠️ 现有 `[SettleAnchor]` 日志（上面那行）打在**本次 revert 之前**，它报的是被补偿后的
-                // `cv.contentOffset.y` ⇒ **日志会显示"已锚定"，而真实终值是这个 `savedOffset`**
-                // ——这次丢弃此前在日志里不可见。本行把它暴露出来。
-                let discarded = aboveSum + settleAbove
-                if abs(discarded) > 0.5 {
-                    AppLogger.shared.warning(
-                        "[Stage0][M12] userBrowsing 丢弃锚定补偿 deferredΣ=\(String(format: "%+.1f", aboveSum)) pendingΣ=\(String(format: "%+.1f", settleAbove)) discarded=\(String(format: "%+.1f", discarded)) offset=\(String(format: "%.1f", savedOffset)) — 视口上方高度变化未锚回，可见内容将平移该量",
-                        category: "ChatList.Settle")
-                }
-                #endif
             }
 
             vm?.setStreamingUIUpdatesSuspended(false)
