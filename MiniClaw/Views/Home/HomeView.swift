@@ -141,6 +141,14 @@ struct HomeView: View {
         }
     }
 
+    /// 夹具模式下固定显示的模型名：避免"重装丢配置 ⇒ 像素假红"（2026-11-24 实测）。
+    private var fixtureModelName: String {
+        #if DEBUG
+        if FixtureHarness.isActive { return FixtureHarness.fixedModelName }
+        #endif
+        return appState.currentModelDisplayName
+    }
+
     var body: some View {
         mainContent
     }
@@ -219,7 +227,7 @@ struct HomeView: View {
                 didSeedDebugSessions = true
                 for _ in 0..<3 {
                     _ = SessionManager.shared.createSession(
-                        model: appState.currentModelDisplayName,
+                        model: fixtureModelName,
                         agentName: appState.agentName
                     )
                 }
@@ -706,7 +714,7 @@ struct HomeView: View {
                 .font(.headline)
                 .fontWeight(.semibold)
                 .onTapGesture { showSoulSettings = true }
-            Text(appState.currentModelDisplayName)
+            Text(fixtureModelName)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -766,7 +774,7 @@ struct HomeView: View {
         // 必须经 SessionManager 注册（入内存 sessions + 落盘 + 建会话隔离目录），
         // 否则 AgentRunService.startRun 的会话注册 guard 会拦截 → 发送消息无 AI 回复。
         guard let session = SessionManager.shared.createSession(
-            model: appState.currentModelDisplayName,
+            model: fixtureModelName,
             agentName: appState.agentName
         ) else { return }
         appState.selectedSession = session

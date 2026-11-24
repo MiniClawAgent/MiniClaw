@@ -82,6 +82,13 @@ enum FixtureHarness {
     // MARK: - 启动入口
 
     /// 由 `MiniClawApp` 在 `appState` 就绪后调用一次。
+    /// 哨兵是否生效（夹具模式下，配置相关的 UI 需被固定住，否则像素基线会随"有没有配密钥"漂移）
+    static var isActive: Bool { config != nil }
+
+    /// 夹具模式下标题区固定显示的模型名（基线采集时的值）。
+    /// 为什么不读真实配置：重装 App 会丢配置，基线就会假红——2026-11-24 实测踩到。
+    static let fixedModelName = "Deepseek V4.1 Flash 1017"
+
     static func bootstrap(appState: AppState) {
         guard !bootstrapped else { return }
         bootstrapped = true
@@ -94,6 +101,13 @@ enum FixtureHarness {
             if cfg.clean == true { cleanFixtures() }
             if cfg.seed == true { seedFixtures() }
             if cfg.matrix == true { seedMatrix() }
+            // [B0 · 2026-11-24] 采集类夹具先清空"学出来的行高缓存"，把起点钉死：
+            // 该缓存边跑边学，两次采集之间会差 1~2px 的滚动位移（实测 dy=2px、内容完全一致），
+            // 会让像素门禁假红。清空后每次采集都从"冷缓存"状态开始，可复现。
+            if cfg.shot != nil || cfg.scroll != nil {
+                SQLiteStore.shared.clearItemHeights()
+                AppLogger.shared.warn("[Fixture] 已清空 item_heights（采集起点归一）", category: category)
+            }
             // 外观强制**尽早**做：导航栏的玻璃圆钮会对系统外观做背板采样，
             // 若等到快照后才覆盖，那一瞬间的材质已按深色渲染过（2026-11-23 实测：
             // 深色设备上 02/03 两点在导航圆环处差 135/1081 像素，内容区完全一致）。

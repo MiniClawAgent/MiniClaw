@@ -776,7 +776,20 @@ struct ChatView: View {
     }
 
     /// 标题区当前应展示的模型名：正在流式回复时显示本消息实际所用模型，否则显示实时配置。
+    /// 夹具模式下是否隐藏"配置相关"的 UI（加密钥横幅等）。
+    private var fixtureHidesConfigUI: Bool {
+        #if DEBUG
+        return FixtureHarness.isActive
+        #else
+        return false
+        #endif
+    }
+
     private var headerModelName: String {
+        #if DEBUG
+        // 夹具模式：固定模型名，避免"重装丢配置 ⇒ 副标题变化 ⇒ 像素假红"（2026-11-24 实测）。
+        if FixtureHarness.isActive { return FixtureHarness.fixedModelName }
+        #endif
         if session.status == .running && !session.modelName.isEmpty {
             return session.modelName
         }
@@ -805,7 +818,9 @@ struct ChatView: View {
             // 添加密钥引导:用户未配置任何服务商密钥时显示在输入框上方(2026-08-11 用户需求)。
             // 点击 → 打开服务商页面 + 申请网络/本地网络权限(照设置页先例,拒绝不闪退)。
             // 已配置任意服务商(apiKey/OAuth/Keychain)后自动消失。
-            if !appState.hasAnyConfiguredProvider {
+            // 夹具模式隐藏：该横幅只反映"本地是否配了密钥"，与渲染无关，
+            // 留着会让像素基线随配置漂移（2026-11-24 重装后实测假红）。
+            if !appState.hasAnyConfiguredProvider && !fixtureHidesConfigUI {
                 addKeyBanner
             }
 
