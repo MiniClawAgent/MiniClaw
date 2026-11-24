@@ -10,6 +10,7 @@ extension MessageCollectionView.Coordinator {
         /// engine: an offscreen MarkdownTextView (MiniClawLayoutManager +
         ///
         static func measureAttributedStringHeight(_ attrStr: NSAttributedString,width: CGFloat) -> CGFloat {
+            RowMeasure.noteMeasure() // [B1-5] 滚动期测量记账（目标 0）
             // [T-perf 2026-09-08] ≤8000 分支从 measureTextView.sizeThatFits 换成
             // **CTFramesetter**（纯 CoreText，无 TextKit1 的 NSLayoutManager 全量
             // 排版——428 块种子循环 4.5s 的主体）。CT 对内联代码/粗体有 +2..36pt

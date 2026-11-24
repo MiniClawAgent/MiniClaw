@@ -48,4 +48,29 @@ enum RowMeasure {
         }
         return header + min(textH + bottomPadding, cap)
     }
+
+    // MARK: - [B1-5] 滚动期测量断言
+
+    /// 是否处于"用户正在滚"的状态（由列表的滚动代理维护）。
+    @MainActor static var isScrolling = false
+    /// 滚动期发生的测量次数（B1 目标：0）。
+    @MainActor private(set) static var measureCountWhileScrolling = 0
+
+    /// 每次测量都调一次：若此刻正在滚动，记一条告警并累加。
+    @MainActor static func noteMeasure() {
+        guard isScrolling else { return }
+        measureCountWhileScrolling += 1
+        if measureCountWhileScrolling <= 10 || measureCountWhileScrolling % 50 == 0 {
+            AppLogger.shared.warn("[ScrollMeasure] 滚动期发生测量 #\(measureCountWhileScrolling)",
+                                  category: "RenderMeasure")
+        }
+    }
+
+    /// 一次滚动结束时汇报统计（0 才算达标）。
+    @MainActor static func noteScrollEnded() {
+        if isScrolling { isScrolling = false }
+        AppLogger.shared.warn("[ScrollMeasure] 本次滚动期测量次数=\(measureCountWhileScrolling)",
+                              category: "RenderMeasure")
+        measureCountWhileScrolling = 0
+    }
 }

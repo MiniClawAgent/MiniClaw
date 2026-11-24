@@ -809,6 +809,7 @@ extension MessageCollectionView.Coordinator {
         }
 
         public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            RowMeasure.isScrolling = true // [B1-5]
             // [2026-11-16 04:00] 键盘展开时的拖动由专用手势接管（见 installKeyboardDismissPan）：
             // 这里不再硬关 isScrollEnabled —— 那会打断手势、键盘"啪"地掉下去（用户实测无动画）。
             // [Scroll][willBeginDragging] 逐次日志已删（每次拖动一条、纯偏移陈述）；
@@ -855,6 +856,7 @@ extension MessageCollectionView.Coordinator {
         }
 
         public func scrollViewDidEndDragging(_ scrollView: UIScrollView,willDecelerate decelerate: Bool) {
+            if !decelerate { RowMeasure.noteScrollEnded() } // [B1-5]
             if !decelerate { lastKnownPinned = isNearBottom(80) }
             if !decelerate {
                 settleAfterInteraction(scrollView)
@@ -881,6 +883,7 @@ extension MessageCollectionView.Coordinator {
         }
 
         public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+            RowMeasure.noteScrollEnded() // [B1-5]
             // [2026-11-16] 停止后刷新一次：拖动期最后一次采样可能还没到底。
             lastKnownPinned = isNearBottom(80)
             // [Decel] DECELERATION END — summarize the phase: total
