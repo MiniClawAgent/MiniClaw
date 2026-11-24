@@ -61,6 +61,8 @@ enum FixtureHarness {
         var sendText: String?
         /// [R8] 让下一次 run 立刻失败（故障注入，仅 DEBUG），用于验证错误态落盘/渲染。
         var failRun: Bool?
+        /// [R7] 自动点一次「继续」（真实 resumeGeneration）。
+        var resume: Bool?
         var longCount: Int?
         /// [P1] 程序化滚动测量窗口：按 runloop 节拍滚 `perfSteps` 步（默认 120 步 × 24pt），
         /// 用 `FramePacer` 采帧，然后截图。**只测不改**：不调整任何布局/滚动参数。
@@ -129,8 +131,21 @@ enum FixtureHarness {
             if cfg.clean == true { cleanFixtures() }
             if cfg.seed == true { seedFixtures() }
             if cfg.pausedSession == true {
-                SessionManager.shared.insertFixtureSession(buildPausedSession())
-                AppLogger.shared.warn("[Fixture] 暂停态夹具已播种", category: category)
+                let paused = buildPausedSession()
+                SessionManager.shared.insertFixtureSession(paused)
+                // 检查点必须在会话行入库**之后**写：`session_blobs` 对 conversations 有外键，
+                // 先写会被 FK 静默拒绝（第一次尝试就是这么失败的：重进时"无检查点"）。
+                if let answer = paused.messages.last {
+                    AgentTaskStore.shared.save(AgentTask(id: pausedSessionID,
+                                                         sessionID: pausedSessionID,
+                                                         status: .paused,
+                                                         messages: [],
+                                                         activeEndpointIndex: 0,
+                                                         pendingUserInputs: [],
+                                                         loopIteration: 1,
+                                                         assistantMessageID: answer.id))
+                }
+                AppLogger.shared.warn("[Fixture] 暂停态夹具已播种（含暂停检查点）", category: category)
             }
             if cfg.longSession == true {
                 let count = max(200, cfg.longCount ?? 220)
@@ -187,6 +202,12 @@ enum FixtureHarness {
                         return
                     }
                     runPerfScroll(cv: cv, steps: steps)
+                }
+            }
+            if cfg.resume == true {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                    NotificationCenter.default.post(name: resumeNotification, object: nil)
+                    AppLogger.shared.warn("[Fixture] 已注入「继续」", category: category)
                 }
             }
             if let text = cfg.sendText, !text.isEmpty {
@@ -308,6 +329,8 @@ enum FixtureHarness {
     static let presentDiagnosticsNotification = Notification.Name("fixture.presentDiagnostics")
     /// [R8] 让 ChatView 走真实 `sendMessage`（DEBUG 夹具专用）。
     static let sendTextNotification = Notification.Name("fixture.sendText")
+    /// [R7 回归] 让 ChatView 触发一次真实「继续」（走 resumeGeneration）。
+    static let resumeNotification = Notification.Name("fixture.resume")
     static let presentSubagentNotification = Notification.Name("fixture.presentSubagent")
 
     static func takePendingSubagent() -> SubagentConversation? {
@@ -488,6 +511,9 @@ enum FixtureHarness {
         answer.setPhase(.paused)
         msgs.append(answer)
         s.attachMessages(msgs)
+        // [R7 回归] 造一个**暂停检查点**：真实的"暂停"就是这样落盘的（AgentTaskStore）。
+        // 重启后 `ChatView.restoreSessionState` 靠它重建 runtime 并置 isPaused ⇒ 输入栏「继续」可达。
+        // 没有检查点时只能验到"气泡显示已暂停"，继续按钮永远是死的（这正是 §15.4 未验证项）。
         return s
     }
 

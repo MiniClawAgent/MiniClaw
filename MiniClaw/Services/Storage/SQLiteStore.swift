@@ -138,6 +138,7 @@ final class SQLiteStore: @unchecked Sendable {
         // v1 只剩冻结副本。整库备份见 MiniClaw-internal-docs/backups/miniclaw.db.pre-p8-delete。
         dropLegacyV1TablesIfNeeded()
         dropDeadTablesIfNeeded()
+        migrateSessionBlobsForeignKeyIfNeeded()
         // v1 表已删（v3）后这些补列不再需要，也不该再碰这两张表。
         guard userVersionLocked() < 3 else { return }
         ensureColumn(table: "messages", column: "is_paused", definition: "is_paused INTEGER NOT NULL DEFAULT 0")
@@ -148,6 +149,39 @@ final class SQLiteStore: @unchecked Sendable {
         ensureColumn(table: "messages", column: "output_speed_tps", definition: "output_speed_tps REAL")
         ensureColumn(table: "sessions", column: "compact_anchor_id", definition: "compact_anchor_id TEXT")
         ensureColumn(table: "sessions", column: "compact_summary", definition: "compact_summary TEXT")
+    }
+
+    /// [R7 修复 · 2026-11-25] `session_blobs` 的外键原本指向已删除的 v1 `sessions` 表
+    /// ⇒ **任何 blob 写入都被 SQLite 拒绝**（检查点/草稿/暂停恢复全部失效，
+    /// 真机实测 `session_blobs` 恒 0 行、重进会话永远"无检查点"）。
+    /// 这里把老表重建为指向 `conversations` 的版本；数据先搬后删，幂等。
+    private func migrateSessionBlobsForeignKeyIfNeeded() {
+        guard let sql = scalarText("SELECT sql FROM sqlite_master WHERE type='table' AND name='session_blobs'"),
+              sql.contains("REFERENCES sessions") else { return }
+        guard exec("""
+            CREATE TABLE IF NOT EXISTS session_blobs_v2 (
+                session_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL,
+                payload BLOB,
+                PRIMARY KEY (session_id, kind)
+            )
+            """) else { return }
+        _ = exec("INSERT OR REPLACE INTO session_blobs_v2 (session_id, kind, payload) "
+                 + "SELECT session_id, kind, payload FROM session_blobs")
+        _ = exec("DROP TABLE session_blobs")
+        if exec("ALTER TABLE session_blobs_v2 RENAME TO session_blobs") {
+            AppLogger.shared.warn("[Migration] session_blobs 外键已改指 conversations（原指向已删除的 v1 sessions）",
+                                  category: "Session", subsystem: "SQLite")
+        }
+    }
+
+    /// 读单值文本（迁移/自检用）。
+    private func scalarText(_ sql: String) -> String? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return colOptText(stmt, 0)
     }
 
     /// [P8 · 2026-11-23] 删除死表 `block_heights`：全库零引用（旧的按块高度缓存实验遗留），
@@ -215,7 +249,11 @@ final class SQLiteStore: @unchecked Sendable {
     private func createTables() -> Bool {
         exec("""
         CREATE TABLE IF NOT EXISTS session_blobs (
-            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            -- [R7 修复 · 2026-11-25] 这里原本 `REFERENCES sessions(id)`，而 v1 的 `sessions` 表
+            -- 已在 user_version=3 时 DROP ⇒ 外键指向一张不存在的表 ⇒ **所有 blob 写入失败**
+            -- （会话检查点/暂停恢复/草稿全落不了盘，真机实测 session_blobs 恒 0 行）。
+            -- 现改为指向真正的会话真源 `conversations`。
+            session_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
             kind TEXT NOT NULL,
             payload BLOB,
             PRIMARY KEY (session_id, kind)

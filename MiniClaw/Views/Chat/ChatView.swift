@@ -1005,6 +1005,10 @@ struct ChatView: View {
         .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.sendTextNotification)) { note in
             if let text = note.object as? String { sendMessage(text) }
         }
+        // [R7 回归] 夹具自动「继续」：走真实 resumeGeneration。
+        .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.resumeNotification)) { _ in
+            resumeGeneration()
+        }
         #endif
         .sheet(isPresented: $showRenderDiagnostics) {
             NavigationStack {
