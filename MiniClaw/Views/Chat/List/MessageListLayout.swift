@@ -301,10 +301,9 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 清空时机：宽度变化 / clearHeightCache / 字体切换。
     private var reconciledKeys: Set<String> = []
 
-    #if DEBUG
-    /// [P3c] 跨布局实例的「已统计过对账」集合，避免 P0 统计被重复计数。
-    private static var RewriteP0ReconciledOnce: Set<String> = []
-    #endif
+        // [C2 · 2026-11-24] 此处原有 `#if DEBUG` 的 RewriteP0 观测块（I1 帧和 / I4 底部间隙 /
+        // 逐行 plan 采样）。它只在 `.p0-on` 哨兵或环境变量下输出，而 §10 的诊断（RenderHealth）
+        // 现在是默认开启的，两者看的是同一件事 ⇒ 旧探针整套删除，避免"两套口径各说一套"。
 
     private var totalHeight: CGFloat = 0
     /// 上次上报的贴底垫高（仅用于探针去重，避免每次布局刷一条日志）
@@ -445,41 +444,8 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 见下方 [GiantRow] 探针定位。
         totalHeight = y
 
-        #if DEBUG
-        // [P0] 观测（只读）：I1 帧和 vs total；I4 底部间隙；逐行 plan 采样。不改任何几何。
-        if RewriteP0.isEnabled {
-            var frameSum: CGFloat = 0
-            for attrs in itemAttributes { frameSum += attrs.frame.height }
-            let offY = collectionView?.contentOffset.y ?? 0
-            let visibleBottom = offY + cv.bounds.height - cv.adjustedContentInset.bottom
-            RewriteP0.event("inv", [
-                ("items", "\(itemAttributes.count)"),
-                ("sum", RewriteP0.f(frameSum)),
-                ("total", RewriteP0.f(totalHeight)),
-                ("spacing", RewriteP0.f(totalHeight - frameSum)),
-                ("bh", RewriteP0.f(cv.bounds.height)),
-                ("adjT", RewriteP0.f(cv.adjustedContentInset.top)),
-                ("adjB", RewriteP0.f(cv.adjustedContentInset.bottom)),
-            ])
-            RewriteP0.event("bottom", [
-                ("gap", RewriteP0.f(totalHeight - visibleBottom)),
-                ("offY", RewriteP0.f(offY)),
-                ("lastMaxY", RewriteP0.f(itemAttributes.last.map { $0.frame.maxY } ?? 0)),
-            ])
-            var rows: [String] = []
-            for idx in 0..<min(itemAttributes.count, 60) {
-                let key = contentKey(at: idx) ?? "?"
-                let kind = String(key.prefix(2))
-                let e = currentEntry(at: idx)
-                rows.append("\(idx)\(kind):\(RewriteP0.f(itemAttributes[idx].frame.height))/\(e?.source.rawValue ?? "nil")")
-            }
-            RewriteP0.event("rows", [("n", "\(itemAttributes.count)"), ("list", rows.joined(separator: ","))])
-            // [B6 · 2026-11-24] 此处原有「固定形状行：帧高 vs BlockStyle 声明值」的影子对账。
-            // 它依赖 `Services/Layout/` 那套未接线的影子高度服务（HeightStore/HeightPlan/
-            // HeightProducers/HeightReconciler/BlockStyle 共 667 行，应用侧零引用），
-            // 随那套一起删除。它测的正是 B1 已收口的写入路径，留着只会和真源各说一套。
-        }
-        #endif
+        // [C2 · 2026-11-24] 此处原有 RewriteP0 观测块（帧和/底部间隙/逐行采样）与影子对账。
+        // 它们靠 `.p0-on` 哨兵开启；§10 的 RenderHealth 现在默认开启且看同一件事 ⇒ 整套删除。
 
         // [2026-11-15 空白定位] 赋值**之后**再打，且内容高度一变就打全部行。
         // 之前打在赋值前，`total` 显示的是上一轮的值，导致误判为"contentSize 虚高"。
@@ -1096,13 +1062,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         if measuredEntryOK, let firedKey = contentKey(at: index) {
             // [P3] 标记已对账：同一内容键不再重复测量（滚动期保持冻结）。
             reconciledKeys.insert(firedKey)
-            #if DEBUG
-            // [P3c · I2 统计] 首次对账的偏差分布，用于决定能否收紧 20pt 门/删估算兜底。
-            if !Self.RewriteP0ReconciledOnce.contains(firedKey) {
-                Self.RewriteP0ReconciledOnce.insert(firedKey)
-                RewriteP0.reconcile(key: String(firedKey.prefix(12)), delta: delta)
-            }
-            #endif
         }
         // [阶段 3] 学习实测 item 高度（流式条目不记：内容仍在增长）。
         if measuredEntryOK, !isStreamingCell(index),

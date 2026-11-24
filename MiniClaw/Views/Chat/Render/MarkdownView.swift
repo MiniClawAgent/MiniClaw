@@ -496,14 +496,6 @@ struct MarkdownView: UIViewRepresentable {
         textView.onCopyScreenshot = onCopyScreenshot
         textView.onReadAloud = onReadAloud
         textView.onSpeakText = onSpeakText
-        #if DEBUG
-        // makeUIView creates a FRESH textView +
-        let rId = String(ObjectIdentifier(context.coordinator.renderer).hashValue&0xFFFFFF,radix: 16)
-        AppLogger.shared.info("[MK-VIEW] new textView rnd=\(rId)", category: "MarkdownRenderer")
-        // [Stage 0 · M1] 每新建一个 textView 记一次（该行 info 被 quietInfoCategories 静默，
-        // 故实例归因改用下面的聚合计数随窗口行输出）。
-        Self.noteNewTextView()
-        #endif
         return textView
     }
 
@@ -516,11 +508,6 @@ struct MarkdownView: UIViewRepresentable {
         #endif
         // [PerfTrace 2026-09-08] 渲染路径计时（此前只给测量侧打点，渲染侧是空白）
         let updateStart = CFAbsoluteTimeGetCurrent()
-        #if DEBUG
-        // [Stage 0 · M1] 计**每一次进入**（含随后被闸门早退的），与 `recordUpdateUIView`
-        // （只计真正做完工作的）配合即可区分「闸门失效」与「视图实例太多」。
-        Self.noteUpdateUIViewEnter(textView)
-        #endif
         context.coordinator.openURL = openURL
         textView.onTapBlank = onTapBlank
         textView.onCopyScreenshot = onCopyScreenshot
@@ -935,9 +922,6 @@ struct MarkdownView: UIViewRepresentable {
                 let _m5t = CFAbsoluteTimeGetCurrent()
                 #endif
                 textView.attributedText = attributed
-                #if DEBUG
-                Self.noteM5(site: "onScreen.attributedText", ms: (CFAbsoluteTimeGetCurrent()-_m5t)*1000)
-                #endif
             }
         }
         // [Diag 修正 2026-09-14] 赋值后**同步**读一次存储长度。此前探针是在异步块里读
@@ -1048,21 +1032,6 @@ struct MarkdownView: UIViewRepresentable {
             // 而离屏实例不上屏，"被裁"对它没有意义。⇒ `bad` 与 M20 的计数都要求 `attached`。
             let attached = (cellRef != nil)
             let bad = attached && (storageBehind || cellTooShort || clippedNow || (tailCut && !streamSnap))
-            #if DEBUG
-            // [Stage 2 · 症状 2 · M20] **按 `path=` 归因**（见 `noteM20` 内说明）。
-            // 放在 `guard forceLog || bad` **之前** ⇒ 分母 = 每一次探针求值（诚实口径），
-            // 而不是"打了几条日志"。`attached=false` 的求值**不计入**（见上）。
-            Self.noteM20(path: pathSnap,streaming: streamSnap,attached: attached,
-                         scroll: (cellRef?.superview as? UICollectionView).map {
-                             $0.isDragging ? "drag" : ($0.isDecelerating ? "decel" : "idle")
-                         } ?? "?",
-                         cellTooShort: cellTooShort,storageBehind: storageBehind,
-                         clippedNow: clippedNow,tailCut: tailCut,bad: bad)
-            // 到这里为止的成本是**每次都会付出**的（在下面 `guard forceLog || bad` 之前），
-            // 所以它才是探针的真实代价。
-            Self.noteTruncProbe(probeMs: (CFAbsoluteTimeGetCurrent()-truncProbeStart)*1000,
-                                ensureLayoutMs: truncEnsureMs)
-            #endif
             // [Fix 2026-09-13 「尾行被裁」根治] 真机签名：`storageLen == attrLen`（内容完整、已上屏）
             // 且 `cellShort=0`（cell 够高），**但 `tailCut=1`** —— 可见字形区间只覆盖到
             // `visEnd=28/89`、`121/132`、`165/252` ⇒ **尾部字形没进 textView 自己的可见范围**。
@@ -1169,13 +1138,6 @@ struct MarkdownView: UIViewRepresentable {
         _ = (CFAbsoluteTimeGetCurrent()-attachStart)*1000
         let updateElapsed = (CFAbsoluteTimeGetCurrent()-updateStart)*1000
 
-        #if DEBUG
-        let msgIdShort = messageId?.uuidString.prefix(8) ?? "—"
-        if updateElapsed >= 300 {
-            Self.watchdogProbe.warning("[WatchdogProbe][upd] slow updateUIView elapsed=\(String(format: "%.1f", updateElapsed))ms attrLen=\(textView.attributedText?.length ?? 0) markdownLen=\(markdown.count) fast=\(fastPathTaken ? 1 : 0) miss=\(fastAppendMissReason.isEmpty ? "-" : fastAppendMissReason) msgId=\(msgIdShort)")
-        }
-        Self.recordUpdateUIView(elapsedMs: updateElapsed,attrLen: textView.attributedText?.length ?? 0,msgId: messageId)
-        #endif
 
         if textView.textContainer.size.height<CGFloat.greatestFiniteMagnitude {
             textView.textContainer.size.height = CGFloat.greatestFiniteMagnitude
@@ -1339,9 +1301,6 @@ struct MarkdownView: UIViewRepresentable {
         if bindingFingerprint == coord.cachedSizeFingerprint,
            let cachedHeight = coord.cachedSizes[widthKey] {
             coord.sizeThatFitsCacheHitCount &+= 1
-            #if DEBUG
-            Self.noteCachedSizes(kind: "exact",width: widthKey)
-            #endif
             if callIdx%50 == 0 {
             }
             return floored(cachedHeight)
@@ -1367,15 +1326,9 @@ struct MarkdownView: UIViewRepresentable {
             }
             if let nearestHeight {
                 coord.sizeThatFitsCacheHitCount &+= 1
-                #if DEBUG
-                Self.noteCachedSizes(kind: "borrow",width: widthKey)
-                #endif
                 coord.cachedSizes[widthKey] = nearestHeight
                 if coord.cachedSizes.count>4,let firstKey = coord.cachedSizes.keys.first {
                     coord.cachedSizes.removeValue(forKey: firstKey)
-                    #if DEBUG
-                    Self.noteCachedSizes(kind: "evict",width: firstKey,remaining: Array(coord.cachedSizes.keys))
-                    #endif
                 }
                 return floored(nearestHeight)
             }
@@ -1489,9 +1442,6 @@ struct MarkdownView: UIViewRepresentable {
                     let _m5t = CFAbsoluteTimeGetCurrent()
                     #endif
                     mtv.textStorage.setAttributedString(pending)
-                    #if DEBUG
-                    Self.noteM5(site: "measure.setAttributedString", ms: (CFAbsoluteTimeGetCurrent()-_m5t)*1000)
-                    #endif
                     h = ceil(mtv.sizeThatFits(CGSize(width: width,height: .greatestFiniteMagnitude)).height)
                     MarkdownRenderCache.shared.store(height: h, key: renderCacheKey, width: widthKey, grade: .engine)  // S3.1：离屏 mtv 实测
                 } else {
@@ -1525,9 +1475,6 @@ struct MarkdownView: UIViewRepresentable {
             let _m5t = CFAbsoluteTimeGetCurrent()
             #endif
             mtv.attributedText = pending
-            #if DEBUG
-            Self.noteM5(site: "measure.attributedText(pending)", ms: (CFAbsoluteTimeGetCurrent()-_m5t)*1000)
-            #endif
             measuringTextView = mtv
         } else {
             measuringTextView = uiView
@@ -1559,9 +1506,6 @@ struct MarkdownView: UIViewRepresentable {
                         let _m5t = CFAbsoluteTimeGetCurrent()
                         #endif
                         mtv.attributedText = liveStorage
-                        #if DEBUG
-                        Self.noteM5(site: "measure.attributedText(liveStorage)", ms: (CFAbsoluteTimeGetCurrent()-_m5t)*1000)
-                        #endif
                         h = ceil(mtv.sizeThatFits(CGSize(width: width,height: .greatestFiniteMagnitude)).height)
                         MarkdownRenderCache.shared.store(height: h, key: renderCacheKey, width: widthKey, grade: .engine)  // S3.1：离屏 mtv 实测，与屏上同源
                     } else {
@@ -1573,9 +1517,6 @@ struct MarkdownView: UIViewRepresentable {
                     coord.cachedSizes[widthKey] = h
                     if coord.cachedSizes.count>12,let firstKey = coord.cachedSizes.keys.first {
                         coord.cachedSizes.removeValue(forKey: firstKey)
-                        #if DEBUG
-                        Self.noteCachedSizes(kind: "evict",width: firstKey,remaining: Array(coord.cachedSizes.keys))
-                        #endif
                     }
                     coord.cachedSizeFingerprint = bindingFingerprint
                     let renderW = uiView.bounds.width
@@ -1585,9 +1526,6 @@ struct MarkdownView: UIViewRepresentable {
                     // [STF 诊断 2026-09-12] 只读探针（live-storage 分支）已随收尾清理移除。
                     let totalMs = (CFAbsoluteTimeGetCurrent()-t0)*1000
                     coord.sizeThatFitsTotalMs += totalMs
-                    #if DEBUG
-                    Self.recordSTF(elapsedMs: totalMs,msgId: messageId,attrLen: bindingLen)
-                    #endif
                     return floored(h)
                 }
             }
@@ -1625,9 +1563,6 @@ struct MarkdownView: UIViewRepresentable {
         if coord.cachedSizes.count>12 {
             if let firstKey = coord.cachedSizes.keys.first {
                 coord.cachedSizes.removeValue(forKey: firstKey)
-                #if DEBUG
-                Self.noteCachedSizes(kind: "evict",width: firstKey,remaining: Array(coord.cachedSizes.keys))
-                #endif
             }
         }
 
@@ -1648,9 +1583,6 @@ struct MarkdownView: UIViewRepresentable {
             Self.stfLogger.warning("[SizeFit] ⚠️ LONG-TEXT SLOW len=\(bindingLen) totalMs=\(String(format: "%.1f", totalMs)) — repeated calls of this size can trigger 0x8BADF00D")
         }
 
-        #if DEBUG
-        Self.recordSTF(elapsedMs: totalMs,msgId: messageId,attrLen: bindingLen)
-        #endif
 
 
         // [T-perf 2026-09-08 缓存合并] 附件块高度回写统一缓存（渲染分支已
@@ -1665,324 +1597,9 @@ struct MarkdownView: UIViewRepresentable {
     fileprivate static let watchdogProbe = AppLogger(category: "ChatList.Watchdog")
     #endif
 
-    #if DEBUG
-
-    private static var stfWindowTotalMs: Double = 0
-    private static var stfWindowCallCount: Int = 0
-    private static var updWindowTotalMs: Double = 0
-    private static var updWindowCallCount: Int = 0
-    private static var distinctMsgIds: Set<UUID> = []
-    private static var observerInstalled = false
-    private static let windowAlarmThresholdMs: Double = 2000
-    private static var alarmAlreadyFiredThisHop = false
-
-    // [Stage 0 · M6b] `coord.cachedSizes`（每 Coordinator 的"±2pt 借用 / 精确宽度"桶）的
-    // **查询与淘汰观测**（只观测）。动机与 M6 同源：S3.3 要判"借用值转正 + `keys.first` 淘汰"
-    // 该不该改，必须先看到①三个分支各被走到多少次、②被淘汰的是哪个宽度桶、③现存桶里有多少是
-    // **没有查询者**的废桶（例如 `Int(cvWidth)`=402 与 `contentWidth`=370 之外的杂桶）。
-    // 5s 节流打一条 `warn`（不受控制台白名单限制）。
-    private static var m6bCounts: [String: [Int: Int]] = [:]
-    private static var m6bLastLogAt: CFAbsoluteTime = 0
-    static func noteCachedSizes(kind: String,width: Int,remaining: [Int] = []) {
-        guard DiagnosticsGate.isEnabled else { return }
-        m6bCounts[kind,default: [:]][width,default: 0] &+= 1
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now-m6bLastLogAt >= 5.0 else { return }
-        m6bLastLogAt = now
-        func fmt(_ kind: String) -> String {
-            (m6bCounts[kind] ?? [:]).sorted { $0.value > $1.value }.prefix(6)
-                .map { "w\($0.key)=\($0.value)" }.joined(separator: " ")
-        }
-        let alive = remaining.isEmpty ? "—" : remaining.sorted().map(String.init).joined(separator: ",")
-        AppLogger.shared.warn("[Stage0][M6b] cachedSizes 精确命中[\(fmt("exact"))] 借用±2[\(fmt("borrow"))] 淘汰[\(fmt("evict"))] 现存桶=\(alive)", category: "RenderCache")
-    }
-
-    // MARK: - [Stage 0] 实例归因（M1）与探针成本（M2）
-    //
-    // 目的：把「119 次 updateUIView / 2008ms」这两个数字**分解开**，否则后面每一步
-    // 的收益都无法证伪。两条硬约束（历史事故直接来自违反它们）：
-    //   · 只写 DEBUG 静态计数，**不触碰任何布局会读的状态**；
-    //   · 不做任何几何操作（曾被探针把 textView 撑到 495pt）。
-    // 全部读写都在主线程，与既有窗口计数同域。
-
-    private static var newTextViewCount: Int = 0
-    private static var distinctTextViewIds: Set<ObjectIdentifier> = []
-    private static var updatesPerTextViewId: [ObjectIdentifier: Int] = [:]
-    private static var allUpdateUIViewCount: Int = 0
-
-    private static var truncProbeRuns: Int = 0
-    private static var truncProbeMs: Double = 0
-    private static var truncEnsureLayoutMs: Double = 0
-
-    // [Stage 4 · 准入度量 M5] **赋值次数与单次耗时分离**（计划 §3.1 M5）。
-    //
-    // 为什么补它：Stage 4 是**准入制**（要求"该项成本 ≥100ms/会话 或 ≥10% 累计"），
-    // 而它的两个候选（S4.3 glyph 区间收窄、S4.4 共享测量栈）都以
-    // 「`attributedText` 全量赋值 + TextKit 整篇重排」的成本为输入 —— 这个量**此前从未被度量**
-    // （计划 §3.1 把 M5 列为"待测项"，但从未实现）⇒ Stage 4 因此一直没有准入判据。
-    // 本探针按**站点**分离计数与耗时：`onScreen`（屏上正文视图）/ `measure`（离屏测量栈）。
-    private static var m5Count: [String: Int] = [:]
-    private static var m5Ms: [String: Double] = [:]
-    private static var m5LastLogAt: CFAbsoluteTime = 0
-    @discardableResult
-    static func noteM5(site: String,ms: Double) -> Double {
-        guard DiagnosticsGate.isEnabled else { return ms }
-        m5Count[site,default: 0] &+= 1
-        m5Ms[site,default: 0] += ms
-        let now = CFAbsoluteTimeGetCurrent()
-        if now-m5LastLogAt >= 5.0 {
-            m5LastLogAt = now
-            let body = m5Count.keys.sorted().map { k in
-                "\(k){n=\(m5Count[k] ?? 0) ms=\(String(format: "%.1f", m5Ms[k] ?? 0)) avg=\(String(format: "%.1f", (m5Ms[k] ?? 0)/Double(max(m5Count[k] ?? 1,1))))}"
-            }.joined(separator: " ‖ ")
-            // [2026-09-17 补占比腿] 原行只有绝对量 ⇒ Stage 4 的"占比 ≥10%"那条腿**无法判定**
-            // （首轮机因此只能判"绝对量 79ms < 100ms"）。带上**会话累计 `updMs`** 后，
-            // 占比 = (本行 ms 合计) / cumUpdMs 即可当场算，两条腿一次判完。
-            let m5Total = m5Ms.values.reduce(0,+)
-            let share = cumUpdMs > 1 ? m5Total/cumUpdMs*100 : -1
-            AppLogger.shared.warn("[Stage0][M5] 赋值成本（Stage 4 准入判据） \(body) ‖ 会话累计 updMs=\(String(format: "%.1f", cumUpdMs)) 赋值占比=\(share < 0 ? "n/a" : String(format: "%.1f", share)+"%")", category: "MarkdownSTF")
-        }
-        return ms
-    }
-
-    // [Stage 2 · 症状 2 · M20] `[TruncL]` 的**按 `path=` 分组**归因（只观测）。
-    //
-    // 动机：症状 2 的残留有**多种方向不同**的形状，而它们此前**混在同一串 `[TruncL]` 里**
-    // （那行只在 `bad || forceLog` 时打），于是"还剩多少、分别在哪条路径"谁也说不清。
-    // `bad` 的构成本身就是形状清单（`MarkdownView.swift` 内 `let bad = …`）：
-    //   · **A `cellTooShort`**：`cellH < tvContentH` ⇒ cell 的帧比内容短 ⇒ 末行被 cell 裁掉；
-    //   · **C `storageBehind`**：`storageLen != attrLen` ⇒ 正文视图里挂的是旧内容；
-    //   · **D `clippedNow`**：`textView.frame.maxY > contentView.bounds.height` ⇒ 正文视图的 frame
-    //     超出 cell 内容区（与 A 方向相反：这次是**正文视图的 frame 太大**）；
-    //   · **E `tailCut && !streaming`**：终态帧仍 `visEnd < total`（流式期内的 `tailCut` 是**设计内**的
-    //     "晚一帧"，单列一支以便区分）。
-    // 计数放在 `guard forceLog || bad` **之前** ⇒ 分母 = 每次探针求值（诚实口径）。
-    private static var m20ByPath: [String: [String: Int]] = [:]
-    private static var m20Total = 0
-    private static var m20LastLogAt: CFAbsoluteTime = 0
-    static func noteM20(path: String,streaming: Bool,attached: Bool,
-                        scroll: String,
-                        cellTooShort: Bool,storageBehind: Bool,clippedNow: Bool,
-                        tailCut: Bool,bad: Bool) {
-        // [假阳修正 2026-09-17] 离屏测量实例（`cellH=-1`，没挂进任何 cell）**不计入**：
-        // 它不上屏，`tailCut` 对它没有意义（真机实证两条 `⚠BAD` 都是这个形状）。
-        guard attached else { return }
-        guard DiagnosticsGate.isEnabled else { return }
-        m20Total &+= 1
-        var d = m20ByPath[path] ?? [:]
-        d["n",default: 0] &+= 1
-        if bad { d["BAD",default: 0] &+= 1 }
-        if cellTooShort { d["A_cellShort",default: 0] &+= 1 }
-        if storageBehind { d["C_storageBehind",default: 0] &+= 1 }
-        if clippedNow { d["D_clipped",default: 0] &+= 1 }
-        if tailCut { d[streaming ? "E_tailCut_流式(设计内)" : "E_tailCut_终态(病灶)",default: 0] &+= 1 }
-        if bad { d["bad_\(scroll)",default: 0] &+= 1 }
-        m20ByPath[path] = d
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now-m20LastLogAt >= 5.0 else { return }
-        m20LastLogAt = now
-        guard m20Total > 0 else { return }
-        let body = m20ByPath.keys.sorted().map { p -> String in
-            let counts = (m20ByPath[p] ?? [:]).sorted { $0.key < $1.key }
-                .map { "\($0.key)=\($0.value)" }.joined(separator: " ")
-            return "\(p){\(counts)}"
-        }.joined(separator: " ‖ ")
-        AppLogger.shared.warn("[Stage0][M20] TruncL 按 path 归因 探针求值=\(m20Total) \(body)", category: "RenderProbe")
-    }
-    /// `[Stage0][metrics]` 的 1s 节流时间戳（与 hop 重置解耦，见 `installWindowObserverIfNeeded`）。
-    private static var stage0LastEmitAt: CFTimeInterval = 0
-
-    // [Stage 0 · 累积层] 上面那组是**窗口级**（每个 runloop hop / 每次 1s 节流输出后清零）。
-    // harness 需要的是「整段手势序列一共花了多少」，所以另存一组**只由显式 reset 清零**的量。
-    private static var cumNewTextViews: Int = 0
-    private static var cumDistinctTextViewIds: Set<ObjectIdentifier> = []
-    private static var cumAllUpdates: Int = 0
-    private static var cumStfMs: Double = 0
-    private static var cumUpdMs: Double = 0
-    private static var cumTruncRuns: Int = 0
-    private static var cumTruncMs: Double = 0
-    private static var cumTruncEnsureMs: Double = 0
-
-    fileprivate static func noteNewTextView() {
-        newTextViewCount += 1
-        cumNewTextViews += 1
-    }
-
-    fileprivate static func noteUpdateUIViewEnter(_ textView: MarkdownTextView) {
-        let id = ObjectIdentifier(textView)
-        allUpdateUIViewCount += 1
-        cumAllUpdates += 1
-        distinctTextViewIds.insert(id)
-        cumDistinctTextViewIds.insert(id)
-        updatesPerTextViewId[id, default: 0] += 1
-    }
-
-    fileprivate static func noteTruncProbe(probeMs: Double,ensureLayoutMs: Double) {
-        truncProbeRuns += 1
-        truncProbeMs += probeMs
-        truncEnsureLayoutMs += ensureLayoutMs
-        cumTruncRuns += 1
-        cumTruncMs += probeMs
-        cumTruncEnsureMs += ensureLayoutMs
-    }
-
-    /// harness BEGIN 调用：把累积层归零，使「整段序列」的统计只覆盖序列本身。
-    static func stage0ResetCumulative() {
-        cumNewTextViews = 0
-        cumDistinctTextViewIds.removeAll(keepingCapacity: true)
-        cumAllUpdates = 0
-        cumStfMs = 0
-        cumUpdMs = 0
-        cumTruncRuns = 0
-        cumTruncMs = 0
-        cumTruncEnsureMs = 0
-    }
-
-    /// [Stage0 可用性自检] 整段序列是否**完全没有**产生工作 ⇒ 本次运行无信息量。
-    static func stage0CumulativeIsEmpty() -> Bool {
-        cumAllUpdates == 0 && cumNewTextViews == 0 && cumTruncRuns == 0
-    }
-
-    /// harness END 调用的汇总（累积层）。
-    static func stage0CumulativeLine() -> String {
-        "newTV=\(cumNewTextViews) distinctTV=\(cumDistinctTextViewIds.count)"
-            + " allUpd=\(cumAllUpdates) stfMs=\(String(format: "%.1f", cumStfMs))"
-            + " updMs=\(String(format: "%.1f", cumUpdMs))"
-            + " truncRuns=\(cumTruncRuns)"
-            + " truncMs=\(String(format: "%.1f", cumTruncMs))"
-            + " truncEnsureMs=\(String(format: "%.1f", cumTruncEnsureMs))"
-    }
-
-    /// [Stage 0 · 可重复性] 单遍快照。动机：`updMs`/`allUpd`/`newTV` 取决于**这一遍恰好有哪些块
-    /// 首次渲染**，所以「1 遍 vs 1 遍」的跨版本对比是噪声（实测 Stage 1 首遍 `updMs=93.0` vs
-    /// 基线首遍 `21.4`，但两次渲染到的块不同 ⇒ 不可比）。让 harness 连跑 3 遍并给出**每遍增量**，
-    /// 把用户的一次操作变成 3 个样本，噪声才可分离。
-    struct Stage0Snapshot {
-        var newTV = 0
-        var distinctTVCum = 0
-        var allUpd = 0
-        var stfMs = 0.0
-        var updMs = 0.0
-        var truncRuns = 0
-        var truncMs = 0.0
-        var truncEnsureMs = 0.0
-    }
-
-    static func stage0Snapshot() -> Stage0Snapshot {
-        Stage0Snapshot(newTV: cumNewTextViews,
-                       distinctTVCum: cumDistinctTextViewIds.count,
-                       allUpd: cumAllUpdates,
-                       stfMs: cumStfMs,
-                       updMs: cumUpdMs,
-                       truncRuns: cumTruncRuns,
-                       truncMs: cumTruncMs,
-                       truncEnsureMs: cumTruncEnsureMs)
-    }
-
-    /// 相对某遍起点的**增量**。注意 `newTV/distinctTV/allUpd/*Ms/trunc*` 是累加量故取差；
-    /// `distinctTV` 是集合大小，取差无意义，故报**累积值**。
-    static func stage0Delta(from a: Stage0Snapshot) -> String {
-        let b = stage0Snapshot()
-        return "newTV=\(b.newTV - a.newTV) allUpd=\(b.allUpd - a.allUpd)"
-            + " distinctTV(cum)=\(b.distinctTVCum)"
-            + " stfMs=\(String(format: "%.1f", b.stfMs - a.stfMs))"
-            + " updMs=\(String(format: "%.1f", b.updMs - a.updMs))"
-            + " truncRuns=\(b.truncRuns - a.truncRuns)"
-            + " truncMs=\(String(format: "%.1f", b.truncMs - a.truncMs))"
-            + " truncEnsureMs=\(String(format: "%.1f", b.truncEnsureMs - a.truncEnsureMs))"
-    }
-
-    /// 随 `[WatchdogProbe]` 窗口行一起输出。**不新增独立日志**——探针自身不能成为病灶
-    /// （见 M2：`[TruncL]` 就是因为每次更新都无条件排版 + 打日志而变成成本的）。
-    private static func instanceProbeSuffix() -> String {
-        let maxPer = updatesPerTextViewId.values.max() ?? 0
-        return "newTV=\(newTextViewCount) distinctTV=\(distinctTextViewIds.count)"
-            + " allUpd=\(allUpdateUIViewCount) maxPerTV=\(maxPer)"
-            + " truncRuns=\(truncProbeRuns)"
-            + " truncMs=\(String(format: "%.1f", truncProbeMs))"
-            + " truncEnsureMs=\(String(format: "%.1f", truncEnsureLayoutMs))"
-    }
-
-    fileprivate static func recordSTF(elapsedMs: Double,msgId: UUID?,attrLen: Int) {
-        installWindowObserverIfNeeded()
-        stfWindowTotalMs += elapsedMs
-        stfWindowCallCount += 1
-        cumStfMs += elapsedMs
-        if let msgId { distinctMsgIds.insert(msgId) }
-        checkWindowAlarm(trigger: "stf", lastLen: attrLen, lastMsgId: msgId)
-    }
-
-    fileprivate static func recordUpdateUIView(elapsedMs: Double,attrLen: Int,msgId: UUID?) {
-        installWindowObserverIfNeeded()
-        updWindowTotalMs += elapsedMs
-        updWindowCallCount += 1
-        cumUpdMs += elapsedMs
-        if let msgId { distinctMsgIds.insert(msgId) }
-        checkWindowAlarm(trigger: "upd", lastLen: attrLen, lastMsgId: msgId)
-    }
-
-    private static func checkWindowAlarm(trigger: String,lastLen: Int,lastMsgId: UUID?) {
-        let total = stfWindowTotalMs+updWindowTotalMs
-        guard total >= windowAlarmThresholdMs,!alarmAlreadyFiredThisHop else { return }
-        alarmAlreadyFiredThisHop = true
-        let msgIdShort = lastMsgId?.uuidString.prefix(8) ?? "—"
-        watchdogProbe.warning("[WatchdogProbe][window] 🚨 cumulative=\(String(format: "%.0f", total))ms (stf=\(String(format: "%.0f", stfWindowTotalMs)) upd=\(String(format: "%.0f", updWindowTotalMs))) sttCalls=\(stfWindowCallCount) updCalls=\(updWindowCallCount) distinctMsgs=\(distinctMsgIds.count) trigger=\(trigger) lastMsgId=\(msgIdShort) lastLen=\(lastLen) \(instanceProbeSuffix()) — main runloop is heading toward 0x8BADF00D (10s watchdog)")
-    }
-
-    private static func installWindowObserverIfNeeded() {
-        guard !observerInstalled else { return }
-        observerInstalled = true
-        let observer = CFRunLoopObserverCreateWithHandler(
-            kCFAllocatorDefault,
-            CFRunLoopActivity.beforeWaiting.rawValue,
-            true,0
-        ) { _,_ in
-            let total = stfWindowTotalMs+updWindowTotalMs
-            // [Stage 0 修正] 原条件只有 `total >= 500`，于是**恰好在健康的基线上什么都看不到**
-            // —— 而基线正是要冻结的那张表。改为「耗时高 **或** 实例/探针活动达到量级」即输出。
-            // [降噪 2026-09-17] 原条件 `total >= 500 || allUpdateUIViewCount >= 10 || truncProbeRuns >= 2`
-            // 太松：流式期 `truncProbeRuns >= 2` **每个 runloop hop 都成立** ⇒ 真机单轮 **2974 行
-            // （占日志 48%）**。那两个"活动量"腿当初是为了在健康基线上也能看到数（Stage 0 基线表），
-            // 而基线已冻结进计划 ⇒ 现在只保留"这一 hop 真的花了钱"这一条腿。
-            // [降噪 2026-09-17] 8ms 门槛等于没有门槛：这几个量是**窗口累计值**，只在
-            // `[Stage0][metrics]` 那一行（≥1s 节流）才清零 ⇒ 同一秒内的后续 hop 必然过线，
-            // 真机实测单日 5,467 行 / 1.43MB（占日志 24%）。改为"这一秒真的贵"才打点。
-            if total >= 60 || stfWindowTotalMs >= 30 || updWindowTotalMs >= 30 {
-                watchdogProbe.info("[WatchdogProbe][hop] cumulative=\(String(format: "%.0f", total))ms stf=\(String(format: "%.0f", stfWindowTotalMs)) upd=\(String(format: "%.0f", updWindowTotalMs)) stfCalls=\(stfWindowCallCount) updCalls=\(updWindowCallCount) distinctMsgs=\(distinctMsgIds.count) \(instanceProbeSuffix())")
-            }
-            // [Stage 0 · 通道修正] M1/M2 汇总必须走 **warn**。
-            // 实测依据：`AppLogger.log` 只把 warn/error/fault、以及 `consoleMirrorCategories`
-            // 白名单内的 info 镜像到控制台（`AppLogger.swift:160-162`），而 `ChatList.Watchdog`
-            // 不在白名单 ⇒ **info 级永远进不了控制台**，`GetConsoleOutput` 抓不到。
-            // 上一版把 M1/M2 挂在 `[WatchdogProbe][hop]`（info）上，等于白加。
-            // 同时按 1s 节流：探针自己不能成为病灶（见 A4/F2）。
-            let hadActivity = allUpdateUIViewCount > 0 || truncProbeRuns > 0 || newTextViewCount > 0
-            let nowTs = CFAbsoluteTimeGetCurrent()
-            if hadActivity, nowTs - stage0LastEmitAt >= 1.0 {
-                stage0LastEmitAt = nowTs
-                watchdogProbe.warning("[Stage0][metrics] stfMs=\(String(format: "%.1f", stfWindowTotalMs)) updMs=\(String(format: "%.1f", updWindowTotalMs)) stfCalls=\(stfWindowCallCount) updCalls=\(updWindowCallCount) \(instanceProbeSuffix())")
-                // 只在本行真正输出时清零 ⇒ 节流窗口内累积的量不会被丢掉
-                //（若跟着 hop 一起清，1s 内多个 hop 的数据就只有最后一个能看见）。
-                newTextViewCount = 0
-                distinctTextViewIds.removeAll(keepingCapacity: true)
-                updatesPerTextViewId.removeAll(keepingCapacity: true)
-                allUpdateUIViewCount = 0
-                truncProbeRuns = 0
-                truncProbeMs = 0
-                truncEnsureLayoutMs = 0
-            }
-            stfWindowTotalMs = 0
-            stfWindowCallCount = 0
-            updWindowTotalMs = 0
-            updWindowCallCount = 0
-            distinctMsgIds.removeAll(keepingCapacity: true)
-            alarmAlreadyFiredThisHop = false
-        }
-        if let observer {
-            CFRunLoopAddObserver(CFRunLoopGetMain(),observer,.commonModes)
-        }
-    }
-    #endif
+    // [C2 · 2026-11-24] 此处原有 318 行 DEBUG 探针机器（M1/M2/M5/M6/M6b/M20/recordSTF/窗口观测）。
+    // 它们只在 `DiagnosticsGate`（哨兵或环境变量）打开时累加，且与 §10 的 RenderHealth 看同一批事实
+    // ⇒ 整套删除。保留的是**行为性** DEBUG 块（SwiftUI 事务/动画等），那不是探针。
 
     final class Coordinator: NSObject,UITextViewDelegate {
         /// 上一次 `updateUIView` 看到的流式态；`nil` = 尚未见过。

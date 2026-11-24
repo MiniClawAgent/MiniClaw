@@ -15,7 +15,7 @@ enum RowMeasure {
     /// 影子日志是否开启：夹具模式恒开（便于验收取证）；平时跟随 P0 探针开关，避免噪音。
     @MainActor static var isEnabled: Bool {
         #if DEBUG
-        return FixtureHarness.isActive || RewriteP0.isEnabled
+        return FixtureHarness.isActive
         #else
         return false
         #endif
