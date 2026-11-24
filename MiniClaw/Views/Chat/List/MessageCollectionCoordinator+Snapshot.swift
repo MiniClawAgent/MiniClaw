@@ -647,8 +647,17 @@ extension MessageCollectionView.Coordinator {
                         // 维护的实测高替换成偏矮估算，恰在指示器插入瞬间裁尾（真机
                         // IMG_4663 实锤）。MISS 时不动条目：流式中活 cell 的高度由
                         // 自 sizing 管线维护，比任何粗估都准。
+                        // [B1-4d · 2026-11-24] 终态**必须重测**，不再直接采纳缓存值：
+                        // 缓存高度可能来自旧内容/旧宽度/旧字体（实测出现过 h=1408 vs 实测 1455，差 47pt≈两行）。
+                        // 有可测串就重测并写回；没有才退回缓存值。
+                        let remeasured: CGFloat? = blk.cachedAttributedString.flatMap {
+                            blk.hasFreshRenderedContent
+                                ? Self.measureAttributedStringHeight($0, width: textWidth) : nil
+                        }
                         layout.invalidateHeight(at: j, memo: .indexOnly)
-                        layout.setPrecalcHeight(uH+4,provenance: "precalc.unifiedCache",at: j)
+                        layout.setPrecalcHeight((remeasured ?? uH) + 4,
+                                                 provenance: remeasured == nil ? "precalc.unifiedCache" : "precalc.tailHitRemeasure",
+                                                 at: j)
                         AppLogger.shared.info(
                             "[Reseed] HIT blk=\(b2.uuidString.prefix(8)) h=\(Int(uH)) idx=\(j)",
                             category: "ChatList.Heights")
