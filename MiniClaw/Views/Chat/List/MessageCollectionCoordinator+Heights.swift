@@ -300,11 +300,11 @@ extension MessageCollectionView.Coordinator {
             case .wholeMessage(let id):
                 let n = msg(id)?.content.count ?? 0
                 let a = msg(id)?.attachments.count ?? 0
-                return "w:\(id.uuidString):\(n):\(a)"
+                return "w:\(id.uuidString):\(n):\(a):\(RowStyle.fontSignature)"
             case .assistantHeader(let id):
-                return "h:\(id.uuidString)"
+                return "h:\(id.uuidString):\(RowStyle.fontSignature)"
             case .assistantFooter(let id):
-                return "f:\(id.uuidString)"
+                return "f:\(id.uuidString):\(RowStyle.fontSignature)"
             case .assistantBlock(let mid,let bid):
                 let block = blockIndex?[bid] ?? msg(mid)?.blocks.first(where: { $0.id == bid })
                 let n = block?.content.count ?? 0
@@ -315,9 +315,9 @@ extension MessageCollectionView.Coordinator {
                 // 一个 memo 槽位，互不污染；text 等其他块无此状态，key 不变。
                 if case .thinking = block?.kind {
                     let e = (block?.isThinkingExpanded ?? false) ? 1 : 0
-                    return "b:\(mid.uuidString):\(bid.uuidString):\(n):e\(e)"
+                    return "b:\(mid.uuidString):\(bid.uuidString):\(n):e\(e):\(RowStyle.fontSignature)"
                 }
-                return "b:\(mid.uuidString):\(bid.uuidString):\(n)"
+                return "b:\(mid.uuidString):\(bid.uuidString):\(n):\(RowStyle.fontSignature)"
             }
         }
 

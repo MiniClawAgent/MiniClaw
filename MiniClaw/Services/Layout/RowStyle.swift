@@ -14,6 +14,18 @@
 import UIKit
 
 enum RowStyle {
+    // MARK: - 缓存键指纹
+
+    /// 字体签名：随"动态字体缩放"变化。
+    ///
+    /// 为什么需要：行高缓存原来的键只有「内容 + 块 id + 字数」，
+    /// **不含字体**。用户把系统字号调大后，键不变 ⇒ 命中旧高度 ⇒ 文字被裁。
+    /// 把它拼进键里，字号一变就自动 miss、重新测量。
+    static var fontSignature: String {
+        let scaled = UIFontMetrics.default.scaledValue(for: thinkingFontSize)
+        return String(format: "f%.1f", scaled)
+    }
+
     // MARK: - 助手头部（✨ + 名字）
 
     /// 头部图标（✨）字号。出处：`MessageCollectionView.swift` 的 `.font(.system(size: 18))`
