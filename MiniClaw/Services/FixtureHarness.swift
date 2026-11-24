@@ -50,6 +50,9 @@ enum FixtureHarness {
         var subagent: Bool?
         /// [C1] 渲染诊断页夹具：打开会话后自动弹出「渲染诊断」页，用于验收"页面与 JSON 同源"。
         var diagnostics: Bool?
+        /// [C4] 假流式驱动：不依赖网络，用真实 `StreamPipeline` 跑一段可控流，验证代际单调 /
+        /// 陈旧帧被丢后内容仍连续（"丢帧不停更"）。
+        var fakeStream: Bool?
     }
 
     private static var config: Config?
@@ -134,6 +137,9 @@ enum FixtureHarness {
                 return
             }
             appState.selectedSession = session
+            if cfg.fakeStream == true {
+                FakeStreamProbe.run()
+            }
             // [C1] 诊断页夹具：先让会话跑起来产生样本，再弹页并截窗口。
             if cfg.diagnostics == true {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
@@ -181,6 +187,60 @@ enum FixtureHarness {
     }
 
     // MARK: - 播种
+
+    // MARK: - [C4] 假流式驱动（不依赖网络）
+
+    /// 用**真实的** `StreamPipeline`（同一 0.1s 窗口、同一 `StreamCoalescer`）跑一段确定性流，
+    /// 并在消费者侧模拟"陈旧帧丢弃"，验证两件事：
+    ///  ① 代际单调不重复、`isFinal` 只出现一次；
+    ///  ② 丢帧后内容**仍然连续增长**（不停更）——这正是 D6 接线前必须确认的前提。
+    ///
+    /// 边界（必须说清）：它驱动的是**调度层**，不是 UI。真机上"画面上是否停更"还需要
+    /// 真实模型会话才能验；本探针只证明数据面不会因丢帧而倒退/断流。
+    @MainActor enum FakeStreamProbe {
+        private static let logger = AppLogger(category: "FakeStream")
+
+        static func run() {
+            var appliedGen: UInt64 = 0
+            var appliedText = ""
+            var droppedStale = 0
+            var generations: [UInt64] = []
+            var finals = 0
+
+            let pipeline = StreamPipeline(window: 0.1) { snap in
+                generations.append(snap.generation)
+                if snap.isFinal { finals += 1 }
+                // 消费者侧：只接受比已应用更"新"的代际（模拟未来 D6 的闸门）+
+                // 人为丢掉每第 3 帧，模拟"陈旧/重复帧被闸门拒绝"的情形。
+                if snap.generation <= appliedGen || snap.generation % 3 == 0 {
+                    droppedStale += 1
+                    logger.warn("[FakeStream] DROP gen=\(snap.generation)（模拟陈旧帧被拒）")
+                    return
+                }
+                appliedGen = snap.generation
+                appliedText += "块\(snap.generation)"
+                let mono = generations == generations.sorted()
+                logger.warn("[FakeStream] gen=\(snap.generation) final=\(snap.isFinal ? 1 : 0) len=\(appliedText.count) mono=\(mono ? 1 : 0) dropped=\(droppedStale)")
+            }
+
+            // 8 帧、每 150ms 一帧（> 100ms 合批窗口）⇒ 每帧各产一个代际，能看出单调性；
+            // 其中每第 3 帧会被上面的人为闸门丢掉 ⇒ 验证"丢帧后内容仍连续"。
+            for i in 0..<8 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.15) {
+                    pipeline.request()
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                pipeline.finish()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    let mono = generations == generations.sorted()
+                    let unique = Set(generations).count == generations.count
+                    logger.warn("[FakeStream] 汇总 n=\(generations.count) mono=\(mono ? 1 : 0) unique=\(unique ? 1 : 0) finals=\(finals) droppedStale=\(droppedStale) textLen=\(appliedText.count)")
+                    RenderHealth.shared.noteGeneration(appliedGen)
+                }
+            }
+        }
+    }
 
     // MARK: - [B4] 子代理详情页夹具
 
@@ -285,11 +345,25 @@ enum FixtureHarness {
             count += 1
         }
 
+        // [C3] 附件格：域模型里的 `.attachment` 块会被投影成 `ChatMessage.attachments`
+        // （用户气泡的附件条），**助手行不渲染它** ⇒ 之前矩阵里那一格永远是空白，
+        // 看起来像"附件渲染坏了"，其实压根没进渲染分支。
+        // 真正会出卡片的是「正文里的本地文件链接」→ 适配器切出 `.file` 块 → `FileBlockView`。
+        // 故附件格改用**带文件链接的正文**，并真的落一个文件，让那一格有可点的实体。
+        let attachDir = FileSystemManager.shared.miniClawRoot
+            .appendingPathComponent("fixture", isDirectory: true)
+        try? FileManager.default.createDirectory(at: attachDir, withIntermediateDirectories: true)
+        let attachFile = attachDir.appendingPathComponent("matrix-attachment.txt")
+        if !FileManager.default.fileExists(atPath: attachFile.path) {
+            try? "覆盖矩阵附件样例\n".write(to: attachFile, atomically: true, encoding: .utf8)
+        }
+        let attachLink = "[matrix-attachment.txt](\(attachFile.path))"
+
         for state in matrixStates {
             add("正文", tool: "", state: state, kind: .text)
             add("思考", tool: "", state: state, kind: .thinking)
             for tool in matrixToolNames { add(tool, tool: tool, state: state, kind: .toolCall) }
-            add("附件", tool: "", state: state, kind: .attachment)
+            add("附件·\(state.name)：\(attachLink)", tool: "", state: state, kind: .text)
         }
 
         _ = SQLiteStore.shared.saveDomainConversation(conv)
