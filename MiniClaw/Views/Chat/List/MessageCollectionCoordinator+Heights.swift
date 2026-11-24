@@ -416,6 +416,13 @@ extension MessageCollectionView.Coordinator {
                     }
                     let contentH = min(textH+10,300) // ScrollView capped at 300pt
                     let total = headerH+contentH
+                    // [B1-2] 影子对账：用"真实行高"再算一遍，只打日志不改返回值
+                    let shadowTotal = RowMeasure.thinkingTotal(header: headerH, lines: lines,
+                                                               innerWidth: innerWidth,
+                                                               lineHeight: RowStyle.thinkingRealLineHeight,
+                                                               bottomPadding: 10, cap: 300)
+                    RowMeasure.shadow("thinking", old: total, new: shadowTotal,
+                                      detail: "lines=\(lines.count) w=\(Int(width))")
                     return total
                 // [Stage 1 · R7] 工具类兜底表已收口到 `AssistantBlockKind.seedFallbackHeight`
                 //（唯一定义见 RenderModels.swift）—— 此前它与 Snapshot 播种 switch 各自维护

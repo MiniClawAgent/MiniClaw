@@ -51,6 +51,11 @@ enum RowStyle {
     /// （`UIFont.lineHeight + 3 ≈ 18.5`）。原因：B1-1 只允许"搬常量"，一旦顺手改成真实值，
     /// 思考块的估高会整体变矮 2.7pt/行，像素基线就不是 diff=0，无法证明"行为未变"。
     /// 这个 2.7pt/行的差，正是 B1-2 影子对账要拿数据说话的靶子。
+    /// 思考块**真实**行高（字号行高 + 行距）。B1-2 影子对账用它与 21.2 比较，暂不接管。
+    static var thinkingRealLineHeight: CGFloat {
+        UIFont.systemFont(ofSize: thinkingFontSize).lineHeight + thinkingLineSpacing
+    }
+
     static var thinkingEstimatedLineHeight: CGFloat {
         thinkingFontSize * 1.4 + thinkingLineSpacing
     }
