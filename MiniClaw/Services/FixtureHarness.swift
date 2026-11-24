@@ -505,8 +505,12 @@ enum FixtureHarness {
                 perfTimer = nil
                 let w = FramePacer.shared.stop()
                 AppLogger.shared.warn("[Fixture] perfScroll 结束 steps=\(steps) frames=\(w?.frames ?? -1) y=\(Int(cv.contentOffset.y))", category: category)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    captureWindow(reason: "perfScroll")
+                // 若本次还要弹诊断页（`diagnostics:true`），截图交给诊断页那条路径：
+                // 否则这里先截，`captureDone` 一置位，诊断页就再也截不到（实测踩过）。
+                if config?.diagnostics != true {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        captureWindow(reason: "perfScroll")
+                    }
                 }
                 return
             }
