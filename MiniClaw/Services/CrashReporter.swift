@@ -217,10 +217,11 @@ final class CrashReporter: @unchecked Sendable {
         // 它只影响"上一轮崩溃报告"和"本次现场快照"，首帧不依赖 ⇒ 拆成两段：
         //   · 同步：只写「活着」标记（一次小文件写，几百 µs），保证崩溃检测语义不丢；
         //   · 异步：读上一轮现场、写报告、覆盖快照、起心跳（延迟到首帧之后）。
-        let previousRunCrashed = fileManager.fileExists(atPath: marker.path)
-        try? "alive".write(to: marker, atomically: true, encoding: .utf8)
+        // [修 · 2026-11-26 真机验出的次序 bug] 不能"先写活着标记、再异步删旧标记"——
+        // 那样异步块里的 removeItem 会把**刚写的新标记**删掉，于是下一次异常退出检测不到。
+        // 整段顺序保持原样（判定 → 报告 → 删旧标记 → 写新标记 → 快照/心跳），只把它挪出主线程。
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            self?.finishStartupCheck(marker: marker, previousRunCrashed: previousRunCrashed)
+            self?.finishStartupCheck(marker: marker)
         }
         // 优雅退出时清除标记（系统后台回收时不会触发，从而下次启动可检测）。
         terminateObserver = NotificationCenter.default.addObserver(
@@ -233,8 +234,8 @@ final class CrashReporter: @unchecked Sendable {
     }
 
     /// 异步收尾：上一轮崩溃的判定/报告、本次现场快照、心跳。
-    private func finishStartupCheck(marker: URL, previousRunCrashed: Bool) {
-        if previousRunCrashed {
+    private func finishStartupCheck(marker: URL) {
+        if fileManager.fileExists(atPath: marker.path) {
             // 优先采用**上一轮进程落盘**的现场：相位/内存/后台剩余时间才反映死前真实状态。
             // 内存态 phaseLock 在本次启动时必然是初值 Unknown（见 CrashStateSnapshot 注释）。
             let persisted = loadPersistedState()
@@ -259,6 +260,8 @@ final class CrashReporter: @unchecked Sendable {
             )
             try? fileManager.removeItem(at: marker)
         }
+        // 写新标记（必须在"删旧标记"之后，否则标记被自己删掉、下次检测失效）。
+        try? "alive".write(to: marker, atomically: true, encoding: .utf8)
         // 本次进程立刻覆盖一份自己的现场（否则上一轮的快照会残留、下次被误读成「本次死前状态」），
         // 并启动心跳周期刷新内存读数。放在后台，不占冷启动主线程。
         let launchAt = Date()
