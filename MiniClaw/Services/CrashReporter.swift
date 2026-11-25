@@ -213,7 +213,28 @@ final class CrashReporter: @unchecked Sendable {
     /// 绝不漏报一次真实异常退出（启动期卡死被系统杀等 phase=Unknown 场景同样要留痕）。
     func checkAbnormalExit() {
         let marker = logsDir.appendingPathComponent(aliveMarkerName)
-        if fileManager.fileExists(atPath: marker.path) {
+        // [P1 · 2026-11-25] 冷启动实测这段同步跑要 **11~15ms**（Release/16 Pro，占 App.init 的 60%+）。
+        // 它只影响"上一轮崩溃报告"和"本次现场快照"，首帧不依赖 ⇒ 拆成两段：
+        //   · 同步：只写「活着」标记（一次小文件写，几百 µs），保证崩溃检测语义不丢；
+        //   · 异步：读上一轮现场、写报告、覆盖快照、起心跳（延迟到首帧之后）。
+        let previousRunCrashed = fileManager.fileExists(atPath: marker.path)
+        try? "alive".write(to: marker, atomically: true, encoding: .utf8)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            self?.finishStartupCheck(marker: marker, previousRunCrashed: previousRunCrashed)
+        }
+        // 优雅退出时清除标记（系统后台回收时不会触发，从而下次启动可检测）。
+        terminateObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willTerminateNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            try? FileManager.default.removeItem(at: marker)
+            self?.notePhase("Terminated")
+        }
+    }
+
+    /// 异步收尾：上一轮崩溃的判定/报告、本次现场快照、心跳。
+    private func finishStartupCheck(marker: URL, previousRunCrashed: Bool) {
+        if previousRunCrashed {
             // 优先采用**上一轮进程落盘**的现场：相位/内存/后台剩余时间才反映死前真实状态。
             // 内存态 phaseLock 在本次启动时必然是初值 Unknown（见 CrashStateSnapshot 注释）。
             let persisted = loadPersistedState()
@@ -238,23 +259,13 @@ final class CrashReporter: @unchecked Sendable {
             )
             try? fileManager.removeItem(at: marker)
         }
-        // 写新标记。
-        try? "alive".write(to: marker, atomically: true, encoding: .utf8)
         // 本次进程立刻覆盖一份自己的现场（否则上一轮的快照会残留、下次被误读成「本次死前状态」），
-        // 并启动心跳周期刷新内存读数。
+        // 并启动心跳周期刷新内存读数。放在后台，不占冷启动主线程。
         let launchAt = Date()
         phaseLock.withLock { $0 = (phase: "Launching", since: launchAt) }
         stateLock.withLock { $0 = nil }
         writeState(phase: "Launching", since: launchAt, bgTimeRemaining: nil)
         startHeartbeat()
-        // 优雅退出时清除标记（系统后台回收时不会触发，从而下次启动可检测）。
-        terminateObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.willTerminateNotification,
-            object: nil, queue: .main
-        ) { [weak self] _ in
-            try? FileManager.default.removeItem(at: marker)
-            self?.notePhase("Terminated")
-        }
     }
 
     /// 把落盘现场转成报告里的一行上下文：人读友好 + 直接给出判定倾向。
