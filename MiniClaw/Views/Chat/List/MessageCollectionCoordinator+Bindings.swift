@@ -111,6 +111,18 @@ extension MessageCollectionView.Coordinator {
                 if let i = itemToIndex[.assistantBlock(lastAI.id, b.id)] { idxs.append(i) }
             }
             guard !idxs.isEmpty else { return }
+            // [2026-11-25 完成时空白不自愈] 终态重测发生在"流式区间"被清空**之前**：
+            // `setEntry` 的"流式行只长不缩"闸门会把这次**收缩**（流式期多算的那一行）直接拒掉，
+            // 于是空白留在屏上，只有退出会话重建布局才消失。
+            // 流已经结束，这里先清空流式区间再测 —— 终态要的就是精确值，包括变矮。
+            layout.streamingCellRanges = []
+            // [2026-11-25 分隔线错位] 终态把正文块的渲染产物作废、按完整渲染重来一次：
+            // 流式增量渲染与完整渲染在 thematic break（`---`）的段落间距上差约 12pt，
+            // 复用旧产物会把偏差固化到终态（重进会话又正常，正是"重新渲染"的差异）。
+            for b in lastAI.blocks where b.kind == .text {
+                b.invalidateRenderedContent()
+                b.cacheRenderedContent()
+            }
             for i in idxs { layout.invalidateHeight(at: i, memo: .withMemo) }
             seedHeights(.indices(idxs), rows: prevSnapshotIds, messages: vm.messages, width: cv.bounds.width)
             layout.invalidateLayout()
@@ -126,6 +138,22 @@ extension MessageCollectionView.Coordinator {
                 if !items.isEmpty {
                     snap.reconfigureItems(items)
                     dataSource.apply(snap, animatingDifferences: false)
+                }
+            }
+            // [2026-11-25 完成时"必须上滑才收拢"] 上面只改了高度条目 + 重配了行，
+            // 但**没有触发一次真正的布局落地**：若此刻仍处于拖动冻结（deferSelfSizing），
+            // 或数据源 apply 排在下一个 runloop，可见 cell 的 frame 仍是旧值 ⇒ 空白留在屏上，
+            // 直到用户滚动触发 settle 才消失。
+            // 这里在终态显式走一次 settle（解冻 + 应用延迟高度 + 锚回 offset），
+            // 否则就强制同步布局一次，让收拢立刻生效。
+            if let cv = viewController?.collectionView {
+                if layout.deferSelfSizing {
+                    settleAfterInteraction(cv)
+                } else {
+                    layout.suppressContentOffsetAdjustment = true
+                    cv.collectionViewLayout.invalidateLayout()
+                    cv.layoutIfNeeded()
+                    layout.suppressContentOffsetAdjustment = false
                 }
             }
         }

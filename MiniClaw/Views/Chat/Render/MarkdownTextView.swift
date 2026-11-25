@@ -1218,6 +1218,19 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
     /// 由 `MarkdownView.updateUIView` 按 `isStreaming` 写入。
     var suppressUsedRectTrim = false
 
+    /// 找到承载本视图的 cell 在 collectionView 里的 item 下标（没有则 nil）。
+    private func enumerateOwningCellIndex() -> Int? {
+        guard let cv = findCollectionView() else { return nil }
+        var v: UIView? = self
+        while let cur = v {
+            if let cell = cur as? UICollectionViewCell, let ip = cv.indexPath(for: cell) {
+                return ip.item
+            }
+            v = cur.superview
+        }
+        return nil
+    }
+
     func invalidateCellSizeIfChanged() {
         guard textContainer.size.width>1 else {
             return
@@ -1253,9 +1266,18 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
         // [2026-11-15 拖动掉帧] 手势冻结期**不测量**：测量是 O(文本长度) 的 TextKit 全排，
         // 拖动期反复量一次就是几百 ms/秒（真机 stfMs 峰值 467ms）。
         // 只置一个标记，settle 解冻后统一 reconfigure 补测（见 `pendingPostFreezeRemeasure`）。
-        if (findCollectionView()?.collectionViewLayout as? MessageListLayout)?.deferSelfSizing == true {
-            Self.pendingPostFreezeRemeasure = true
-            return
+        if let listLayout = findCollectionView()?.collectionViewLayout as? MessageListLayout,
+           listLayout.deferSelfSizing {
+            // [2026-11-25 拖动期流式空白] 冻结的本意是"省 CPU"（拖动期不许全表 TextKit 重排），
+            // 但它把**正在流式的这一行**也一起冻了 ⇒ 文字明明在长、行高不动 ⇒ 内容被裁/留白，
+            // 松手才一次性补账（用户看到的就是"拖动就卡、就空白"）。
+            // 只放行流式行：整段手势里它是最多一个 cell 的测量，成本可控；
+            // 其它行继续走原冻结路径（pendingPostFreezeRemeasure + settle 补测）。
+            let owningIndex = enumerateOwningCellIndex()
+            if owningIndex == nil || !listLayout.isStreamingCell(owningIndex!) {
+                Self.pendingPostFreezeRemeasure = true
+                return
+            }
         }
         let measureWidth: CGFloat = bounds.width>1 ? bounds.width : textContainer.size.width
         let tableGenSum = currentTableGenerationSum()

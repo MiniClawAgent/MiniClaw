@@ -42,6 +42,9 @@ final class MiniClawChatBridge: ObservableObject {
     /// 挂起窗口内不替换 vm.messages；恢复(true→false)时据此强制终态刷新——
     /// 否则流式恰在挂起中结束会吞掉最后几个字(终态 endTransition 刷新也被挂起拦下)。
     private var suspendedSkipHappened = false
+    /// [2026-11-25 拖动期流式空白] 拖动挂起期间，流式行仍按该节流间隔更新（~4fps）。
+    /// 原实现整个挂起窗口内**一条都不更新**，松手才一次性补 ⇒ 用户拖多久就冻多久。
+    private var suspendedApplyAt: Date = .distantPast
     private var suspendedSub: AnyCancellable?
 
     func attach(session: ChatSession, appState: AppState) {
@@ -271,9 +274,17 @@ final class MiniClawChatBridge: ObservableObject {
         // 强制终态刷新补齐（含流式恰在挂起中结束的终态内容），拖动中零重绘。
         // 其他状态（isProcessing 等）在方法开头已同步，不受影响。
         if vm.streamingUIUpdatesSuspended {
-            suspendedSkipHappened = true
-            vm.streamSkipGeneration &+= 1
-            return
+            // [2026-11-25] 挂起期**不再全停**：正在流式时按 0.25s 节流放行（约 4fps）。
+            // 非流式 / 无新内容时照旧整段跳过；高度测量在布局层仍冻结，
+            // 只放行流式那一行（见 `MarkdownTextView.invalidateCellSizeIfChanged`）。
+            let streamingNow = vm.isProcessing
+            if streamingNow, now.timeIntervalSince(suspendedApplyAt) >= 0.25 {
+                suspendedApplyAt = now
+            } else {
+                suspendedSkipHappened = true
+                vm.streamSkipGeneration &+= 1
+                return
+            }
         }
 
         lastFingerprint = fp

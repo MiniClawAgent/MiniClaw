@@ -538,6 +538,19 @@ extension AssistantBlock {
         return cachedAttrFingerprint == ContentFingerprint.of(content)
     }
 
+    /// [2026-11-25 分隔线错位] 丢弃"流式期增量渲染"的产物，强制下一次走完整渲染。
+    ///
+    /// 现象：`---` 在流式结束时比真实位置高约 12pt，退出重进才对齐。
+    /// 原因：流式期块是增量渲染的产物（thematic break 走 NSTextAttachment，
+    /// 增量路径算出的段落间距与完整渲染不一致），而 `cacheRenderedContent`
+    /// 在"内容指纹已新鲜"时会**直接复用**这份产物 ⇒ 偏差被固化到终态。
+    @MainActor
+    public func invalidateRenderedContent() {
+        cachedAttributedString = nil
+        cachedAttrFingerprint = nil
+        cachedMarkdown = nil
+    }
+
     @MainActor
     public func cacheRenderedContent() {
         guard !content.isEmpty else { return }
