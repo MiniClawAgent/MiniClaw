@@ -120,6 +120,10 @@ struct Message: Sendable, Hashable, Identifiable {
     /// 存进 `metrics_json`（不新增列，旧包忽略未知键即可，降级安全）。
     var errorText: String?
     var errorKind: String?
+    /// [R9 · 2026-11-25] **思考分段**（JSON 数组，含 timelineOrder）。
+    /// 以前分段只活在内存、重进就并成一段 ⇒ 多轮回复"塌成一整轮"。
+    /// 同样存进 `metrics_json`，不新增列。
+    var reasoningSegmentsJSON: String?
 
     init(id: UUID = UUID(),
          seq: Int64,

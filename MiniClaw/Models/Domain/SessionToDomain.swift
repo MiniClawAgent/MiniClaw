@@ -90,6 +90,12 @@ enum SessionToDomain {
         result.outputSpeedTPS = message.outputSpeedTPS
         result.errorText = message.errorText
         result.errorKind = message.errorKind
+        // [R9] 思考分段要落盘，否则重进后多轮会并成一段（本轮修复的主症状）。
+        if !message.reasoningSegments.isEmpty,
+           let data = try? JSONEncoder().encode(message.reasoningSegments),
+           let json = String(data: data, encoding: .utf8) {
+            result.reasoningSegmentsJSON = json
+        }
         return result
     }
 

@@ -65,6 +65,12 @@ enum DomainProjection {
             msg.errorKind = m.errorKind ?? "unknown"
         }
         msg.reasoning = m.blocks.first { $0.kind == .thinking }?.text
+        // [R9] 还原思考分段（带 timelineOrder）：多轮回复据此重新交错，
+        // 不再退化成"一段思考 + 一堆工具堆在开头"。
+        if let json = m.reasoningSegmentsJSON, let data = json.data(using: .utf8),
+           let segs = try? JSONDecoder().decode([ReasoningSegment].self, from: data), !segs.isEmpty {
+            msg.reasoningSegments = segs
+        }
         msg.apiContextSuffix = m.apiContextSuffix
         msg.previewText = m.previewText
         msg.taskElapsedSeconds = m.taskElapsedSeconds
