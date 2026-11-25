@@ -487,6 +487,7 @@ struct MarkdownView: UIViewRepresentable {
         #endif
 
         let textView = MarkdownTextView()
+        textView.suppressUsedRectTrim = isStreaming
         textView.delegate = context.coordinator
         textView.setContentHuggingPriority(.required,for: .vertical)
         textView.setContentCompressionResistancePriority(.required,for: .vertical)
@@ -514,6 +515,8 @@ struct MarkdownView: UIViewRepresentable {
         textView.onReadAloud = onReadAloud
         textView.onSpeakText = onSpeakText
 
+        // [2026-11-25 文末空白修复] 流式期禁用 usedRect 回削（只长不缩），终态才允许校正。
+        textView.suppressUsedRectTrim = isStreaming
         let currentFontSize = FontSettings.shared.scaledMessage(16.5)
         let fontChanged = context.coordinator.lastFontSize != currentFontSize
 

@@ -693,15 +693,36 @@ extension MessageCollectionView.Coordinator {
                     let uKey = MarkdownRenderCache.key(
                         for: blk.renderText, fontSize: FontSettings.shared.scaledMessage(16.5))
                     if let uH = MarkdownRenderCache.shared.cachedHeight(for: uKey, width: Int(textWidth)) {
-                        // [2026-09-11 修正] 同 reseedTextBlock：MISS 不 purge（保留实测高）。
+                        // [2026-11-25 文末空白] **终态必须实测**：缓存值可能是流式中间态（含末尾空段落/
+                        // 半行），直接采纳就会在"正文 ↔ 状态行"之间留一行空白（真机实测 16pt，
+                        // 退出重进才消失）。能测就必须测，只有拿不到可用串时才退回缓存。
+                        let remeasured: CGFloat? = blk.hasFreshRenderedContent
+                            ? blk.cachedAttributedString.flatMap { attr -> CGFloat? in
+                                attr.length > 0
+                                    ? Self.measureAttributedStringHeight(attr, width: textWidth, forceTextKit: true)
+                                    : nil
+                              }
+                            : nil
+                        // [2026-11-25 终态跳一行] 终态校正会让最后一行矮掉约一行高；如果列表贴底，
+                        // contentOffset 会被 UIKit 夹到新的 maxOff ⇒ 肉眼就是"完成时跳一下"。
+                        // 这里把这次校正包进 0.18s 动画：内容平滑收拢，而不是硬跳。
+                        let oldH = layout.cachedHeight(at: j) ?? (uH + 4)
+                        let shrinking = ((remeasured ?? uH) + 4) < oldH - 0.5
                         layout.invalidateHeight(at: j, memo: .indexOnly)
-                        layout.applyHeight(uH+4, source: .precalc, provenance: "precalc.unifiedCache",at: j)
+                        let finalH = (remeasured ?? uH) + 4
+                        layout.applyHeight(finalH, source: .precalc,
+                                           provenance: remeasured == nil ? "precalc.unifiedCache" : "precalc.tailRemeasure",
+                                           at: j)
                         AppLogger.shared.info(
-                            "[Reseed] TAIL-HIT blk=\(bid.uuidString.prefix(8)) h=\(Int(uH)) idx=\(j)",
+                            "[Reseed] TAIL-HIT blk=\(bid.uuidString.prefix(8)) cached=\(Int(uH)) measured=\(remeasured.map { String(Int($0)) } ?? "nil") final=\(Int(finalH)) old=\(Int(oldH)) idx=\(j)",
                             category: "ChatList.Heights")
-                        // [B1-4b 影子] 终态直接采纳缓存值，是否与真实渲染一致？只测不改。
-                        if RowMeasure.isEnabled, let attr = blk.cachedAttributedString, blk.hasFreshRenderedContent {
-                            let realH = Self.measureAttributedStringHeight(attr, width: textWidth)
+                        if shrinking, let cv = viewController?.collectionView, isNearBottom() {
+                            // 平滑收拢：只影响这一帧的呈现，不改任何高度数值。
+                            UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                                cv.layoutIfNeeded()
+                            }
+                        }
+                        if RowMeasure.isEnabled, let realH = remeasured {
                             RowMeasure.shadow("tailHit", old: uH + 4, new: realH + 4,
                                               detail: "blk=\(bid.uuidString.prefix(8)) idx=\(j)")
                         }

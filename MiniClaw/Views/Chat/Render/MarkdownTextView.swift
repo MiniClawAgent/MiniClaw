@@ -1213,6 +1213,11 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
         return sum
     }
 
+    /// [2026-11-25 文末空白修复] 流式期禁止用 usedRect 校正测量值：
+    /// 流式只允许长高，若在追加过程中按"当前排版高度"回削，会与"只长不缩"闸门打架。
+    /// 由 `MarkdownView.updateUIView` 按 `isStreaming` 写入。
+    var suppressUsedRectTrim = false
+
     func invalidateCellSizeIfChanged() {
         guard textContainer.size.width>1 else {
             return
@@ -1284,13 +1289,17 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
         // （真机：正文写完后又空了约 100pt 才到状态行，tvContentH 与 cellH 却"对得上"）。
         // 判据：字形已全部排完（glyphs == storage.length）、不在流式中、且 usedRect 明显更矮。
         // 只用它**修正测量值**，不改 textView 的 frame（历史事故就是因为在探针里改几何）。
-        if textStorage.length > 0 {
+        if textStorage.length > 0, !suppressUsedRectTrim {
             let glyphCount = layoutManager.numberOfGlyphs
-            if glyphCount == textStorage.length {
+            // [2026-11-25 文末空白修复] 原条件 `glyphCount == textStorage.length` 过严：
+            // emoji / 组合字符 / 连字都会让两者不等 ⇒ 这个"测量比排版高就回削"的唯一闸门
+            // 在真机上**一次都没跑过**（日志 0 次），文末因此多留一行空白。
+            // 现在只要求"确实排过版"，并且**只在非流式**时校正（流式期只长不缩）。
+            if glyphCount > 0 {
                 let usedH = layoutManager.usedRect(for: textContainer).height
                     + textContainerInset.top + textContainerInset.bottom
                 if usedH > 1, usedH < newHeight - 4 {
-                    cellSizeLogger.info("[CellSize] USED-RECT TRIM contentH=\(String(format: "%.1f", newHeight)) usedH=\(String(format: "%.1f", usedH)) storage=\(textStorage.length) — 采用排版实际高度")
+                    cellSizeLogger.info("[CellSize] USED-RECT TRIM contentH=\(String(format: "%.1f", newHeight)) usedH=\(String(format: "%.1f", usedH)) glyphs=\(glyphCount) storage=\(textStorage.length) — 采用排版实际高度")
                     newHeight = usedH
                 }
             }

@@ -9,7 +9,13 @@ extension MessageCollectionView.Coordinator {
         /// Measure with the REAL render
         /// engine: an offscreen MarkdownTextView (MiniClawLayoutManager +
         ///
-        static func measureAttributedStringHeight(_ attrStr: NSAttributedString,width: CGFloat) -> CGFloat {
+        /// - Parameter forceTextKit: 强制走与屏上同源的 TextKit 栈（默认 false 时纯文本走 CT 快路径）。
+        ///   **终态写回必须 true**：CT 比 TextKit 矮（B1-4c 实测 −10pt/长块，短块也能差 1~2 行），
+        ///   拿它当终态高度会直接裁尾。真机事故（2026-11-25）：`TruncL ⚠BAD … tvContentH=246 cellH=214`
+        ///   ——差 32pt，内容在 cell 里居中 ⇒ 上下各裁一截。
+        static func measureAttributedStringHeight(_ attrStr: NSAttributedString,
+                                                  width: CGFloat,
+                                                  forceTextKit: Bool = false) -> CGFloat {
             RowMeasure.noteMeasure() // [B1-5] 滚动期测量记账（目标 0）
             // [T-perf 2026-09-08] ≤8000 分支从 measureTextView.sizeThatFits 换成
             // **CTFramesetter**（纯 CoreText，无 TextKit1 的 NSLayoutManager 全量
@@ -23,7 +29,7 @@ extension MessageCollectionView.Coordinator {
             // 视频/文件/分隔线），高度会塌成占位 → precalc 严重偏矮 → 首帧矮一大截、
             // 实测后修正 = 「流式结束跳高 + 上滑抖动」。故含附件块一律走 TextKit。
             // （MarkdownView 的 sizeThatFits 早有同款 hasAnyAttachment 门，此处漏了。）
-            if attrStr.length <= 8000, !attrStr.hasAnyAttachment {
+            if !forceTextKit, attrStr.length <= 8000, !attrStr.hasAnyAttachment {
                 // [2026-09-13 去重] 复用全库唯一 CT 测量入口，不再内联重写一遍。
                 // 等价性：共享实现用 `CFRange(length: 0)`（Apple 语义=整串），内联版原用
                 // `length: attrStr.length`，二者同义；`+8`（= textContainerInset 4+4）由本

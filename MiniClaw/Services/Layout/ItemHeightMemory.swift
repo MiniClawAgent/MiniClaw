@@ -29,7 +29,7 @@ final class ItemHeightMemory {
 
     /// 口径版本：item 高度依赖渲染口径，变化时必须清空重学。
     private static let versionKey = "itemHeight.version"
-    nonisolated static let currentVersion = 2
+    nonisolated static let currentVersion = 3   // [2026-11-25] 终态高度改为同源实测 ⇒ 旧学习值作废一次
 
     private init() {}
 
