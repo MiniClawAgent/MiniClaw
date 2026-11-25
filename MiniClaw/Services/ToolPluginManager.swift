@@ -219,6 +219,16 @@ final class ToolPluginManager {
         "web_search": { _ in WebSearchTool() },
     ]
 
+    /// [2026-11-25] 该内置工具当前**是否有条件交给模型**。
+    /// 目前只有 `web_search` 需要凭据：没有 Key 就不注册 —— 否则模型会按提示词先去调它、
+    /// 立刻失败，再降级到 browser（真机日志：`TOOL ENTER: web_search` → `TOOL DONE (5ms)`）。
+    private static func isToolAvailable(_ name: String) -> Bool {
+        switch name {
+        case "web_search": return WebSearchTool.hasUsableCredential()
+        default: return true
+        }
+    }
+
     /// 已启用插件的全部工具实例（shell 与 builtin 后端统一产出；非法项跳过并日志）。
     func enabledPluginTools(sessionID: UUID?) -> [AgentTool] {
         let allToolPackages = SkillManager.shared.loadSkills().filter { $0.type == "tool" }
@@ -233,6 +243,8 @@ final class ToolPluginManager {
                 if (name == "memory_write" || name == "memory_get") && !Self.memoryToolsEnabled() {
                     return nil
                 }
+                // [2026-11-25] 需要凭据的工具：没有可用 Key 就不给（详见 isToolAvailable）。
+                if !Self.isToolAvailable(name) { return nil }
                 return Self.builtinFactories[name]?(sessionID)
             }
         }
@@ -265,6 +277,13 @@ final class ToolPluginManager {
                         "[ToolPlugin] 工具名非法，跳过: \(pkg.directoryName)/\(def.name)",
                         category: "Plugin", subsystem: "Tool"
                     )
+                    continue
+                }
+                // [2026-11-25] 需要凭据的工具：没有可用 Key 就不注册（用户删 Key = 不需要）。
+                guard Self.isToolAvailable(ToolRouter.canonical(def.name)) else {
+                    AppLogger.shared.info(
+                        "[ToolPlugin] 未配置凭据，跳过注册: \(def.name)",
+                        category: "Plugin", subsystem: "Tool")
                     continue
                 }
                 switch def.backend {

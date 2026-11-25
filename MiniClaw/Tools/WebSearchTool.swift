@@ -174,6 +174,33 @@ struct WebSearchTool: AgentTool {
         let apiKey: String
     }
 
+    /// [2026-11-25] 本轮**是否该把这个工具交给模型**（供工具注册期判断，与 `resolveCredential` 同口径）。
+    ///
+    /// 为什么需要：`web_search` 原先无条件注册 ⇒ 提示词里"有 web_search 就优先用"的分支永远成立
+    /// ⇒ 模型每次都先调它、5~15ms 报"未配置"，再降级到 browser。白撞一次，用户看到的就是
+    /// "明明有降级策略，AI 却每次先撞墙"。
+    /// 用户删 Key 的语义 = 不需要这个能力 ⇒ 直接从工具清单里拿掉，
+    /// 提示词会自动翻成"本轮未启用 web_search，请用 browser 必应"。
+    ///
+    /// 判据（同步、纯本地）：
+    /// 1. 插件独立 Key 非空；或
+    /// 2. 存在**已启用且类型为 DeepSeek** 的服务商，且其 Key 非空（官方端点复用该 Key）。
+    ///    非 DeepSeek 服务商的 Key 不可用于本接口 —— 既会失败也是泄露面。
+    static func hasUsableCredential() -> Bool {
+        if let key = APIKeyStore.getWebSearchKey()?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !key.isEmpty {
+            return true
+        }
+        for provider in ProviderFileStore.load().providers
+        where provider.providerType == .deepSeek && provider.isEnabled {
+            if let key = APIKeyStore.getKey(for: provider.id)?
+                .trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+                return true
+            }
+        }
+        return false
+    }
+
     /// 插件 Key 优先；没有则回退 DeepSeek 服务商 Key。
     private static func resolveCredential(settings: WebSearchSettings) async -> Credential? {
         let configuredBase = settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
