@@ -235,6 +235,9 @@ final class CrashReporter: @unchecked Sendable {
 
     /// 异步收尾：上一轮崩溃的判定/报告、本次现场快照、心跳。
     private func finishStartupCheck(marker: URL) {
+        // [P2 · 2026-11-26] 只保留最近 N 份报告：iOS 上"上滑杀/系统回收/测试 kill"都会写一份，
+        // 无上限增长会把真崩溃淹掉（真机实测累积 344 份）。
+        pruneReports(keep: 20)
         if fileManager.fileExists(atPath: marker.path) {
             // 优先采用**上一轮进程落盘**的现场：相位/内存/后台剩余时间才反映死前真实状态。
             // 内存态 phaseLock 在本次启动时必然是初值 Unknown（见 CrashStateSnapshot 注释）。
@@ -250,6 +253,16 @@ final class CrashReporter: @unchecked Sendable {
             }
             // 回填信号处理器抓到的真实调用栈（若有），使启动检测报告也带回溯。
             let stack = lastSignalCrashStack()
+            // [P2] **只有带调用栈的才建独立报告文件**（= 真崩溃，信号处理器抓到了现场）。
+            // 没有栈的"上次没优雅退出"，绝大多数是用户上滑杀 / 系统回收 / 测试 kill，
+            // 建文件只会淹没真信号；改为计数 + 一行日志（阶段/内存照样记，排查时能对上）。
+            let hasStack = !(stack ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            guard hasStack else {
+                noteSilentExit(phase: phase, reason: reason, memoryMB: persisted?.memoryMB)
+                try? fileManager.removeItem(at: marker)
+                markLaunchingAndStartHeartbeat()
+                return
+            }
             writeReport(
                 type: reason,
                 stack: stack,
@@ -262,13 +275,52 @@ final class CrashReporter: @unchecked Sendable {
         }
         // 写新标记（必须在"删旧标记"之后，否则标记被自己删掉、下次检测失效）。
         try? "alive".write(to: marker, atomically: true, encoding: .utf8)
-        // 本次进程立刻覆盖一份自己的现场（否则上一轮的快照会残留、下次被误读成「本次死前状态」），
-        // 并启动心跳周期刷新内存读数。放在后台，不占冷启动主线程。
+        markLaunchingAndStartHeartbeat()
+    }
+
+    /// 覆盖本次进程的现场快照并起心跳（两条路径共用）。
+    private func markLaunchingAndStartHeartbeat() {
         let launchAt = Date()
         phaseLock.withLock { $0 = (phase: "Launching", since: launchAt) }
         stateLock.withLock { $0 = nil }
         writeState(phase: "Launching", since: launchAt, bgTimeRemaining: nil)
         startHeartbeat()
+    }
+
+    /// [P2] 只保留最近 `keep` 份 crash 报告，删除更早的（含历史遗留）。
+    private func pruneReports(keep: Int) {
+        guard let urls = try? fileManager.contentsOfDirectory(
+            at: logsDir,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        ) else { return }
+        let reports = urls
+            .filter { $0.lastPathComponent.lowercased().hasPrefix("crash-") && $0.pathExtension.lowercased() == "log" }
+            .sorted { a, b in
+                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return da > db
+            }
+        guard reports.count > keep else { return }
+        var removed = 0
+        for url in reports.dropFirst(keep) {
+            if (try? fileManager.removeItem(at: url)) != nil { removed += 1 }
+        }
+        if removed > 0 {
+            AppLogger.shared.info("[Crash] 已清理旧报告 \(removed) 份（保留最近 \(keep) 份）",
+                                  category: "Crash")
+        }
+    }
+
+    /// [P2] 记一次"没有调用栈的非优雅退出"：只计数 + 一行日志，不建文件。
+    private func noteSilentExit(phase: String, reason: String, memoryMB: Double?) {
+        let defaults = UserDefaults.standard
+        let total = defaults.integer(forKey: "crash.silentExitCount") + 1
+        defaults.set(total, forKey: "crash.silentExitCount")
+        defaults.set(Date(), forKey: "crash.silentExitLastAt")
+        let mem = memoryMB.map { String(format: " · 死前内存 %.0fMB", $0) } ?? ""
+        AppLogger.shared.warn(
+            "[Crash] 上次非优雅退出（无调用栈，未建文件）：\(reason)\(mem) · 累计 \(total) 次",
+            category: "Crash")
     }
 
     /// 把落盘现场转成报告里的一行上下文：人读友好 + 直接给出判定倾向。
