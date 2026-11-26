@@ -710,8 +710,10 @@ extension MessageCollectionView.Coordinator {
                         let shrinking = ((remeasured ?? uH) + 4) < oldH - 0.5
                         layout.invalidateHeight(at: j, memo: .indexOnly)
                         let finalH = (remeasured ?? uH) + 4
-                        layout.applyHeight(finalH, source: .precalc,
-                                           provenance: remeasured == nil ? "precalc.unifiedCache" : "precalc.tailRemeasure",
+                        // [P3] 终态重测 = 精确测量 ⇒ 按 `.measured` 写，并带 `terminal.` 前缀：
+                        // 写入口据此把它当**权威值**，同内容的旧实测不得再把它改矮。
+                        layout.applyHeight(finalH, source: .measured,
+                                           provenance: remeasured == nil ? "terminal.unifiedCache" : "terminal.tailRemeasure",
                                            at: j)
                         AppLogger.shared.info(
                             "[Reseed] TAIL-HIT blk=\(bid.uuidString.prefix(8)) cached=\(Int(uH)) measured=\(remeasured.map { String(Int($0)) } ?? "nil") final=\(Int(finalH)) old=\(Int(oldH)) idx=\(j)",
@@ -732,7 +734,7 @@ extension MessageCollectionView.Coordinator {
                         // 终态只发生一次，这里用与初始播种同源的精确测量补算，避免把流式中间态高度留成终态。
                         let measured = Self.measureAttributedStringHeight(attrStr, width: textWidth)
                         layout.invalidateHeight(at: j, memo: .indexOnly)
-                        layout.applyHeight(measured + 4, source: .precalc, provenance: "precalc.tailRemeasure", at: j)
+                        layout.applyHeight(measured + 4, source: .measured, provenance: "terminal.tailRemeasure", at: j)
                         AppLogger.shared.info(
                             "[Reseed] TAIL-MISS-REMEASURE blk=\(bid.uuidString.prefix(8)) idx=\(j) h=\(Int(measured))",
                             category: "ChatList.Heights")

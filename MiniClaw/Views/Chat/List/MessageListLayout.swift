@@ -148,6 +148,18 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     public var deferSelfSizing: Bool = false
 
+    /// [P3b · 2026-11-26 终态权威（按内容键粘住）]
+    ///
+    /// 上一版把权威挂在**条目 provenance** 上，结果：只要中间有一次非终态写入落进去
+    /// （例如播种的 precalc），provenance 就不再是 `terminal.`，权威当场失效，
+    /// 后面的实测又能改小 ⇒ 同一行在 1974/1999 之间来回跳（真机 16:56:05，25pt 抖动）。
+    ///
+    /// 现在改成"内容键 → 终态高度"的**独立表**：同一个内容键一旦被终态测量过，
+    /// 其它任何通道的写入只要数值不同就一律拒绝；只有终态再次测量（内容变了 ⇒ 键变了）
+    /// 才能换值。表按 LRU 截断，避免无限增长。
+    private var terminalAuthority: [String: CGFloat] = [:]
+    private var terminalAuthorityOrder: [String] = []
+
     public var suppressContentOffsetAdjustment: Bool = false
 
     /// Historically a single `Int?` for the
@@ -201,6 +213,23 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 净效果：陈旧高度永久压住新内容，且 `.missing` 每轮重试、每轮失败。这正是 S15
         // 想消灭的"旧实测值永久滞留"，只是断点藏在这个闸门里。
         // 判据与 `currentEntry` **同源**：键不一致即视为无条目 ⇒ 允许覆盖。
+        // [P3 · 2026-11-26 终态权威] **终态精确测量一旦写入，同内容的旧实测不得把它改矮。**
+        //
+        // 真机事故（两条独立样本）：终态重测算出 2212 / 1044，紧接着 PLAF 用「按旧 bounds
+        // 自洽」的 2159 / 1020 覆盖回去 —— 内容比 cell 高 ⇒ 末行被裁、分隔线错位。
+        // 根因不是谁算错，而是**没人规定终态谁权威**：PLAF 与终态重测都写 `.measured`，
+        // 同档「后写覆盖」。
+        // 规则：内容键未变（同一份终态内容）时，终态来源写入的值只允许**变大**（防裁字），
+        // 不允许被别的通道改小；内容一变（键不同）⇒ 旧条目不成立，新测量照常放行。
+        let isTerminalWrite = provenance?.hasPrefix("terminal.") ?? false
+        if !isTerminalWrite, let key = contentKey(at: index),
+           let authoritative = terminalAuthority[key],
+           abs(height - authoritative) > 0.5 {
+            // 同一内容已有终态权威值：任何非终态通道的写入（无论变大变小）都不采纳，
+            // 否则就是"播种/PLAF 互相拉扯"⇒ 行高来回跳 ⇒ 滚动抖动。
+            RenderHealth.shared.noteWriteRejected(streamingShrink: false)
+            return false
+        }
         if let existing = currentEntry(at: index), !isStaleEntry(at: index),
            rank(existing.source) > rank(source) {
             RenderHealth.shared.noteWriteRejected(streamingShrink: false)
@@ -238,13 +267,23 @@ public final class MessageListLayout: UICollectionViewLayout {
         guard height.isFinite, height >= 0 else {
             return false
         }
+        let key = contentKey(at: index)
         heightCache.set(
             height: height,
             source: source == .measured ? .measured : source == .precalc ? .precalc : .estimated,
-            contentKey: contentKey(at: index),
+            contentKey: key,
             provenance: provenance,
             at: index
         )
+        if isTerminalWrite, let key {
+            terminalAuthority[key] = height
+            terminalAuthorityOrder.removeAll { $0 == key }
+            terminalAuthorityOrder.append(key)
+            if terminalAuthorityOrder.count > 200 {
+                let dropped = terminalAuthorityOrder.removeFirst()
+                terminalAuthority[dropped] = nil
+            }
+        }
         return true
     }
 
