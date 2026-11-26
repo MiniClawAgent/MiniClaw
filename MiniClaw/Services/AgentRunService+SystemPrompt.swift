@@ -134,11 +134,16 @@ extension AgentRunService {
         let webSearchAvailabilityNote = toolNames.contains("web_search")
             ? "需要联网检索时优先用 `web_search`；打开/操作具体网页用 `browser`；执行命令用 `shell_execute`；其他需求用文字回答。"
             : "本轮**未启用 `web_search`**：联网检索请改用 `browser` 打开 **必应**（`https://cn.bing.com/search?q=<关键词>`，抓取与可达率最高），或用 `shell_execute` 的 wget/curl 抓取公开网页，不要因此拒绝任务。"
+        // [2026-11-27 前缀缓存 P1] **删掉工具名清单**：它和请求的 `tools` 字段完全重复
+        // （schema 名就在里面），每轮重发约 150~250 token 的纯冗余文本。
+        // 只保留"数量 + 唯一白名单"这句约束（防模型编造工具名），并改成引用 `tools` 字段。
+        // [2026-11-27 P1b] **不再报数字**：`toolNames` 来自 `toolRouter.allToolNames()`（未过滤），
+        // 而真正下发的 `tools` 还要过 `toolNameExclusions` + 可见性过滤
+        //（`AgentLoopEngine.swift:739-745`）。受限引擎下"说有 N 个、实际给 M 个"又是一处不一致，
+        // 而这类不一致正是模型去猜名字的温床。宁可不说数，也不说错的数。
         volatileParts.append("""
-        ## 可用工具 (\(toolNames.count) 个) — 完整列表如下，仅可调用此处列出的工具名
-        \(toolNames.map { "- `\($0)`" }.joined(separator: "\n"))
-
-        **再次强调：** 上方列表是你唯一可用的工具，不得编造列表中不存在的工具名。
+        ## 可用工具 — 以本次请求 `tools` 字段为准，仅可调用其中列出的工具名。
+        不得编造 `tools` 中不存在的工具名。
         \(webSearchAvailabilityNote)
 
         **联网检索的降级顺序：** 有 `web_search` 就优先用它；没有（插件未启用/未配置 Key）就用 `browser`——**引擎优先必应 `https://cn.bing.com/search?q=<关键词>`**（实测抓取与可达率最高），必应不可用再试 `https://www.bing.com/search?q=` 或 DuckDuckGo HTML；`browser` 不可用或需要纯文本抓取时，用 `shell_execute` 执行 `wget`/`curl`（同样先必应）。不要因为缺少搜索工具就拒绝联网任务或编造结果。
@@ -229,6 +234,15 @@ extension AgentRunService {
         }
         volatileParts.append(subagentTail)
 
+        // [2026-11-27] 易变段逐段体积：命中率 = 1 − 尾部/总量，尾部构成必须可拆。
+        // 只在 DEBUG 打（Release 不需要），一行搞定，不引入新设施。
+        #if DEBUG
+        AppLogger.shared.info(
+            "[PromptVolatile] " + volatileParts.enumerated()
+                .map { "\($0.offset):\($0.element.count)字" }
+                .joined(separator: " "),
+            category: "Cache", subsystem: "Context")
+        #endif
         let stableText = stableParts.joined(separator: "\n\n")
         let volatileText = volatileParts.joined(separator: "\n\n")
         // [2026-11-20] 开发者选项：把**实际发给模型**的前置提示词原样落盘，便于核对。

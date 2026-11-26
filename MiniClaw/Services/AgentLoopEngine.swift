@@ -849,8 +849,20 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
                     AgentRunService.shared.recordCachePrefixFingerprint(sessionKey: cacheSessionKey, cacheFP)
                 }
                 let cacheBD = ContextUsageEstimator.breakdown(messages: requestMessages, tools: tools)
+                // [2026-11-27] 补上「本轮尾部新增」这一项：命中率 = 1 − 新增/总量，
+                // 以前只有 sys/tools/hist 三段的绝对值，看不出"新增占了多少"。
+                // 口径：最后一条 user 消息（本轮输入 + 易变段快照）的估算 token。
+                let tailTokens: Int = {
+                    guard let lastUser = requestMessages.last(where: { $0.role == "user" }) else { return 0 }
+                    let parts = ContextUsageEstimator.estimate(message: lastUser)
+                    return parts.text + parts.media
+                }()
+                let totalTokens = cacheBD.system + cacheBD.tools + cacheBD.history
+                let hitRatio = totalTokens > 0
+                    ? String(format: "%.1f%%", Double(max(0, totalTokens - tailTokens)) / Double(totalTokens) * 100)
+                    : "-"
                 AppLogger.shared.info(
-                    "[Cache指纹] #\(modelCallSeq) \(endpoint.modelName) sys=\(cacheFP.system)/约\(cacheBD.system)tok tools=\(cacheFP.toolsHash)/约\(cacheBD.tools)tok hist=\(cacheFP.history.count)条/约\(cacheBD.history)tok 对比上轮:\(cacheDiff)",
+                    "[Cache指纹] #\(modelCallSeq) \(endpoint.modelName) sys=\(cacheFP.system)/约\(cacheBD.system)tok tools=\(cacheFP.toolsHash)/约\(cacheBD.tools)tok hist=\(cacheFP.history.count)条/约\(cacheBD.history)tok 尾部新增=约\(tailTokens)tok 前缀占比≈\(hitRatio) 对比上轮:\(cacheDiff)",
                     category: "Cache", subsystem: "Context"
                 )
                 // 重试瞬时网络错误（退后台 / 网络抖动导致连接中断、超时、空响应）。
