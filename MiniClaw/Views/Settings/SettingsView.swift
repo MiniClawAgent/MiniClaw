@@ -7,6 +7,10 @@ import SwiftUI
 /// 卡片参数：图标 16pt 彩色 SF Symbol、最小高 110、圆角 24（.continuous）、
 /// 水平内边距 14、垂直内边距 18、副标题单行。
 struct SettingsView: View {
+    /// [2026-11-26] 外观入口开关：false = 设置页不显示「外观」。
+    /// 仅控制入口可见性，不动配置与视图实现。
+    private static let appearanceEntryEnabled = false
+
     @EnvironmentObject private var appState: AppState
     /// 全屏呈现后没有下滑关闭手势，必须提供显式关闭入口。
     @Environment(\.dismiss) private var dismiss
@@ -58,10 +62,15 @@ struct SettingsView: View {
                         StorageSettingsGroupView()
                     }
 
-                    card(icon: "paintpalette.fill", tint: .pink,
-                         title: String(localized: "appearance"),
-                         subtitle: String(localized: "settings_sub_appearance")) {
-                        AppearanceSettingsView()
+                    // [2026-11-26] 外观入口**暂时隐藏**（用户要求，后续重新评估是否启用）。
+                    // 只隐藏入口：`AppearanceSettingsView`、`theme` 配置与已选值全部保留，
+                    // 恢复时把 `appearanceEntryEnabled` 改回 true 即可，无需数据迁移。
+                    if Self.appearanceEntryEnabled {
+                        card(icon: "paintpalette.fill", tint: .pink,
+                             title: String(localized: "appearance"),
+                             subtitle: String(localized: "settings_sub_appearance")) {
+                            AppearanceSettingsView()
+                        }
                     }
 
                     card(icon: "gearshape.fill", tint: .gray,
