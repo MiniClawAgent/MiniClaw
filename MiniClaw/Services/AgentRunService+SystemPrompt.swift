@@ -237,9 +237,18 @@ extension AgentRunService {
         // [2026-11-27] 易变段逐段体积：命中率 = 1 − 尾部/总量，尾部构成必须可拆。
         // 只在 DEBUG 打（Release 不需要），一行搞定，不引入新设施。
         #if DEBUG
+        // 段名直接取每段的首行标题（`## 可用工具` / `## 近期记忆` …），避免再维护一张并行标签表；
+        // 没有标题的段（环境变量、跨会话摘要）用首 12 字符作身份，仍可辨认。
+        func volatileLabel(_ text: String) -> String {
+            let firstLine = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true).first.map(String.init) ?? ""
+            let cleaned = firstLine
+                .replacingOccurrences(of: "#", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return cleaned.isEmpty ? "?" : String(cleaned.prefix(10))
+        }
         AppLogger.shared.info(
             "[PromptVolatile] " + volatileParts.enumerated()
-                .map { "\($0.offset):\($0.element.count)字" }
+                .map { "\($0.offset):\(volatileLabel($0.element)):\($0.element.count)字" }
                 .joined(separator: " "),
             category: "Cache", subsystem: "Context")
         #endif
