@@ -86,6 +86,10 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     private var activeEndpointIndex: Int = 0
     /// 循环迭代计数（熔断 / 安全阀延续）。
     private var iterations: Int = 0
+    /// [2026-11-27] 本轮实际执行的工具调用总数（含并行批里的每一个），供 `[TurnCost]` 记账。
+    private var runToolCallCount: Int = 0
+    /// 本轮内出现过的最多"一次并发多少工具"，用于判断模型有没有批量发。
+    private var runMaxToolBatch: Int = 0
 
     /// 本次 run 内的模型调用序号（缓存诊断日志用）。
     private var modelCallSeq: Int = 0
@@ -518,6 +522,8 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         }
 
         iterations = 0
+        runToolCallCount = 0
+        runMaxToolBatch = 0
         failedToolCallCounts = [:]
         consecutiveInvalidToolRounds = 0
         lengthContinuationRounds = 0
@@ -1278,6 +1284,8 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
             // 独立工具并发执行（缩短多工具轮次的墙钟时间），
             // 结果按原始调用顺序串行回写（Phase C），保证 tool_call ↔ tool 消息配对不乱。
             let executed = await executeToolsConcurrently(validToolCalls)
+            runToolCallCount += executed.count
+            runMaxToolBatch = max(runMaxToolBatch, validToolCalls.count)
 
             // ─── Runaway 防护（工具空转断路器）───
             // 说明:单轮回复不再设总墙钟上限。
@@ -1620,6 +1628,14 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
             decodeMs: decodeMs,
             agentLoops: iterations
         )
+        // [2026-11-27 步数归因] 一次 run 的完整账：模型调用次数、工具次数、最大并发批。
+        // 「步 = 模型调用」这条口径下，判断浪费只需看两个比值：
+        //   tools/iter  —— 每步平均发几个工具（越低越像"一次一个"）
+        //   iter/tools  —— 平均几次模型调用才换来一次工具执行（>1 说明有纯思考步或重试）
+        AppLogger.shared.info(
+            "[TurnCost] run iter=\(iterations) tools=\(runToolCallCount) maxBatch=\(runMaxToolBatch) "
+            + "model=\(modelId) in=\(input) cached=\(cachedRead) out=\(output) sub=\(isSubagentEngine ? 1 : 0)",
+            category: "Cache", subsystem: "Context")
         deliverOnMain { onTokenUsage(report) }
     }
 

@@ -103,6 +103,22 @@ extension AgentRunService {
             stableParts.append(String(localized: "ask_user_prompt_section"))
         }
 
+        // 7.5 并行工具调用纪律（stable：恒定规则，进缓存前缀，不占易变段）
+        //
+        // [2026-11-27] 动机：真机日志显示一步只发一个工具调用（`[TurnCost]` 里
+        // tools/iter ≈ 1），而引擎本身支持同批并发（`executeToolsConcurrently` 走 withTaskGroup）。
+        // 也就是说"慢"不是引擎串行，是模型没批量发。规则只写在"能并就并、有依赖才分轮"上，
+        // 明确区分只读/写，避免把写操作并发成互相覆盖。
+        stableParts.append("""
+        ## 工具调用节奏
+        一次回复里可以、也应当同时发出多个互不依赖的工具调用——引擎会并发执行它们。
+        - **应当同批并发**：互不依赖的只读操作（读多个文件、多处搜索、列目录、抓多个页面）。
+          不要逐个试探：分成 N 轮发的总耗时是并发的 N 倍。
+        - **必须分轮串行**：有数据依赖的（先用 A 的结果才能决定 B 的参数）、以及任何写操作
+          （写文件、编辑、删除、执行会改状态的命令）。写操作并发会互相覆盖。
+        - 拿不准时按"读的并、写的不并"处理。
+        """)
+
         // 8. 子代理使用指南（stable：角色列表与角色文件同频，属稳定内容，进缓存前缀）
         stableParts.append(SubAgentGuide.guideWithProfiles())
         // 记忆内容会随会话复盘被 memory_write 改写，属于「易变内容」，若留在稳定前缀会导致
