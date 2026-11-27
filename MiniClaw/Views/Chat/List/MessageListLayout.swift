@@ -325,6 +325,8 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     /// [H2 · 2026-11-28] 上一帧 contentSize，用于只在变化时打快照。
     private var lastLoggedContentSize: CGFloat = -1
+    /// [H2.5] 兜底日志按行去重（每行每进程只计一次）
+    private var fallbackLoggedKeys: Set<String> = []
     private var lastLoggedFrameHash: UInt64 = 0
 
     public override func prepare() {
@@ -392,11 +394,15 @@ public final class MessageListLayout: UICollectionViewLayout {
                 h = memo
             } else {
                 // [H2 · 2026-11-28 可见兜底] 常量兜底保留，但必须计数 + 打日志（不许静默）。
-                RowHeightStore.shared.noteFallback()
-                #if DEBUG
-                AppLogger.shared.info("[HeightFallback] idx=\(i) key=\(key ?? "-") — 无条目、无 memo，用类型常量",
-                                      category: "Cache", subsystem: "Height")
-                #endif
+                // 计数按**行**去重（同一行每帧都会走到这里，逐帧计会把指标冲成噪声）。
+                let fbKey = key ?? "idx\(i)"
+                if fallbackLoggedKeys.insert(fbKey).inserted {
+                    RowHeightStore.shared.noteFallback()
+                    #if DEBUG
+                    AppLogger.shared.info("[HeightFallback] idx=\(i) key=\(fbKey) — 无条目、无 memo，用类型常量",
+                                          category: "Cache", subsystem: "Height")
+                    #endif
+                }
                 // 首次见到该内容键（连记忆都没有）才用类型化常量兜底。
                 // [2026-09-13 实测校准] 像素级量测（3× 截图）：胶囊**高度是 36.0pt**，
                 // 正常态项间距 10.3pt、异常态 16.3pt —— 差值 6.0pt 恰好是"兜底 44 与真实 36/40 之差"。

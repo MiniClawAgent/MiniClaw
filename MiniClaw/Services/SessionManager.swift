@@ -76,6 +76,7 @@ final class SessionManager: ObservableObject {
             let conversations = SQLiteStore.shared.loadDomainConversations()
             Task { @MainActor in
                 ItemHeightMemory.shared.preload()
+            RowHeightStore.shared.preload()
                 self.domainStore.load(from: conversations)
                 let sourced = self.domainStore.allSnapshots().map(DomainProjection.session(from:))
 

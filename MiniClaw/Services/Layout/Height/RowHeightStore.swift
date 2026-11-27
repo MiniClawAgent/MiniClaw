@@ -14,6 +14,61 @@ final class RowHeightStore: @unchecked Sendable {
     private var entries: [HeightItemKey: RowHeight] = [:]
     private let lock = NSLock()
 
+    // ── 持久化（H2.5）───────────────────────────────────────────────
+    // 复用既有 `item_heights(item_key,width,height)` 表：键写成 `"<item>|<widthKey>"`。
+    // v3 §7 原计划新建 `row_heights`（带 source/fingerprint/cause），这里先复用旧表，
+    // 偏差见 D-007；H4 迁移表结构时一并带上。
+    private var pendingFlush: [HeightItemKey: CGFloat] = [:]
+    private var flushScheduled = false
+    private let flushQueue = DispatchQueue(label: "miniclaw-rowheight-flush", qos: .utility)
+
+    /// 冷启动预载：把上次学到的 committed 值灌进内存，避免 `prepare()` 先于播种落兜底。
+    func preload() {
+        let rows = SQLiteStore.shared.loadItemHeights()
+        guard !rows.isEmpty else { return }
+        lock.lock()
+        for r in rows {
+            // 兼容两种历史写法：`<item>|<w>` 与纯 `<item>`（width 在独立列）。
+            let item: String
+            if let sep = r.key.lastIndex(of: "|"),
+               Int(r.key[r.key.index(after: sep)...]) != nil {
+                item = String(r.key[r.key.startIndex..<sep])
+            } else {
+                item = r.key
+            }
+            let key = HeightItemKey(item: item, widthKey: r.width)
+            if entries[key] == nil {
+                entries[key] = RowHeight(committed: r.height, candidate: nil, source: .prewarm,
+                                         cause: .seed, fingerprint: HeightFingerprint(contentHash: 0,
+                                                                                     layoutSignature: 0,
+                                                                                     attachmentShape: "0"),
+                                         at: 0)
+            }
+        }
+        lock.unlock()
+        let sample = rows.prefix(3).map { "\($0.key)|w\($0.width)|h\(Int($0.height))" }.joined(separator: " ; ")
+        AppLogger.shared.info("[HeightStore] preload rows=\(rows.count) entries=\(count) sample=\(sample)", category: "Cache", subsystem: "Height")
+    }
+
+    /// ⚠️ 调用方**必须已持有 `lock`**：`NSLock` 不可重入，持锁再锁会直接死锁
+    /// （真机实测：首帧首次写入即卡死，App 无崩溃但不再出日志）。
+    private func scheduleFlushLocked() {
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        flushQueue.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let batch = self.pendingFlush
+            self.pendingFlush.removeAll(keepingCapacity: true)
+            self.flushScheduled = false
+            self.lock.unlock()
+            guard !batch.isEmpty else { return }
+            SQLiteStore.shared.saveItemHeights(batch.map { (key: $0.key.item,
+                                                           width: $0.key.widthKey,
+                                                           height: $0.value) })
+        }
+    }
+
     /// 兜底计数：`prepare()` 拿不到值而用常量时必须 +1（可见兜底，不许静默）。
     private(set) var fallbackCount: Int = 0
 
@@ -39,6 +94,8 @@ final class RowHeightStore: @unchecked Sendable {
         if let old = entries[key], old.fingerprint == fingerprint, old.source > source { return }
         entries[key] = RowHeight(committed: height, candidate: nil, source: source,
                                  cause: cause, fingerprint: fingerprint, at: Date().timeIntervalSince1970)
+        pendingFlush[key] = height
+        scheduleFlushLocked()
     }
 
     /// 候选值：手势期只写它，不动 committed（`prepare()` 读不到变化）。
@@ -55,7 +112,8 @@ final class RowHeightStore: @unchecked Sendable {
         }
         let isGesture = HeightPipeline.shared.isGestureActive
         if isGesture { e.candidate = h; e.source = max(e.source, source); e.cause = cause; entries[key] = e }
-        else { e.committed = h; e.candidate = nil; e.source = max(e.source, source); e.cause = cause; entries[key] = e }
+        else { e.committed = h; e.candidate = nil; e.source = max(e.source, source); e.cause = cause; entries[key] = e
+               pendingFlush[key] = h; scheduleFlushLocked() }
     }
 
     /// settle 时把 candidate 提升为 committed，返回真正发生的变化。
