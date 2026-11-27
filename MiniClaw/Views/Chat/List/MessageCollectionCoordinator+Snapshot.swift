@@ -33,17 +33,9 @@ extension MessageCollectionView.Coordinator {
         func seedHeights(_ scope: SeedScope, rows: [MessageListItem],
                          messages: [RenderMessage], width: CGFloat) {
             // [H2.5 诊断] 播种是否真的跑了、写了多少行
-            guard let layout = viewController?.messageListLayout else { return }
-            layout.dbgResetCounters()
             #if DEBUG
             AppLogger.shared.info("[SeedScope] begin scope=\(scope) rows=\(rows.count)", category: "Cache", subsystem: "Height")
             #endif
-            defer {
-                #if DEBUG
-                AppLogger.shared.info("[SeedScope] end scope=\(scope) accepted=\(layout.dbgAccepted) rejected=\(layout.dbgRejected)",
-                                      category: "Cache", subsystem: "Height")
-                #endif
-            }
             // [2026-11-21 审计 P9] 一次构建块索引，整批播种复用：此前每行都
             // `blocks.first(where:)` 线性扫描（24 块的消息 × 24 行 ≈ 290 次比较/条）。
             var blockIndex: [UUID: AssistantBlock] = [:]
