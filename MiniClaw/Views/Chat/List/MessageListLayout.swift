@@ -360,6 +360,10 @@ public final class MessageListLayout: UICollectionViewLayout {
     }()
 
 
+    /// [H2 · 2026-11-28] 上一帧 contentSize，用于只在变化时打快照。
+    private var lastLoggedContentSize: CGFloat = -1
+    private var lastLoggedFrameHash: UInt64 = 0
+
     public override func prepare() {
         let t0 = CACurrentMediaTime()
         super.prepare()
@@ -424,6 +428,12 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // 而 memo 里该内容键的实测值就是 118 ⇒ 取它即可，无需任何常量。
                 h = memo
             } else {
+                // [H2 · 2026-11-28 可见兜底] 常量兜底保留，但必须计数 + 打日志（不许静默）。
+                RowHeightStore.shared.noteFallback()
+                #if DEBUG
+                AppLogger.shared.info("[HeightFallback] idx=\(i) key=\(key ?? "-") — 无条目、无 memo，用类型常量",
+                                      category: "Cache", subsystem: "Height")
+                #endif
                 // 首次见到该内容键（连记忆都没有）才用类型化常量兜底。
                 // [2026-09-13 实测校准] 像素级量测（3× 截图）：胶囊**高度是 36.0pt**，
                 // 正常态项间距 10.3pt、异常态 16.3pt —— 差值 6.0pt 恰好是"兜底 44 与真实 36/40 之差"。
@@ -474,6 +484,23 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 属治标反噬，已撤回。真正的异常是 contentSize 偶发远大于内容高（1584 vs 544），
         // 见下方 [GiantRow] 探针定位。
         totalHeight = y
+        #if DEBUG
+        // [H2] 布局快照：contentSize + 帧哈希（仅变化时打一行），用于"读切换前后布局不变"的对比。
+        if abs(totalHeight - lastLoggedContentSize) > 0.01 {
+            var h: UInt64 = 0xcbf29ce484222325
+            for i in 0..<min(itemAttributes.count, 64) {
+                let y = Int(itemAttributes[i].frame.minY.rounded())
+                h = (h ^ UInt64(bitPattern: Int64(y))) &* 0x100000001b3
+            }
+            lastLoggedContentSize = totalHeight
+            lastLoggedFrameHash = h
+            AppLogger.shared.info(String(format: "[HeightLayout] cs=%.1f frames=%04x n=%d read=%@",
+                                         totalHeight, UInt16(truncatingIfNeeded: h),
+                                         itemAttributes.count,
+                                         HeightReadSwitch.enabled ? "store" : "legacy"),
+                                  category: "Cache", subsystem: "Height")
+        }
+        #endif
 
         // [C2 · 2026-11-24] 此处原有 RewriteP0 观测块（帧和/底部间隙/逐行采样）与影子对账。
         // 它们靠 `.p0-on` 哨兵开启；§10 的 RenderHealth 现在默认开启且看同一件事 ⇒ 整套删除。

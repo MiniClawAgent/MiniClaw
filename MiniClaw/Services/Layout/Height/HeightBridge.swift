@@ -15,10 +15,15 @@
 import UIKit
 
 enum HeightReadSwitch {
+    /// 哨兵文件：`Documents/MiniClaw/logs/.height-read`，内容 `on` 即开启。
+    /// 用文件而不是 UserDefaults，是为了能通过 devicectl 直接切换、无需重编。
     static var enabled: Bool {
         #if DEBUG
-        if UserDefaults.standard.object(forKey: "height.read.store") == nil { return false }
-        return UserDefaults.standard.bool(forKey: "height.read.store")
+        let url = FileSystemManager.shared.miniClawRoot
+            .appendingPathComponent("logs", isDirectory: true)
+            .appendingPathComponent(".height-read")
+        guard let s = try? String(contentsOf: url, encoding: .utf8) else { return false }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "on"
         #else
         return false
         #endif
