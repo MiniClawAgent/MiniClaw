@@ -71,7 +71,6 @@ public final class MessageListLayout: UICollectionViewLayout {
     struct HeightEntry {
         var height: CGFloat
         var source: HeightSource
-        var cause: HeightCause = .seed
         var key: String? = nil
         /// 生产者（例：`est.literal28` / `est.footer` / `est.perKind` / `precalc.memo`）。
         /// `nil` = 未知来源（旧路径），诊断时回落到 `source.rawValue`。
@@ -120,13 +119,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         return contentKeyByItem[item]
     }
 
-    /// [H2.5] `contentKey` 缺失时的**行身份键**：用 `MessageListItem` 的稳定描述，
-    /// 不用行号（行号会随插入/删除漂移，正是旧系统的病根）。
-    private func identityKey(at index: Int) -> String? {
-        guard let item = rowItem(at: index) else { return nil }
-        return "id:\(String(describing: item))"
-    }
-
 
     private func footerHug(at index: Int) -> Bool? {
         guard let item = rowItem(at: index) else { return nil }
@@ -135,13 +127,6 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     /// 同步行顺序（快照变化时由 Coordinator 在 apply 之前调用）。
     public func setOrder(_ items: [MessageListItem]) {
-        // [H2.5 诊断] 唯一漏斗：谁把行塞进布局（含调用方符号，一次定位）
-        #if DEBUG
-        let caller = Thread.callStackSymbols.dropFirst(1).first
-            .map { $0.split(separator: " ").dropLast().last.map(String.init) ?? "?" } ?? "?"
-        AppLogger.shared.info("[SetOrder] n=\(items.count) caller=\(caller)",
-                              category: "Cache", subsystem: "Height")
-        #endif
         heightCache.setOrder(items)
     }
 
@@ -163,6 +148,17 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     public var deferSelfSizing: Bool = false
 
+    /// [P3b · 2026-11-26 终态权威（按内容键粘住）]
+    ///
+    /// 上一版把权威挂在**条目 provenance** 上，结果：只要中间有一次非终态写入落进去
+    /// （例如播种的 precalc），provenance 就不再是 `terminal.`，权威当场失效，
+    /// 后面的实测又能改小 ⇒ 同一行在 1974/1999 之间来回跳（真机 16:56:05，25pt 抖动）。
+    ///
+    /// 现在改成"内容键 → 终态高度"的**独立表**：同一个内容键一旦被终态测量过，
+    /// 其它任何通道的写入只要数值不同就一律拒绝；只有终态再次测量（内容变了 ⇒ 键变了）
+    /// 才能换值。表按 LRU 截断，避免无限增长。
+    private var terminalAuthority: [String: CGFloat] = [:]
+    private var terminalAuthorityOrder: [String] = []
 
     public var suppressContentOffsetAdjustment: Bool = false
 
@@ -225,30 +221,48 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 同档「后写覆盖」。
         // 规则：内容键未变（同一份终态内容）时，终态来源写入的值只允许**变大**（防裁字），
         // 不允许被别的通道改小；内容一变（键不同）⇒ 旧条目不成立，新测量照常放行。
-        let currentKey = contentKey(at: index)
-        let existingEntry = currentEntry(at: index)
-        let existingFP = HeightFingerprint(contentHash: HeightFingerprint.hash(existingEntry?.key ?? ""),
-                                           layoutSignature: HeightLayoutParams().signature,
-                                           attachmentShape: "0")
-        let newFP = HeightFingerprint(contentHash: HeightFingerprint.hash(currentKey ?? ""),
-                                      layoutSignature: HeightLayoutParams().signature,
-                                      attachmentShape: "0")
-        let newCause: HeightCause = (provenance?.hasPrefix("terminal.") ?? false)
-            ? .final
-            : (source == .measured ? .proposal : .seed)
-        switch HeightPipeline.shared.decide(existing: existingEntry.map {
-            RowHeight(committed: $0.height, candidate: nil,
-                      source: $0.source == .measured ? .engine : $0.source == .precalc ? .ct : .estimated,
-                      cause: $0.cause, fingerprint: existingFP, at: 0)
-        }, new: height,
-           source: source == .measured ? .engine : source == .precalc ? .ct : .estimated,
-           fingerprint: newFP, isStreaming: isStreamingCell(index)) {
-        case .reject(let why):
-            dbgRejected += 1
-            RenderHealth.shared.noteWriteRejected(streamingShrink: why.hasPrefix("streaming"))
+        let isTerminalWrite = provenance?.hasPrefix("terminal.") ?? false
+        if !isTerminalWrite, let key = contentKey(at: index),
+           let authoritative = terminalAuthority[key],
+           abs(height - authoritative) > 0.5 {
+            // 同一内容已有终态权威值：任何非终态通道的写入（无论变大变小）都不采纳，
+            // 否则就是"播种/PLAF 互相拉扯"⇒ 行高来回跳 ⇒ 滚动抖动。
+            RenderHealth.shared.noteWriteRejected(streamingShrink: false)
             return false
-        case .accept:
-            dbgAccepted += 1
+        }
+        if let existing = currentEntry(at: index), !isStaleEntry(at: index),
+           rank(existing.source) > rank(source) {
+            RenderHealth.shared.noteWriteRejected(streamingShrink: false)
+            return false
+        }
+        // [2026-09-09 NaN 治理·单一入口闸门] 高度必须是**有限非负值**。
+        // 布局循环这里做 `attrs.frame = …; y += h` 累加，一个 inf 条目就会让
+        // 后续全部 y 与 collectionViewContentSize 变成 inf；下游
+        // `contentSize.height - bounds.height` 得到 inf-inf = NaN，CoreGraphics
+        // 便打出成片的 "invalid numeric value (NaN) passed to CoreGraphics"。
+        // [2026-11-15 流式跳动/掉帧治本] 流式行**只长不缩**。
+        //
+        // 真机日志（20:13，一次长回复）：
+        //   [CellSizing] INVALIDATE idx=21 delta=165 est=338 → pref=503
+        //   [CellSizing] INVALIDATE idx=21 delta=933 est=3718 → pref=4651
+        // 每条 chunk 都把正文块重播种成一个**偏小的估算**，布局先按它框矮；
+        // 紧接着 PLAF 实测出真实高度，要求长高 100–900pt ⇒ 失效重排 ⇒ 贴底滚动跟着挪
+        // ⇒ 肉眼"一直跳动"，且每次都要重跑 TextKit 全量测量 ⇒ 帧率崩。
+        //
+        // 判据：正在流式的行，拒绝**任何比当前条目更矮**的写入（估算/预演都算）。
+        // 实测变高（PLAF）照常放行 ⇒ 高度单调增长，delta 从数百 pt 降到几十 pt。
+        // 流式结束后 `streamingCellRanges` 清空，本闸门自动失效，收缩恢复正常。
+        //
+        // ⚠️ 只拦**非实测**的收缩。PLAF 的 `.measured` 是唯一真值来源 —— 早期版本把实测收缩
+        // 也拦了，后果是：某行先被兜底/估算撑大（如 200pt），实测说它其实只有 42pt 时被拒绝，
+        // 于是那行永久停在虚高值上，直到流式结束才允许收缩 ⇒ 界面上就是一大片空白
+        // （真机 2026-11-15 20:26 复现，日志 `[CellSizing] REJECT ... height=42`）。
+        if isStreamingCell(index),
+           source != .measured,
+           let existing = currentEntry(at: index),
+           height < existing.height {
+            RenderHealth.shared.noteWriteRejected(streamingShrink: true)
+            return false
         }
         guard height.isFinite, height >= 0 else {
             return false
@@ -259,22 +273,23 @@ public final class MessageListLayout: UICollectionViewLayout {
             source: source == .measured ? .measured : source == .precalc ? .precalc : .estimated,
             contentKey: key,
             provenance: provenance,
-            cause: newCause,
             at: index
         )
-        #if DEBUG
-        // [H2.5 诊断] 每行首次写入打一条，用来回答"兜底那批 key 到底走没走写入口"。
-        if let k = key ?? identityKey(at: index), writeLoggedKeys.insert(k).inserted {
-            AppLogger.shared.info("[HeightWrite] key=\(k) src=\(source.rawValue) cause=\(newCause.rawValue) h=\(Int(height))",
-                                  category: "Cache", subsystem: "Height")
-        }
-        #endif
         // [H2 · 2026-11-28] 镜像：legacy 每次成功写入都同步进新 store，
         // 使 H2 的"读切换"可以在同一份数据上做等价性验证（不改任何行为）。
-        if let k = key ?? identityKey(at: index), let cv = collectionView, cv.bounds.width > 0 {
+        if let k = key, let cv = collectionView, cv.bounds.width > 0 {
             HeightBridge.mirror(itemKey: k, width: cv.bounds.width, height: height,
                                 source: RowHeightSource(rawValue: source == .measured ? 3 : source == .precalc ? 2 : 0) ?? .estimated,
                                 cause: .seed, contentKey: k)
+        }
+        if isTerminalWrite, let key {
+            terminalAuthority[key] = height
+            terminalAuthorityOrder.removeAll { $0 == key }
+            terminalAuthorityOrder.append(key)
+            if terminalAuthorityOrder.count > 200 {
+                let dropped = terminalAuthorityOrder.removeFirst()
+                terminalAuthority[dropped] = nil
+            }
         }
         return true
     }
@@ -347,14 +362,6 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     /// [H2 · 2026-11-28] 上一帧 contentSize，用于只在变化时打快照。
     private var lastLoggedContentSize: CGFloat = -1
-    /// [H2.5] 兜底日志按行去重（每行每进程只计一次）
-    private var fallbackLoggedKeys: Set<String> = []
-    /// [H2.5 诊断] 写入日志按行去重
-    private var writeLoggedKeys: Set<String> = []
-    /// [H2.5 诊断] setEntry 的接受/拒绝计数（播种批次结束后据此打印）
-    private(set) var dbgAccepted = 0
-    private(set) var dbgRejected = 0
-    func dbgResetCounters() { dbgAccepted = 0; dbgRejected = 0 }
     private var lastLoggedFrameHash: UInt64 = 0
 
     public override func prepare() {
@@ -422,15 +429,11 @@ public final class MessageListLayout: UICollectionViewLayout {
                 h = memo
             } else {
                 // [H2 · 2026-11-28 可见兜底] 常量兜底保留，但必须计数 + 打日志（不许静默）。
-                // 计数按**行**去重（同一行每帧都会走到这里，逐帧计会把指标冲成噪声）。
-                let fbKey = key ?? "idx\(i)"
-                if fallbackLoggedKeys.insert(fbKey).inserted {
-                    RowHeightStore.shared.noteFallback()
-                    #if DEBUG
-                    AppLogger.shared.info("[HeightFallback] idx=\(i) key=\(fbKey) — 无条目、无 memo，用类型常量",
-                                          category: "Cache", subsystem: "Height")
-                    #endif
-                }
+                RowHeightStore.shared.noteFallback()
+                #if DEBUG
+                AppLogger.shared.info("[HeightFallback] idx=\(i) key=\(key ?? "-") — 无条目、无 memo，用类型常量",
+                                      category: "Cache", subsystem: "Height")
+                #endif
                 // 首次见到该内容键（连记忆都没有）才用类型化常量兜底。
                 // [2026-09-13 实测校准] 像素级量测（3× 截图）：胶囊**高度是 36.0pt**，
                 // 正常态项间距 10.3pt、异常态 16.3pt —— 差值 6.0pt 恰好是"兜底 44 与真实 36/40 之差"。
