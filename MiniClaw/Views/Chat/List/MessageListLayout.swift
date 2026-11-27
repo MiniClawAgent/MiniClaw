@@ -275,6 +275,13 @@ public final class MessageListLayout: UICollectionViewLayout {
             provenance: provenance,
             at: index
         )
+        // [H2 · 2026-11-28] 镜像：legacy 每次成功写入都同步进新 store，
+        // 使 H2 的"读切换"可以在同一份数据上做等价性验证（不改任何行为）。
+        if let k = key, let cv = collectionView, cv.bounds.width > 0 {
+            HeightBridge.mirror(itemKey: k, width: cv.bounds.width, height: height,
+                                source: RowHeightSource(rawValue: source == .measured ? 3 : source == .precalc ? 2 : 0) ?? .estimated,
+                                cause: .seed, contentKey: k)
+        }
         if isTerminalWrite, let key {
             terminalAuthority[key] = height
             terminalAuthorityOrder.removeAll { $0 == key }
@@ -391,7 +398,16 @@ public final class MessageListLayout: UICollectionViewLayout {
             // 其中最离谱的是 header：它的真实高度是**常量 28**（播种分支写死 28），却被兜底成 200。
             // 这里按内容键前缀给同量级兜底 —— 需注意这只能"减轻伤害"，条目为何丢失是**独立根因**，另行定位。
             let key = contentKey(at: i)
-            if let e = currentEntry(at: i)?.height {
+            let legacyHeight = currentEntry(at: i)?.height
+            // [H2 · 2026-11-28] 读切换开关（DEBUG 可切，Release 恒 false）。
+            // 打开后优先读新 store；同时用 legacy 值做等价性探针，差异 >0.01pt 即打日志。
+            if HeightReadSwitch.enabled, let k = key,
+               let rec = RowHeightStore.shared.height(for: HeightItemKey(item: k, widthKey: Int(width.rounded()))) {
+                h = rec.committed
+                if let l = legacyHeight {
+                    HeightBridge.noteEquivalence(itemKey: k, width: width, legacy: l, stored: rec.committed)
+                }
+            } else if let e = legacyHeight {
                 h = e
                 // [2026-09-12 兜底对「条目丢失」免疫] 顺手记住「该内容键上次的真实高度」。
                 // 为什么必须这样兜底：条目是**按 index** 存的，而 `remapHeights`

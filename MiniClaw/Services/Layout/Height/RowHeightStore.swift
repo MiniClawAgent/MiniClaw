@@ -33,7 +33,7 @@ final class RowHeightStore: @unchecked Sendable {
     }
 
     /// 播种：无条件写入（estimated 起步），保证"已播种的 item 必有记录"。
-    func seed(key: HeightItemKey, height: CGFloat, source: HeightSource, cause: HeightCause,
+    func seed(key: HeightItemKey, height: CGFloat, source: RowHeightSource, cause: HeightCause,
               fingerprint: HeightFingerprint) {
         lock.lock(); defer { lock.unlock() }
         if let old = entries[key], old.fingerprint == fingerprint, old.source > source { return }
@@ -42,7 +42,7 @@ final class RowHeightStore: @unchecked Sendable {
     }
 
     /// 候选值：手势期只写它，不动 committed（`prepare()` 读不到变化）。
-    func setCandidate(_ h: CGFloat, source: HeightSource, cause: HeightCause,
+    func setCandidate(_ h: CGFloat, source: RowHeightSource, cause: HeightCause,
                       fingerprint: HeightFingerprint, for key: HeightItemKey) {
         lock.lock(); defer { lock.unlock() }
         guard var e = entries[key] else { return }

@@ -43,13 +43,13 @@ struct HeightLayoutParams: Hashable {
     }
 }
 
-enum HeightSource: Int, Comparable {
+enum RowHeightSource: Int, Comparable {
     case estimated = 0
     case prewarm = 1
     case ct = 2
     case engine = 3
 
-    static func < (l: HeightSource, r: HeightSource) -> Bool { l.rawValue < r.rawValue }
+    static func < (l: RowHeightSource, r: RowHeightSource) -> Bool { l.rawValue < r.rawValue }
 }
 
 enum HeightCause: String {
@@ -59,7 +59,7 @@ enum HeightCause: String {
 struct RowHeight {
     var committed: CGFloat
     var candidate: CGFloat?          // 手势期只更新它，settle 时提升
-    var source: HeightSource
+    var source: RowHeightSource
     var cause: HeightCause
     var fingerprint: HeightFingerprint
     var at: TimeInterval

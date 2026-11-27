@@ -20,7 +20,7 @@ final class HeightPipeline: @unchecked Sendable {
 
     /// 闸门判定（纯函数，便于单测）。
     /// 顺序：① 状态闸门 ② 身份闸门。
-    func decide(existing: RowHeight?, new: CGFloat, source: HeightSource,
+    func decide(existing: RowHeight?, new: CGFloat, source: RowHeightSource,
                 fingerprint: HeightFingerprint, isStreaming: Bool) -> Decision {
         guard new.isFinite, new > 0 else { return .reject("nonfinite") }
 
@@ -46,7 +46,7 @@ final class HeightPipeline: @unchecked Sendable {
 
     /// 统一提交。返回是否真正写入。
     @discardableResult
-    func commit(key: HeightItemKey, height: CGFloat, source: HeightSource, cause: HeightCause,
+    func commit(key: HeightItemKey, height: CGFloat, source: RowHeightSource, cause: HeightCause,
                 fingerprint: HeightFingerprint, isStreaming: Bool) -> Bool {
         let existing = store.height(for: key)
         let d = decide(existing: existing, new: height, source: source,
