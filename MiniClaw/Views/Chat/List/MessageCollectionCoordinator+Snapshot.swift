@@ -966,6 +966,24 @@ extension MessageCollectionView.Coordinator {
                             }
                         }
                         layout.applyHeight(height+SelfSizingCell.assistantBlockVerticalChrome, source: .precalc, provenance: "precalc.ct",at: i)
+                        // [H1 · 2026-11-28 影子·播种面] 与终态打点同一套口径，扩大样本面：
+                        // 进入会话即可拿到一批 (legacy precalc vs 新口径) 对比，不用等用户逐条发消息。
+                        if let attr = block.cachedAttributedString, attr.length > 0 {
+                            let legacyH = height + SelfSizingCell.assistantBlockVerticalChrome
+                            let skey = HeightItemKey(item: contentKey,
+                                                     widthKey: Int(textWidth.rounded()))
+                            let sfp = HeightFingerprint(contentHash: HeightFingerprint.hash(block.content),
+                                                        layoutSignature: HeightLayoutParams().signature,
+                                                        attachmentShape: "\(msg.attachments.count)")
+                            RowMeasurer.measureBatch([HeightMeasureRequest(key: skey, content: attr,
+                                                                           width: textWidth,
+                                                                           params: HeightLayoutParams())]) { results in
+                                guard let r = results.first else { return }
+                                HeightDiagnostics.shared.recordShadow(key: skey, fingerprint: sfp,
+                                                                      old: legacyH, new: r.height,
+                                                                      isStreaming: false, ms: r.ms)
+                            }
+                        }
                         #if DEBUG
                         if !isReseed,ScrollMetricsRecorder.shared.isEnabled {
                             let c = block.content

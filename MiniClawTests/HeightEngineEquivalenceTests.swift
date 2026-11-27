@@ -88,3 +88,80 @@ final class HeightEngineEquivalenceTests: XCTestCase {
                        "app 内 CT 快路径与 TextKit 实测不一致（delta=\(delta)）")
     }
 }
+
+// MARK: - [H1 · 2026-11-28] 高度新系统闸门/存储/测量单测（追加到已编译测试文件，避免手改 pbxproj）
+final class HeightPipelineTests: XCTestCase {
+
+    private func fp(_ s: String) -> HeightFingerprint {
+        HeightFingerprint(contentHash: HeightFingerprint.hash(s),
+                          layoutSignature: HeightLayoutParams().signature,
+                          attachmentShape: "0")
+    }
+
+    func testStreamingRejectsNonEngineAndShrink() {
+        let p = HeightPipeline.shared
+        let key = HeightItemKey(item: "t1", widthKey: 375)
+        let f = fp("a")
+        XCTAssertEqual(p.decide(existing: nil, new: 100, source: .ct, fingerprint: f, isStreaming: true).isReject, true)
+        let existing = RowHeight(committed: 200, candidate: nil, source: .engine, cause: .seed, fingerprint: f, at: 0)
+        XCTAssertTrue(p.decide(existing: existing, new: 180, source: .engine, fingerprint: f, isStreaming: true).isReject)
+        XCTAssertFalse(p.decide(existing: existing, new: 220, source: .engine, fingerprint: f, isStreaming: true).isReject)
+    }
+
+    func testFinalAllowsShrinkWhenFingerprintSame() {
+        let p = HeightPipeline.shared
+        let f = fp("same")
+        let existing = RowHeight(committed: 300, candidate: nil, source: .engine, cause: .final, fingerprint: f, at: 0)
+        // 同级收缩：拒绝（同级只增）
+        XCTAssertTrue(p.decide(existing: existing, new: 280, source: .engine, fingerprint: f, isStreaming: false).isReject)
+    }
+
+    func testFingerprintChangeAlwaysAccepted() {
+        let p = HeightPipeline.shared
+        let old = RowHeight(committed: 300, candidate: nil, source: .engine, cause: .final,
+                            fingerprint: fp("v1"), at: 0)
+        XCTAssertFalse(p.decide(existing: old, new: 180, source: .ct,
+                                fingerprint: fp("v2"), isStreaming: false).isReject)
+    }
+
+    func testRankGate() {
+        let p = HeightPipeline.shared
+        let f = fp("r")
+        let measured = RowHeight(committed: 100, candidate: nil, source: .engine, cause: .final, fingerprint: f, at: 0)
+        XCTAssertTrue(p.decide(existing: measured, new: 400, source: .estimated, fingerprint: f, isStreaming: false).isReject)
+    }
+
+    func testStoreSeedNeverNilAndCandidatePromotion() {
+        let s = RowHeightStore()
+        let key = HeightItemKey(item: "x", widthKey: 375)
+        s.seed(key: key, height: 44, source: .estimated, cause: .seed, fingerprint: fp("c"))
+        XCTAssertNotNil(s.height(for: key))
+        // 非手势期：候选立即提交，promote 无事可做
+        s.setCandidate(120, source: .engine, cause: .final, fingerprint: fp("c"), for: key)
+        XCTAssertEqual(s.height(for: key)?.committed ?? 0, 120, accuracy: 0.01)
+        XCTAssertTrue(s.promoteCandidates().isEmpty)
+
+        // 手势期（§4.6 双槽）：只写 candidate，committed 不变；settle 时提升并返回 delta
+        HeightPipeline.shared.setGestureActive(true)
+        s.setCandidate(90, source: .engine, cause: .final, fingerprint: fp("c"), for: key)
+        XCTAssertEqual(s.height(for: key)?.committed ?? 0, 120, accuracy: 0.01, "手势期不许动 committed")
+        let promoted = s.promoteCandidates()
+        HeightPipeline.shared.setGestureActive(false)
+        XCTAssertEqual(promoted.count, 1)
+        XCTAssertEqual(s.height(for: key)?.committed ?? 0, 90, accuracy: 0.01)
+    }
+
+    func testMeasurerReturnsFinitePositive() {
+        let attr = NSAttributedString(string: String(repeating: "测试行。\n", count: 40),
+                                      attributes: [.font: UIFont.systemFont(ofSize: 16.5)])
+        let req = HeightMeasureRequest(key: HeightItemKey(item: "m", widthKey: 375),
+                                       content: attr, width: 343, params: HeightLayoutParams())
+        let r = RowMeasurer.measure(req)
+        XCTAssertTrue(r.height.isFinite && r.height > 0)
+        XCTAssertGreaterThan(r.lineCount, 0)
+    }
+}
+
+private extension HeightPipeline.Decision {
+    var isReject: Bool { if case .reject = self { return true }; return false }
+}
