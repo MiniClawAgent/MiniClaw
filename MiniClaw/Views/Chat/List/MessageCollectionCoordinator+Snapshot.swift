@@ -36,6 +36,25 @@ extension MessageCollectionView.Coordinator {
             #if DEBUG
             AppLogger.shared.info("[SeedScope] begin scope=\(scope) rows=\(rows.count)", category: "Cache", subsystem: "Height")
             #endif
+            // [H1 · 2026-11-28 采样] 一批播种**结束后**再采：此时 cachedHeight 已是本批写入值，
+            // 才是"新口径 vs 当前值"的真实偏差。测量在后台串行队列，主线程只做拷贝。
+            defer {
+                if let layout = viewController?.messageListLayout {
+                var index: [UUID: AssistantBlock] = [:]
+                for m in messages { for b in m.blocks { index[b.id] = b } }
+                for (i, it) in rows.enumerated() {
+                    guard case .assistantBlock(_, let bid) = it,
+                          let blk = index[bid], blk.kind == .text,
+                          let attr = blk.cachedAttributedString, attr.length > 0,
+                          let ck = Self.contentKey(for: it, messages: messages,
+                                                   messageIndex: messageIndex, blockIndex: index) as String? else { continue }
+                    HeightSampler.shared.note(key: ck, width: width, attr: attr,
+                                              legacy: layout.cachedHeight(at: i) ?? 0,
+                                              legacySource: layout.debugHeightSource(at: i),
+                                              isStreaming: false)
+                }
+                }
+            }
             // [2026-11-21 审计 P9] 一次构建块索引，整批播种复用：此前每行都
             // `blocks.first(where:)` 线性扫描（24 块的消息 × 24 行 ≈ 290 次比较/条）。
             var blockIndex: [UUID: AssistantBlock] = [:]
@@ -80,6 +99,9 @@ extension MessageCollectionView.Coordinator {
                 AppLogger.shared.info("[Snapshot] skipped caller=\(caller) reason=\(vm == nil ? "vm-nil" : "loading")",
                                       category: "Cache", subsystem: "Height")
                 #endif
+                #if DEBUG
+                AppLogger.shared.info("[Snapshot] exit-at=L83", category: "Cache", subsystem: "Height")
+                #endif
                 return
             }
 
@@ -100,6 +122,9 @@ extension MessageCollectionView.Coordinator {
                         guard let cv = self.viewController?.collectionView,
                               let layout = cv.collectionViewLayout as? MessageListLayout else {
                             alog.warning("[AttachmentSize] infra missing")
+                            #if DEBUG
+                            AppLogger.shared.info("[Snapshot] exit-at=L103", category: "Cache", subsystem: "Height")
+                            #endif
                             return
                         }
                         // [2026-09-13 「带图片回复上滑跳位」修复·诊断] 本 handler 是**唯一**会对
@@ -199,16 +224,25 @@ extension MessageCollectionView.Coordinator {
                         let tlog = AppLogger(category: "ChatList.Collapse")
                         guard let self else {
                             tlog.warning("[Collapse] sink fired but self gone")
+                            #if DEBUG
+                            AppLogger.shared.info("[Snapshot] exit-at=L202", category: "Cache", subsystem: "Height")
+                            #endif
                             return
                         }
                         guard let blockId = notification.object as? UUID else {
                             tlog.warning("[Collapse] notif object not UUID: \(String(describing: notification.object))")
+                            #if DEBUG
+                            AppLogger.shared.info("[Snapshot] exit-at=L206", category: "Cache", subsystem: "Height")
+                            #endif
                             return
                         }
                         guard let cv = self.viewController?.collectionView,
                               let layout = cv.collectionViewLayout as? MessageListLayout,
                               let snapshot = self.dataSource?.snapshot() else {
                             tlog.warning("[Collapse] block=\(blockId.uuidString.prefix(8)) infra missing: cv=\(self.viewController?.collectionView != nil) ds=\(self.dataSource != nil)")
+                            #if DEBUG
+                            AppLogger.shared.info("[Snapshot] exit-at=L212", category: "Cache", subsystem: "Height")
+                            #endif
                             return
                         }
                         // The layout-side
@@ -730,6 +764,14 @@ extension MessageCollectionView.Coordinator {
                         layout.applyHeight(finalH, source: .measured,
                                            provenance: remeasured == nil ? "terminal.unifiedCache" : "terminal.tailRemeasure",
                                            at: j)
+                        // [H1 · 2026-11-28 采样·终态] 流式结束后的实测写入，是 measured_trimmed 档的唯一来源。
+                        if let attr = blk.cachedAttributedString, attr.length > 0 {
+                            HeightSampler.shared.note(key: "t:\(mid.uuidString.prefix(8)):\(bid.uuidString.prefix(8))",
+                                                      width: textWidth, attr: attr,
+                                                      legacy: finalH,
+                                                      legacySource: "measured_trimmed",
+                                                      isStreaming: false)
+                        }
                         // [H1 · 2026-11-28 影子] 新口径旁路：只打日志，不改布局。
                         // 旧值 = 刚写入的 finalH（legacy 口径），新值 = RowMeasurer（usedRect+inset）。
                         if let attr = blk.cachedAttributedString {

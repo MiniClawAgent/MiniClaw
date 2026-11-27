@@ -1118,6 +1118,17 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 全库唯一入口：此前另有 `precalcHeight(at:)` 与本方法逐字相同（纯重复），
     /// 已删除，其唯一调用点统一到本方法。**按来源分档**请用 `hasMeasuredHeight` /
     /// `hasPrecalcHeight`。
+    /// [H1 · 2026-11-28 观测] 当前条目高度的来源分类（供影子统计，不参与任何判定）。
+    /// ct / estimated / measured_untrimmed / measured_trimmed
+    public func debugHeightSource(at index: Int) -> String {
+        guard let e = currentEntry(at: index) else { return "none" }
+        if e.source == .estimated { return "estimated" }
+        let prov = e.provenance ?? ""
+        if e.source == .precalc { return "ct" }
+        if prov.hasPrefix("terminal.") { return "measured_trimmed" }
+        return "measured_untrimmed"
+    }
+
     public func cachedHeight(at index: Int) -> CGFloat? {
         // 走 currentEntry：**过期条目仍然返回高度**（2026-11-15 起）。
         // 这样流式/内容变化时不会先塌回兜底常量；是否重新播种由 `hasMeasuredHeight`

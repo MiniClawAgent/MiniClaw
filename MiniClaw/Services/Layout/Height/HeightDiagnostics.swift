@@ -31,7 +31,8 @@ final class HeightDiagnostics: @unchecked Sendable {
     }
 
     func recordShadow(key: HeightItemKey, fingerprint: HeightFingerprint,
-                      old: CGFloat, new: CGFloat, isStreaming: Bool, ms: Double) {
+                      old: CGFloat, new: CGFloat, isStreaming: Bool, ms: Double,
+                      legacySource: String = "-") {
         let cls = Self.classify(old: old, new: new, isStreaming: isStreaming)
         lock.lock()
         shadowCount += 1
@@ -42,10 +43,10 @@ final class HeightDiagnostics: @unchecked Sendable {
         #if DEBUG
         let d = new - old
         AppLogger.shared.info(
-            String(format: "[HeightShadow] key=%@/%d fp=%04x stream=%d old=%.1f new=%.1f d=%+.1f cls=%@ ms=%.2f",
+            String(format: "[HeightShadow] key=%@/%d fp=%04x stream=%d src=%@ old=%.1f new=%.1f d=%+.1f cls=%@ ms=%.2f",
                    String(key.item.prefix(24)), key.widthKey,
                    UInt16(truncatingIfNeeded: fingerprint.contentHash),
-                   isStreaming ? 1 : 0, old, new, d, cls, ms),
+                   isStreaming ? 1 : 0, legacySource, old, new, d, cls, ms),
             category: "Cache", subsystem: "Height")
         #endif
     }

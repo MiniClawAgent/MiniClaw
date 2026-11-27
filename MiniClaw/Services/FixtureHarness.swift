@@ -55,6 +55,9 @@ enum FixtureHarness {
         var fakeStream: Bool?
         /// [P1] 长会话夹具：造 `longCount`（默认 220）条消息，用于长会话滚动性能基线。
         var longSession: Bool?
+        /// [H1 · 2026-11-28] 混合语料（长短/代码/列表/中英混排），只用于影子采样，**不是性能基线**。
+        var mixedCorpus: Bool?
+        var mixedCount: Int?
         /// [R7] 暂停态夹具（写一条 `paused` 消息，验证往返）。
         var pausedSession: Bool?
         /// [R8] 自动发送一条消息（走真实 sendMessage 链路），用于触发真实 run。
@@ -155,6 +158,11 @@ enum FixtureHarness {
                 let count = max(200, cfg.longCount ?? 220)
                 SessionManager.shared.insertFixtureSession(buildLongSession(count: count))
                 AppLogger.shared.warn("[Fixture] 长会话夹具已播种 count=\(count)", category: category)
+            }
+            if cfg.mixedCorpus == true {
+                let n = max(20, cfg.mixedCount ?? 100)
+                SessionManager.shared.insertFixtureSession(buildMixedCorpus(count: n))
+                AppLogger.shared.warn("[Fixture] 混合语料已播种 count=\(n)", category: category)
             }
             if cfg.matrix == true { seedMatrix() }
             // [B0 · 2026-11-24] 采集类夹具先清空"学出来的行高缓存"，把起点钉死：
@@ -271,6 +279,7 @@ enum FixtureHarness {
         if lower == "text-long" { return SessionManager.shared.session(id: textLongSessionID) }
         if lower == "long" { return SessionManager.shared.session(id: longSessionID) }
         if lower == "paused" { return SessionManager.shared.session(id: pausedSessionID) }
+        if lower == "mixed" { return SessionManager.shared.session(id: mixedSessionID) }
         if lower == "thinking-tools" { return SessionManager.shared.session(id: thinkingToolsSessionID) }
         if let uuid = UUID(uuidString: key) { return SessionManager.shared.session(id: uuid) }
         return nil
@@ -384,6 +393,8 @@ enum FixtureHarness {
 
     /// 矩阵会话固定 id（幂等：重复 seed 覆盖同一个会话）
     static let matrixSessionID = UUID(uuidString: "F1C00000-0000-0000-0000-00000000FF01")!
+    /// [H1] 混合语料会话（与长会话基线完全独立，避免污染性能基线）
+    static let mixedSessionID = UUID(uuidString: "F1C00000-0000-0000-0000-00000000FF02")!
 
     /// 用工具名驱动块类型，确保走生产投影路径（而不是伪造 AssistantBlockKind）
     private static let matrixToolNames: [String] = [
@@ -527,6 +538,46 @@ enum FixtureHarness {
         // [R7 回归] 造一个**暂停检查点**：真实的"暂停"就是这样落盘的（AgentTaskStore）。
         // 重启后 `ChatView.restoreSessionState` 靠它重建 runtime 并置 isPaused ⇒ 输入栏「继续」可达。
         // 没有检查点时只能验到"气泡显示已暂停"，继续按钮永远是死的（这正是 §15.4 未验证项）。
+        return s
+    }
+
+    /// [H1 · 2026-11-28] **混合语料**：长短句、代码块、列表、中英混排、表格、引用混合。
+    /// 只服务影子采样（`source=synthetic`），**不参与性能基线**；`buildLongSession` 保持原样。
+    static func buildMixedCorpus(count: Int = 100) -> ChatSession {
+        let s = ChatSession(id: mixedSessionID, title: "[FIXTURE] 混合语料 \(count)",
+                            modelName: "fixture", agentName: "MiniClaw", source: "fixture")
+        s.createdAt = epoch
+        s.updatedAt = epoch.addingTimeInterval(TimeInterval(count * 20))
+        ConversationRuntimeStore.shared.set(s, to: .completed, reason: "fixture.mixed")
+        s.titleIsPlaceholder = false
+
+        let longText = """
+        这是一段用于测量长文本布局的正文，长度约三百字。它包含中文全角标点、数字 1234567890，        以及英文 mixed English words 混排。行内代码 `let x = 42` 与加粗**重点**也会出现在这里，        用来覆盖行内样式的测量路径。段落之间会留出空行，模拟真实 Markdown 的段间距。
+        """
+        let variants: [String] = [
+            "短句一条。",
+            "两行文字，第二行也不长。\n第二行结束。",
+            longText,
+            longText + "\n\n" + longText,
+            "```swift\nfunc measure(_ w: CGFloat) -> CGFloat {\n    usedRect(for: container).height\n}\n```",
+            "- 列表项一\n- 列表项二\n- 列表项三，稍长一点，用来触发折行",
+            "1. 有序一\n2. 有序二\n3. 有序三",
+            "| 列 A | 列 B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |",
+            "> 引用一段：这是一句被引用的话，用于覆盖引用块样式。",
+            "Mixed 中英 sentence with numbers 42 and symbols `a+b`, **bold**, *italic*."
+        ]
+        var msgs: [ChatMessage] = []
+        var t: TimeInterval = 0
+        for i in 0..<count {
+            let body = variants[i % variants.count]
+            if i % 2 == 0 {
+                msgs.append(makeMessage(s, role: .user, "第 \(i / 2 + 1) 问：\(body)", at: t, idSeed: 0x700 + i))
+            } else {
+                msgs.append(makeMessage(s, role: .assistant, "第 \(i / 2 + 1) 答：\n\n\(body)", at: t, idSeed: 0x700 + i))
+            }
+            t += 20
+        }
+        for m in msgs { s.messages.append(m) }
         return s
     }
 
