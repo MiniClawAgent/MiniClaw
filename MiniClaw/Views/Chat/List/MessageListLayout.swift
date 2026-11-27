@@ -135,6 +135,13 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     /// 同步行顺序（快照变化时由 Coordinator 在 apply 之前调用）。
     public func setOrder(_ items: [MessageListItem]) {
+        // [H2.5 诊断] 唯一漏斗：谁把行塞进布局（含调用方符号，一次定位）
+        #if DEBUG
+        let caller = Thread.callStackSymbols.dropFirst(1).first
+            .map { $0.split(separator: " ").dropLast().last.map(String.init) ?? "?" } ?? "?"
+        AppLogger.shared.info("[SetOrder] n=\(items.count) caller=\(caller)",
+                              category: "Cache", subsystem: "Height")
+        #endif
         heightCache.setOrder(items)
     }
 
