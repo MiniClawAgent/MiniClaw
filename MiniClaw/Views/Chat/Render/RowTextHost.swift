@@ -37,4 +37,20 @@ enum RowTextHost {
         storage.addLayoutManager(layoutManager)
         return (storage, layoutManager, container)
     }
+
+    /// [H1 · 2026-11-28] 后台栈：与 `makeStack()` **逐字相同**的配置，但不带 MainActor 隔离，
+    /// 供 `RowMeasurer` 在后台任务里装配私有栈（每个任务一份，不跨线程共享）。
+    /// 仍然遵守"TextKit 栈只从 RowTextHost 装配"这条门禁。
+    nonisolated static func makeStackOffMain() -> (storage: NSTextStorage,
+                                                   layoutManager: MiniClawLayoutManager,
+                                                   container: NSTextContainer) {
+        let storage = NSTextStorage()
+        let layoutManager = MiniClawLayoutManager()
+        let container = NSTextContainer()
+        container.lineFragmentPadding = 0
+        container.widthTracksTextView = true
+        layoutManager.addTextContainer(container)
+        storage.addLayoutManager(layoutManager)
+        return (storage, layoutManager, container)
+    }
 }

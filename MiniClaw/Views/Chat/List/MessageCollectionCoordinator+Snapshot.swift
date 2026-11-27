@@ -715,6 +715,23 @@ extension MessageCollectionView.Coordinator {
                         layout.applyHeight(finalH, source: .measured,
                                            provenance: remeasured == nil ? "terminal.unifiedCache" : "terminal.tailRemeasure",
                                            at: j)
+                        // [H1 · 2026-11-28 影子] 新口径旁路：只打日志，不改布局。
+                        // 旧值 = 刚写入的 finalH（legacy 口径），新值 = RowMeasurer（usedRect+inset）。
+                        if let attr = blk.cachedAttributedString {
+                            let key = HeightItemKey(item: "b:\(mid.uuidString):\(bid.uuidString)",
+                                                    widthKey: Int(textWidth.rounded()))
+                            let fp = HeightFingerprint(contentHash: HeightFingerprint.hash(blk.content),
+                                                       layoutSignature: HeightLayoutParams().signature,
+                                                       attachmentShape: "\(msg.attachments.count)")
+                            let reqs = [HeightMeasureRequest(key: key, content: attr, width: textWidth,
+                                                             params: HeightLayoutParams())]
+                            RowMeasurer.measureBatch(reqs) { results in
+                                guard let r = results.first else { return }
+                                HeightDiagnostics.shared.recordShadow(
+                                    key: key, fingerprint: fp,
+                                    old: finalH, new: r.height, isStreaming: false, ms: r.ms)
+                            }
+                        }
                         AppLogger.shared.info(
                             "[Reseed] TAIL-HIT blk=\(bid.uuidString.prefix(8)) cached=\(Int(uH)) measured=\(remeasured.map { String(Int($0)) } ?? "nil") final=\(Int(finalH)) old=\(Int(oldH)) idx=\(j)",
                             category: "ChatList.Heights")
