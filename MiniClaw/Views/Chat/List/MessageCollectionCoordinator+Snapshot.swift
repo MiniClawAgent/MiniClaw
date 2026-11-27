@@ -78,7 +78,18 @@ extension MessageCollectionView.Coordinator {
         }
 
         func applySnapshot(messages rawMessages: [RenderMessage], caller: String = "?") {
-            guard let vm,!vm.isLoadingSession else { return }
+            // [H2.5 诊断] 播种入口是否被执行、被哪个守卫挡掉
+            #if DEBUG
+            AppLogger.shared.info("[Snapshot] enter caller=\(caller) msgs=\(rawMessages.count) vm=\(vm == nil ? "nil" : "ok") loading=\(vm?.isLoadingSession ?? false)",
+                                  category: "Cache", subsystem: "Height")
+            #endif
+            guard let vm,!vm.isLoadingSession else {
+                #if DEBUG
+                AppLogger.shared.info("[Snapshot] skipped caller=\(caller) reason=\(vm == nil ? "vm-nil" : "loading")",
+                                      category: "Cache", subsystem: "Height")
+                #endif
+                return
+            }
 
             // Single UI-collection sink for EVERY
             let messages = rawMessages.contains(where: { $0.isInternalBridge })
