@@ -120,6 +120,13 @@ public final class MessageListLayout: UICollectionViewLayout {
         return contentKeyByItem[item]
     }
 
+    /// [H2.5] `contentKey` 缺失时的**行身份键**：用 `MessageListItem` 的稳定描述，
+    /// 不用行号（行号会随插入/删除漂移，正是旧系统的病根）。
+    private func identityKey(at index: Int) -> String? {
+        guard let item = rowItem(at: index) else { return nil }
+        return "id:\(String(describing: item))"
+    }
+
 
     private func footerHug(at index: Int) -> Bool? {
         guard let item = rowItem(at: index) else { return nil }
@@ -247,9 +254,16 @@ public final class MessageListLayout: UICollectionViewLayout {
             cause: newCause,
             at: index
         )
+        #if DEBUG
+        // [H2.5 诊断] 每行首次写入打一条，用来回答"兜底那批 key 到底走没走写入口"。
+        if let k = key ?? identityKey(at: index), writeLoggedKeys.insert(k).inserted {
+            AppLogger.shared.info("[HeightWrite] key=\(k) src=\(source.rawValue) cause=\(newCause.rawValue) h=\(Int(height))",
+                                  category: "Cache", subsystem: "Height")
+        }
+        #endif
         // [H2 · 2026-11-28] 镜像：legacy 每次成功写入都同步进新 store，
         // 使 H2 的"读切换"可以在同一份数据上做等价性验证（不改任何行为）。
-        if let k = key, let cv = collectionView, cv.bounds.width > 0 {
+        if let k = key ?? identityKey(at: index), let cv = collectionView, cv.bounds.width > 0 {
             HeightBridge.mirror(itemKey: k, width: cv.bounds.width, height: height,
                                 source: RowHeightSource(rawValue: source == .measured ? 3 : source == .precalc ? 2 : 0) ?? .estimated,
                                 cause: .seed, contentKey: k)
@@ -327,6 +341,8 @@ public final class MessageListLayout: UICollectionViewLayout {
     private var lastLoggedContentSize: CGFloat = -1
     /// [H2.5] 兜底日志按行去重（每行每进程只计一次）
     private var fallbackLoggedKeys: Set<String> = []
+    /// [H2.5 诊断] 写入日志按行去重
+    private var writeLoggedKeys: Set<String> = []
     private var lastLoggedFrameHash: UInt64 = 0
 
     public override func prepare() {
