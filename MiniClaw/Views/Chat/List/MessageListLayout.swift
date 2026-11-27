@@ -237,10 +237,11 @@ public final class MessageListLayout: UICollectionViewLayout {
            source: source == .measured ? .engine : source == .precalc ? .ct : .estimated,
            fingerprint: newFP, isStreaming: isStreamingCell(index)) {
         case .reject(let why):
+            dbgRejected += 1
             RenderHealth.shared.noteWriteRejected(streamingShrink: why.hasPrefix("streaming"))
             return false
         case .accept:
-            break
+            dbgAccepted += 1
         }
         guard height.isFinite, height >= 0 else {
             return false
@@ -343,6 +344,10 @@ public final class MessageListLayout: UICollectionViewLayout {
     private var fallbackLoggedKeys: Set<String> = []
     /// [H2.5 诊断] 写入日志按行去重
     private var writeLoggedKeys: Set<String> = []
+    /// [H2.5 诊断] setEntry 的接受/拒绝计数（播种批次结束后据此打印）
+    private(set) var dbgAccepted = 0
+    private(set) var dbgRejected = 0
+    func dbgResetCounters() { dbgAccepted = 0; dbgRejected = 0 }
     private var lastLoggedFrameHash: UInt64 = 0
 
     public override func prepare() {
