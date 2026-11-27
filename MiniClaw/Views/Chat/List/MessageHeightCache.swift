@@ -21,6 +21,8 @@ final class MessageHeightCache {
     struct Entry {
         var height: CGFloat
         var source: Source
+        /// 这次写入的"因"：`.final` = 终态权威（同级不许被改矮），其余为常规写入。
+        var cause: HeightCause = .seed
         /// 写入时的内容键；与当前内容键不一致 ⇒ 视为过期（内容变了）
         var contentKey: String?
         /// 生产者身份（`est.footer` / `precalc.memo` / `precalc.ct` …）。
@@ -102,6 +104,7 @@ final class MessageHeightCache {
         source: Source,
         contentKey: String?,
         provenance: String? = nil,
+        cause: HeightCause = .seed,
         at index: Int
     ) -> Bool {
         guard height.isFinite, height >= 0 else { return false }
@@ -110,7 +113,7 @@ final class MessageHeightCache {
            existing.source > source {
             return false
         }
-        byItem[item] = Entry(height: height, source: source, contentKey: contentKey, provenance: provenance)
+        byItem[item] = Entry(height: height, source: source, cause: cause, contentKey: contentKey, provenance: provenance)
         return true
     }
 

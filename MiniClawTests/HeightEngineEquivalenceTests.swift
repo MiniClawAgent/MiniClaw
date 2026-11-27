@@ -102,7 +102,8 @@ final class HeightPipelineTests: XCTestCase {
         let p = HeightPipeline.shared
         let key = HeightItemKey(item: "t1", widthKey: 375)
         let f = fp("a")
-        XCTAssertEqual(p.decide(existing: nil, new: 100, source: .ct, fingerprint: f, isStreaming: true).isReject, true)
+        // 流式行首写（还没有条目）：必须放行，否则整行没有高度
+        XCTAssertFalse(p.decide(existing: nil, new: 100, source: .ct, fingerprint: f, isStreaming: true).isReject)
         let existing = RowHeight(committed: 200, candidate: nil, source: .engine, cause: .seed, fingerprint: f, at: 0)
         XCTAssertTrue(p.decide(existing: existing, new: 180, source: .engine, fingerprint: f, isStreaming: true).isReject)
         XCTAssertFalse(p.decide(existing: existing, new: 220, source: .engine, fingerprint: f, isStreaming: true).isReject)

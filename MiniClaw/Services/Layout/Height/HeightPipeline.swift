@@ -25,10 +25,10 @@ final class HeightPipeline: @unchecked Sendable {
         guard new.isFinite, new > 0 else { return .reject("nonfinite") }
 
         if isStreaming {
-            // 流式期：只允许引擎实测且不变矮
-            guard source == .engine, let e = existing else {
-                return .reject("streaming-not-engine")
-            }
+            // 流式期首写（还没有条目）：放行，否则整行没有高度。
+            guard let e = existing else { return .accept(replace: true) }
+            // 流式期：只允许引擎实测，且不得变矮（估算/预演一律拒）。
+            guard source == .engine else { return .reject("streaming-not-engine") }
             if new < e.committed - 0.5 { return .reject("streaming-shrink") }
             return .accept(replace: false)
         }
@@ -37,7 +37,11 @@ final class HeightPipeline: @unchecked Sendable {
 
         if e.fingerprint == fingerprint {
             if source < e.source { return .reject("rank-lower") }
-            if source == e.source, new < e.committed - 0.01 { return .reject("same-rank-shrink") }
+            // 同档收缩：只拦「终态权威值被打矮」（v3 §4.6 的原意），
+            // 不拦"流式结束后合法变矮"——后者由旧契约测试守着。
+            if source == e.source, new < e.committed - 0.01 {
+                return e.cause == .final ? .reject("terminal-shrink") : .accept(replace: false)
+            }
             return .accept(replace: false)
         }
         // 指纹不同：内容变了，旧值不成立
