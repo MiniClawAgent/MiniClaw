@@ -52,6 +52,22 @@ enum RowHeightSource: Int, Comparable {
     static func < (l: RowHeightSource, r: RowHeightSource) -> Bool { l.rawValue < r.rawValue }
 }
 
+/// 播种的**来因**（显式、无默认值）：决定影子样本的 `trigger`，进而决定是否进 H1 判据。
+enum SeedReason: String {
+    case initialLoad   // 首次加载 / 快照应用 / 附件重播 → trigger=seed（不进判据）
+    case fontChange    // 字号变更触发的整表重测 → trigger=font（进判据）
+    case widthChange   // 宽度变更 → trigger=width（进判据；若最终无播种入口则不用）
+    case reset         // 诊断页手动清缓存 → trigger=seed（不进判据）
+
+    var trigger: String {
+        switch self {
+        case .fontChange: return "font"
+        case .widthChange: return "width"
+        case .initialLoad, .reset: return "seed"
+        }
+    }
+}
+
 enum HeightCause: String {
     case seed, final, proposal, reflow, width, font, theme
 }

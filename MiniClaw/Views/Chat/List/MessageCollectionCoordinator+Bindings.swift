@@ -124,7 +124,7 @@ extension MessageCollectionView.Coordinator {
                 b.cacheRenderedContent()
             }
             for i in idxs { layout.invalidateHeight(at: i, memo: .withMemo) }
-            seedHeights(.indices(idxs), rows: prevSnapshotIds, messages: vm.messages, width: cv.bounds.width)
+            seedHeights(.indices(idxs), rows: prevSnapshotIds, messages: vm.messages, width: cv.bounds.width, reason: .initialLoad)
             layout.invalidateLayout()
             AppLogger.shared.info("[Heights] stream-end remeasure rows=\(idxs.count) reason=\(reason)", category: "ChatList.Heights")
             // [2026-11-21 审计 P7] 这里原先再调一次 `applySnapshot`：会二次全表播种 + 全表 diffable apply

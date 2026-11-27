@@ -38,7 +38,7 @@ extension MessageCollectionView.Coordinator {
         }
 
         func seedHeights(_ scope: SeedScope, rows: [MessageListItem],
-                         messages: [RenderMessage], width: CGFloat) {
+                         messages: [RenderMessage], width: CGFloat, reason: SeedReason) {
             // [H2.5 诊断] 播种是否真的跑了、写了多少行
             #if DEBUG
             AppLogger.shared.info("[SeedScope] begin scope=\(scope) rows=\(rows.count)", category: "Cache", subsystem: "Height")
@@ -61,7 +61,7 @@ extension MessageCollectionView.Coordinator {
                                                   legacy: layout.cachedHeight(at: i) ?? 0,
                                                   legacySource: layout.debugHeightSource(at: i),
                                                   isStreaming: false,
-                                                  trigger: Self.sampleTrigger(for: scope))
+                                                  trigger: reason.trigger)
                     }
                 }
                 }
@@ -198,8 +198,8 @@ extension MessageCollectionView.Coordinator {
                         // 且 rows 与 messages 来自**同一次快照**（都用 `prevSnapshotIds` + 同一份
                         // `seedMessages`）—— 此前用 `rows: prevSnapshotIds` 配"现场取的 vm.messages"，
                         // 两侧 id 集合可能已经错位 ⇒ 成片 `[Seed] 消息 … 无块 … 兜底估高 44pt`。
-                        self.seedHeights(.indices(Array(affected)),rows: self.prevSnapshotIds,
-                                         messages: seedMessages,width: cv.bounds.width)
+                        self.seedHeights(.indices(Array(affected)), rows: self.prevSnapshotIds,
+                                         messages: seedMessages, width: cv.bounds.width, reason: .initialLoad)
                         if let snapshot = self.dataSource?.snapshot() {
                             // 只重配**受影响的那几行**：原先 `reconfigureItems(全部)` 会把整表 cell
                             // 打回"重新量一次"，那正是 `orig=451.7→pref=32.0` 荒唐测量的来源。
@@ -362,7 +362,7 @@ extension MessageCollectionView.Coordinator {
             // ── 段 1：播种（唯一入口 `seedHeights`）───────────────────────────────
             if viewController?.messageListLayout != nil {
                 seedHeights(.all, rows: newRows, messages: messages,
-                            width: viewController?.collectionView.bounds.width ?? 390)
+                            width: viewController?.collectionView.bounds.width ?? 390, reason: .initialLoad)
             }
             itemToIndex.removeAll(keepingCapacity: true)
             for (i,item) in newRows.enumerated() {
@@ -469,7 +469,7 @@ extension MessageCollectionView.Coordinator {
                 // ⚠️ 时机仍在 `dataSource.apply` **之前**（顺序敏感点 S1）。
                 if !inserted.isEmpty {
                     seedHeights(.inserted(Array(inserted)), rows: newRows,
-                                messages: messages, width: cv.bounds.width)
+                                messages: messages, width: cv.bounds.width, reason: .initialLoad)
                 }
                 // [2026-11-15 高度重写] 原先这里还有一次 `.missing` 全表扫描（判据 cachedHeight==nil）。
                 // 它恒不生效：前面的 `.all` 已逐条播种，而 `seedHeight` 的每条出口都会写条目。
@@ -1133,7 +1133,7 @@ extension MessageCollectionView.Coordinator {
             guard let layout = viewController?.messageListLayout else { return }
             layout.clearHeightCache()
             seedHeights(.all, rows: prevSnapshotIds, messages: snapshotMessages,
-                        width: viewController?.collectionView.bounds.width ?? 390)
+                        width: viewController?.collectionView.bounds.width ?? 390, reason: .fontChange)
             reconfigureVisibleCells()
             layout.invalidateLayout()
         }

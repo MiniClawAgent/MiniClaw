@@ -790,7 +790,7 @@ extension MessageCollectionView.Coordinator {
 
         public func collectionView(_ collectionView: UICollectionView,prefetchItemsAt indexPaths: [IndexPath]) {
             // [2026-09-13 出入口统一 3/3] 预取不再自行算估高、直接写 `heightEntries` ——
-            // 那是**第 4 条绕过播种唯一入口**的写路径。改为复用 `seedHeights(.indices:)`。
+            // 那是**第 4 条绕过播种唯一入口**的写路径。改为复用 `seedHeights(.indices:, reason: .initialLoad)`。
             //
             // 原实现有两处口径错误（都是"同一语义各自写一遍"的必然产物）：
             //   ① 宽度取 `maxContentWidth`，而它的唯一构造点是 `ChatView` 传入的 `0`
@@ -805,7 +805,8 @@ extension MessageCollectionView.Coordinator {
             seedHeights(.indices(indexPaths.map(\.item)),
                         rows: prevSnapshotIds,
                         messages: messages,
-                        width: cv.bounds.width)
+                        width: cv.bounds.width,
+                        reason: .initialLoad)
         }
 
         public func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
