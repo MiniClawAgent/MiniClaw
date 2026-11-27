@@ -25,16 +25,23 @@ final class HeightSampler: @unchecked Sendable {
     private let throttleEvery = 5
 
     /// 主线程调用。只做拷贝 + 入队，不做测量。
-    func note(key: String, width: CGFloat, attr: NSAttributedString, legacy: CGFloat,
-              legacySource: String, isStreaming: Bool) {
+    func note(key: String, identity: String, width: CGFloat, attr: NSAttributedString, legacy: CGFloat,
+              legacySource: String, isStreaming: Bool, trigger: String) {
         guard width > 1, attr.length > 0 else { return }
-        let dedupe = "\(key)@\(Int(width.rounded()))"
+        // 去重键 = 稳定身份 + 宽度 + **基线口径**：
+        // 身份相同但口径不同（ct vs measured_trimmed）必须各留一条——它们回答不同问题：
+        // ct 档用于 D2 复评，trim 档用于 H1 判据。只按身份去重会把 trim 样本整条吞掉（已踩过）。
+        // 去重 = 身份 + 宽度 + 口径 + **触发源**：同块同 trigger 只留最后一次（覆盖写）。
+        // `trigger` 必须由调用方显式传入（无默认值）：禁止在 sampler 内部靠启发式猜——
+        // 猜出来的 trigger 比没有更糟，它会把"猜的值"伪装成"量过的值"。
+        // 五档：seed(首次播种，不进判据) / font / width / terminal / plaf / settle。
+        let dedupe = "\(identity)@\(Int(width.rounded()))@\(legacySource)@\(trigger)"
         lock.lock()
         guard !seen.contains(dedupe) else { lock.unlock(); return }
         if pending >= 200 { dropped += 1; lock.unlock(); return }
         // 前 30 条全采，之后 1/5
         if sampled >= fullSampleCount && sampled % throttleEvery != 0 { lock.unlock(); return }
-        seen.insert(dedupe)
+        _ = seen.insert(dedupe)
         pending += 1
         sampled += 1
         let seq = sampled
@@ -52,7 +59,10 @@ final class HeightSampler: @unchecked Sendable {
             HeightDiagnostics.shared.recordShadow(key: keyObj, fingerprint: fp,
                                                   old: legacy, new: r.height,
                                                   isStreaming: isStreaming, ms: r.ms,
-                                                  legacySource: legacySource)
+                                                  legacySource: legacySource,
+                                                  chars: attr.length,
+                                                  lines: attr.string.reduce(1) { $1 == "\n" ? $0 + 1 : $0 },
+                                                  trigger: trigger)
             self.lock.lock(); self.pending -= 1; self.lock.unlock()
             _ = seq
         }

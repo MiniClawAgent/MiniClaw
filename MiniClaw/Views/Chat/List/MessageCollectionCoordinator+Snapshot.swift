@@ -30,6 +30,13 @@ extension MessageCollectionView.Coordinator {
         /// 布局 `prepare()` 会读不到条目、落 `estimatedItemHeight`(200pt) 兜底 ⇒ 虚高帧 ⇒
         /// 手势期收缩被拒 ⇒ **拖动期大片空白**（真机量化 Σ928.6pt/38 格位）。
         /// 本函数只统一**实现**，不改变各调用点的时间位置。
+        /// [H1] trigger 由**调用方**按语义显式给出（不在 sampler 内部猜）：
+        /// `.all` = 首次/整表播种 → `seed`（不进判据）；其余（索引/新增项重播）算 `font`。
+        static func sampleTrigger(for scope: SeedScope) -> String {
+            if case .all = scope { return "seed" }
+            return "font"
+        }
+
         func seedHeights(_ scope: SeedScope, rows: [MessageListItem],
                          messages: [RenderMessage], width: CGFloat) {
             // [H2.5 诊断] 播种是否真的跑了、写了多少行
@@ -48,10 +55,14 @@ extension MessageCollectionView.Coordinator {
                           let attr = blk.cachedAttributedString, attr.length > 0,
                           let ck = Self.contentKey(for: it, messages: messages,
                                                    messageIndex: messageIndex, blockIndex: index) as String? else { continue }
-                    HeightSampler.shared.note(key: ck, width: width, attr: attr,
-                                              legacy: layout.cachedHeight(at: i) ?? 0,
-                                              legacySource: layout.debugHeightSource(at: i),
-                                              isStreaming: false)
+                    if case .assistantBlock(let smid, let sbid) = it {
+                        HeightSampler.shared.note(key: ck, identity: "\(smid.uuidString):\(sbid.uuidString)",
+                                                  width: width, attr: attr,
+                                                  legacy: layout.cachedHeight(at: i) ?? 0,
+                                                  legacySource: layout.debugHeightSource(at: i),
+                                                  isStreaming: false,
+                                                  trigger: Self.sampleTrigger(for: scope))
+                    }
                 }
                 }
             }
@@ -767,10 +778,11 @@ extension MessageCollectionView.Coordinator {
                         // [H1 · 2026-11-28 采样·终态] 流式结束后的实测写入，是 measured_trimmed 档的唯一来源。
                         if let attr = blk.cachedAttributedString, attr.length > 0 {
                             HeightSampler.shared.note(key: "t:\(mid.uuidString.prefix(8)):\(bid.uuidString.prefix(8))",
-                                                      width: textWidth, attr: attr,
-                                                      legacy: finalH,
-                                                      legacySource: "measured_trimmed",
-                                                      isStreaming: false)
+                                                  identity: "\(mid.uuidString):\(bid.uuidString)",
+                                                  width: textWidth, attr: attr,
+                                                  legacy: finalH,
+                                                  legacySource: "measured_trimmed",
+                                                  isStreaming: false, trigger: "terminal")
                         }
                         // [H1 · 2026-11-28 影子] 新口径旁路：只打日志，不改布局。
                         // 旧值 = 刚写入的 finalH（legacy 口径），新值 = RowMeasurer（usedRect+inset）。
