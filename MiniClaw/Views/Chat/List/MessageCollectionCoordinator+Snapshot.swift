@@ -1133,7 +1133,7 @@ extension MessageCollectionView.Coordinator {
             guard let layout = viewController?.messageListLayout else { return }
             layout.clearHeightCache()
             seedHeights(.all, rows: prevSnapshotIds, messages: snapshotMessages,
-                        width: viewController?.collectionView.bounds.width ?? 390, reason: .fontChange)
+                        width: viewController?.collectionView.bounds.width ?? 390, reason: .initialLoad)
             reconfigureVisibleCells()
             layout.invalidateLayout()
         }

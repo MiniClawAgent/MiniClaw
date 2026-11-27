@@ -914,7 +914,7 @@ extension MessageCollectionView {
             viewController?.messageListLayout?.onIndexHeightsPurged = { [weak self] in
                 guard let self,let cv = self.viewController?.collectionView else { return }
                 let msgs = self.snapshotMessages.isEmpty ? (self.vm?.messages ?? []) : self.snapshotMessages
-                self.seedHeights(.all,rows: self.prevSnapshotIds,messages: msgs,width: cv.bounds.width, reason: .initialLoad)
+                self.seedHeights(.all,rows: self.prevSnapshotIds,messages: msgs,width: cv.bounds.width, reason: .widthChange)
                 AppLogger.shared.info("[WidthPurge] 整表清空后重播种 rows=\(self.prevSnapshotIds.count)", category: "ChatList.Heights")
             }
 
