@@ -922,10 +922,8 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                 && contentKey.hasPrefix("b:")
             if !plannedTextBlock,
                let memo = layout.measuredHeight(forKey: contentKey,width: cvWidth) {
-                // [H3 搬家 · W5] 判定权已移交 `HeightPipeline.precalcDecision`（经 layout.precalcWriteAllowed）；
-                // 本条仅保留写入。若播种期出现"陈旧值挡住新值"，先看这里。
-                guard layout.precalcWriteAllowed(at: i) else { return }
-                layout.applyHeight(memo, source: .precalc, provenance: "precalc.memo",at: i)
+                // [H3 搬家 · W5] 判定 + 写入统一走 applyPrecalcIfAllowed（唯一入口）。
+                layout.applyPrecalcIfAllowed(memo, provenance: "precalc.memo", at: i)
                 return
             }
             // [2026-11-21 阶段 3] item 级学习高度：用户气泡/头/尾等无独立测量器的条目，
@@ -935,7 +933,8 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
             // [P3b] 终态正文块也纳入「实测优先」的播种：item 记忆里只存 PLAF 实测值（record 唯一入口），
             // 且写入前已过首屏对账 ⇒ 读取安全；随后 P3a 的对账仍会纠偏。
             if let learned = ItemHeightMemory.shared.height(forKey: contentKey, width: cvWidth) {
-                layout.applyHeight(learned, source: .precalc, provenance: "item.memo", at: i)
+                // [H3 搬家 · W6] 判定 + 写入统一走 applyPrecalcIfAllowed（唯一入口）。
+                layout.applyPrecalcIfAllowed(learned, provenance: "item.memo", at: i)
                 return
             }
 
@@ -1058,11 +1057,8 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                                     height: height, key: uKey, width: Int(textWidth), grade: .ct)  // S3.1：ctFramesetterHeight + 8
                             }
                         }
-                        // [H3 搬家 · W2] 判定权已移交 `HeightPipeline.precalcDecision`（经 layout.precalcWriteAllowed）；
-                        // 本条仅保留写入。若首帧占位异常，先看这里。
-                        if layout.precalcWriteAllowed(at: i) {
-                            layout.applyHeight(height+SelfSizingCell.assistantBlockVerticalChrome, source: .precalc, provenance: "precalc.ct",at: i)
-                        }
+                        // [H3 搬家 · W2] 判定 + 写入统一走 applyPrecalcIfAllowed（唯一入口，漏不了 guard）。
+                        layout.applyPrecalcIfAllowed(height+SelfSizingCell.assistantBlockVerticalChrome, provenance: "precalc.ct", at: i)
                         // [H1 · 2026-11-28 影子·播种面] 与终态打点同一套口径，扩大样本面：
                         // 进入会话即可拿到一批 (legacy precalc vs 新口径) 对比，不用等用户逐条发消息。
                         if let attr = block.cachedAttributedString, attr.length > 0 {

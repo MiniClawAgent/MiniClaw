@@ -322,6 +322,38 @@ final class HeightPipelineTests: XCTestCase {
         XCTAssertEqual(run(existing: .measured, newSource: .estimated, stale: true, key: "b:c5"), 120)
     }
 
+    // MARK: - 接线测试：applyPrecalcIfAllowed（W2/W5 的唯一入口）
+
+    /// 接线-1：已有更高 source 的条目时，precalc 入口不得覆盖。
+    /// 删掉入口里的 guard 后本用例必须变红——它守的是"调用点真的去问了"。
+    @MainActor
+    func testWiring_PrecalcEntryRejectsLowerSource() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:w1", at: 0)
+        layout.applyHeight(300, source: .measured, provenance: "terminal.unifiedCache", at: 0)
+
+        let applied = layout.applyPrecalcIfAllowed(120, provenance: "precalc.ct", at: 0)
+        XCTAssertFalse(applied, "更高 source 存在时入口应拒绝")
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300)
+    }
+
+    /// 接线-2：条目已陈旧（内容变了）时，允许覆盖。
+    // 注意：本用例是正向用例（验证放行），不具备"删 guard 会红"的反向能力。
+    // 反向能力由 testWiring_PrecalcEntryRejectsLowerSource 提供。
+    @MainActor
+    func testWiring_PrecalcEntryAllowsWhenStale() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:w2", at: 0)
+        layout.applyHeight(300, source: .measured, provenance: "terminal.unifiedCache", at: 0)
+        layout.setContentKey("b:w2-changed", at: 0)   // 内容变了 ⇒ 条目陈旧
+
+        let applied = layout.applyPrecalcIfAllowed(120, provenance: "precalc.ct", at: 0)
+        XCTAssertTrue(applied, "陈旧条目应允许覆盖")
+        XCTAssertEqual(layout.cachedHeight(at: 0), 120)
+    }
+
 }
 
 private extension HeightPipeline.Decision {
