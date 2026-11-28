@@ -32,6 +32,15 @@ extension MessageListLayout {
                                               isStale: isStaleEntry(at: index))
     }
 
+    /// [H3] 终态（`.final`）写入入口：**纯漏斗，不含 rank 守卫**。
+    ///
+    /// 为什么没有 guard：`.measured` 是 rank 最高的来源（3），对任何低 source 本就放行；
+    /// 真正的保护是 ① `terminalAuthority`（同内容不许被非终态改矮），本步不动它。
+    /// 因此这里**不产生新的保护**，只把"终态写入"收敛到一个入口，便于后续把 ① 迁进 pipeline。
+    func applyFinalIfAllowed(_ height: CGFloat, provenance: String, at index: Int) {
+        applyHeight(height, source: .measured, provenance: provenance, at: index)
+    }
+
     /// 与 `setEntry` 内部 `rank` 闭包同构（measured 3 / precalc 2 / estimated 1）
     static func rankOf(_ s: HeightSource) -> Int {
         s == .measured ? 3 : s == .precalc ? 2 : 1

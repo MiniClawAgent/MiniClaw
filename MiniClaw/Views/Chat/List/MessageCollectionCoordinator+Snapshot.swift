@@ -793,9 +793,11 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                         let finalH = (remeasured ?? uH) + 4
                         // [P3] 终态重测 = 精确测量 ⇒ 按 `.measured` 写，并带 `terminal.` 前缀：
                         // 写入口据此把它当**权威值**，同内容的旧实测不得再把它改矮。
-                        layout.applyHeight(finalH, source: .measured,
-                                           provenance: remeasured == nil ? "terminal.unifiedCache" : "terminal.tailRemeasure",
-                                           at: j)
+                        // [H3 搬家 · W3] 终态写入收敛到 applyFinalIfAllowed（纯漏斗，无 rank 守卫；
+                        // 真保护仍是 ① terminalAuthority）
+                        layout.applyFinalIfAllowed(finalH,
+                                                   provenance: remeasured == nil ? "terminal.unifiedCache" : "terminal.tailRemeasure",
+                                                   at: j)
                         // [H1 · 2026-11-28 采样·终态] 流式结束后的实测写入，是 measured_trimmed 档的唯一来源。
                         if let attr = blk.cachedAttributedString, attr.length > 0 {
                             HeightSampler.shared.note(key: "t:\(mid.uuidString.prefix(8)):\(bid.uuidString.prefix(8))",

@@ -354,6 +354,18 @@ final class HeightPipelineTests: XCTestCase {
         XCTAssertEqual(layout.cachedHeight(at: 0), 120)
     }
 
+    /// W3/W4（终态）的方向与前三条相反：终态是真值源，应当被允许覆盖低 source，
+    /// 且允许"变矮"（收缩是正常结果）。
+    @MainActor
+    func testFinalWrite_AlwaysAllowedOverLowerSource() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:fin1", at: 0)
+        layout.applyHeight(200, source: .precalc, provenance: "precalc.ct", at: 0)
+        layout.applyHeight(120, source: .measured, provenance: "terminal.unifiedCache", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 120, "终态覆盖低 source 且收缩应放行")
+    }
+
 }
 
 private extension HeightPipeline.Decision {
