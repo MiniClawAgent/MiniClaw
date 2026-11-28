@@ -1055,7 +1055,11 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                                     height: height, key: uKey, width: Int(textWidth), grade: .ct)  // S3.1：ctFramesetterHeight + 8
                             }
                         }
-                        layout.applyHeight(height+SelfSizingCell.assistantBlockVerticalChrome, source: .precalc, provenance: "precalc.ct",at: i)
+                        // [H3 搬家 · W2] 判定权已移交 `HeightPipeline.precalcDecision`（经 layout.precalcWriteAllowed）；
+                        // 本条仅保留写入。若首帧占位异常，先看这里。
+                        if layout.precalcWriteAllowed(at: i) {
+                            layout.applyHeight(height+SelfSizingCell.assistantBlockVerticalChrome, source: .precalc, provenance: "precalc.ct",at: i)
+                        }
                         // [H1 · 2026-11-28 影子·播种面] 与终态打点同一套口径，扩大样本面：
                         // 进入会话即可拿到一批 (legacy precalc vs 新口径) 对比，不用等用户逐条发消息。
                         if let attr = block.cachedAttributedString, attr.length > 0 {
