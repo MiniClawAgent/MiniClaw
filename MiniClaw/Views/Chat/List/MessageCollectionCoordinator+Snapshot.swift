@@ -907,7 +907,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                 let block = blockIndex?[bid]
                     ?? messages.first(where: { $0.id == mid })?.blocks.first(where: { $0.id == bid })
                 if let block, block.kind == .text, !block.hasVisibleText {
-                    layout.applyHeight(0, source: .estimated, provenance: "est.invisible", at: i)
+                    layout.applyIfAllowed(0, source: .estimated, provenance: "est.invisible", at: i)
                     return
                 }
             }
@@ -988,7 +988,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                 // 这些行在渲染上是空视图；但播种仍按块类型给了 36pt ⇒ 每颗球下面
                 // 垫一条空白，松手重测归零才收起（真机日志 16:31:25 rows 3/4 h=36/estimated）。
                 if block.toolStatus != nil {
-                    layout.applyHeight(0, source: .estimated, provenance: "est.inlineBadge", at: i)
+                    layout.applyIfAllowed(0, source: .estimated, provenance: "est.inlineBadge", at: i)
                     return
                 }
 
@@ -998,7 +998,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                     // 但旧逻辑仍给 36~40pt 估算高度 ⇒ 每块留一条 20–40pt 空白，多个叠起来就是
                     // 真机看到的「大片空白」。这类块高度必须归零。
                     if !block.hasVisibleText {
-                        layout.applyHeight(0, source: .estimated, provenance: "est.invisible", at: i)
+                        layout.applyIfAllowed(0, source: .estimated, provenance: "est.invisible", at: i)
                         return
                     }
                     // [2026-11-21 阶段 2] 优先用测量服务的落盘高度：与屏上渲染同源、
@@ -1091,7 +1091,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                         }
                         #endif
                     } else if block.content.isEmpty {
-                        layout.applyHeight(0, source: .estimated, provenance: "est.literal0",at: i)
+                        layout.applyIfAllowed(0, source: .estimated, provenance: "est.literal0",at: i)
                     } else {
                         let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
                         layout.applyIfAllowed(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)

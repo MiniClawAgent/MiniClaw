@@ -381,6 +381,17 @@ final class HeightPipelineTests: XCTestCase {
         XCTAssertEqual(layout.cachedHeight(at: 0), 300)
     }
 
+    /// W9 特有：**无旧条目**时写 0 必须放行（结构性零，不是"降级"）。
+    @MainActor
+    func testWiring_ZeroHeightAllowedOnFreshRow() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:w9", at: 0)
+        let applied = layout.applyIfAllowed(0, source: .estimated, provenance: "est.invisible", at: 0)
+        XCTAssertTrue(applied, "无旧条目时写 0 应放行")
+        XCTAssertEqual(layout.cachedHeight(at: 0), 0)
+    }
+
 }
 
 private extension HeightPipeline.Decision {
