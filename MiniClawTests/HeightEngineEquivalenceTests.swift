@@ -161,6 +161,47 @@ final class HeightPipelineTests: XCTestCase {
         XCTAssertTrue(r.height.isFinite && r.height > 0)
         XCTAssertGreaterThan(r.lineCount, 0)
     }
+    // MARK: - D7 判定实验（terminalAuthority 是否可删）
+
+    /// 实验 1：同指纹下，终态 `.final` 之后写 seed（更大 / 更小各一次）应被拒。
+    @MainActor
+    func testD7_TerminalAuthorityBlocksSeedWrites() {
+        let layout = MessageListLayout()
+        let msg = UUID(), blk = UUID()
+        layout.setOrder([.assistantBlock(msg, blk)])
+        layout.setContentKey("b:d7:1", at: 0)
+
+        // 终态实测
+        layout.applyHeight(300, source: .measured, provenance: "terminal.unifiedCache", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300)
+
+        // seed 写小值 → 应被拒（防裁字）
+        layout.applyHeight(200, source: .precalc, provenance: "precalc.ct", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300, "终态后 seed 写小值必须被拒")
+
+        // seed 写大值 → 也应被拒（该闸门不接受任何非终态通道改写）
+        layout.applyHeight(400, source: .precalc, provenance: "precalc.ct", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300, "终态后 seed 写大值同样被拒")
+    }
+
+    /// 实验 2：`clearHeightCache()` 之后重新 seed，终态权威是否仍生效。
+    @MainActor
+    func testD7_TerminalAuthoritySurvivesClearHeightCache() {
+        let layout = MessageListLayout()
+        let msg = UUID(), blk = UUID()
+        layout.setOrder([.assistantBlock(msg, blk)])
+        layout.setContentKey("b:d7:2", at: 0)
+
+        layout.applyHeight(300, source: .measured, provenance: "terminal.unifiedCache", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300)
+
+        layout.clearHeightCache()                       // 清条目（权威表不清）
+        layout.applyHeight(100, source: .precalc, provenance: "precalc.ct", at: 0)
+
+        // 若权威仍在 ⇒ 仍为 300；若失效 ⇒ 100
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300, "clearHeightCache 后终态权威应仍生效（否则 D7 判定不同）")
+    }
+
 }
 
 private extension HeightPipeline.Decision {
