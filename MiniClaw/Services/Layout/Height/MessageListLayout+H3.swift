@@ -16,20 +16,34 @@
 import UIKit
 
 extension MessageListLayout {
-    /// 判定 + 写入一步到位。返回是否真的写入。
+    /// **通用写入口**（2026-11-28 泛化）：`.measured` 直接放行（终态是真值），
+    /// 其余来源统一过 rank 判定。所有非终态写入都应走这里，避免再长出第二个入口。
     @discardableResult
-    func applyPrecalcIfAllowed(_ height: CGFloat, provenance: String, at index: Int) -> Bool {
-        guard precalcWriteAllowed(at: index) else { return false }
-        applyHeight(height, source: .precalc, provenance: provenance, at: index)
+    func applyIfAllowed(_ height: CGFloat, source: HeightSource, provenance: String, at index: Int) -> Bool {
+        guard source == .measured || writeAllowed(source, at: index) else { return false }
+        applyHeight(height, source: source, provenance: provenance, at: index)
         return true
     }
 
-    /// 判定权入口：交给 `HeightPipeline.precalcDecision`（搬家期委托 RankGate）
-    func precalcWriteAllowed(at index: Int) -> Bool {
+    /// 兼容旧调用点：等价于 `applyIfAllowed(..., source: .precalc, ...)`
+    @discardableResult
+    func applyPrecalcIfAllowed(_ height: CGFloat, provenance: String, at index: Int) -> Bool {
+        applyIfAllowed(height, source: .precalc, provenance: provenance, at: index)
+    }
+
+    /// 判定权入口（通用）：`newRank` 必须是**本次写入的真实 source 等级**。
+    /// 2026-11-28 修：此前硬编码 `rankOf(.precalc)`，导致 `.estimated` 被当 2 级放行
+    /// （被 testWiring_EstimatedRejectedByHigherSource 抓到）。
+    func writeAllowed(_ source: HeightSource, at index: Int) -> Bool {
         let existingRank = currentEntry(at: index).map { Self.rankOf($0.source) }
         return HeightPipeline.precalcDecision(existingRank: existingRank,
-                                              newRank: Self.rankOf(.precalc),
+                                              newRank: Self.rankOf(source),
                                               isStale: isStaleEntry(at: index))
+    }
+
+    /// 兼容旧调用点：等价于 `writeAllowed(.precalc, at:)`
+    func precalcWriteAllowed(at index: Int) -> Bool {
+        writeAllowed(.precalc, at: index)
     }
 
     /// [H3] 终态（`.final`）写入入口：**纯漏斗，不含 rank 守卫**。
@@ -38,7 +52,7 @@ extension MessageListLayout {
     /// 真正的保护是 ① `terminalAuthority`（同内容不许被非终态改矮），本步不动它。
     /// 因此这里**不产生新的保护**，只把"终态写入"收敛到一个入口，便于后续把 ① 迁进 pipeline。
     func applyFinalIfAllowed(_ height: CGFloat, provenance: String, at index: Int) {
-        applyHeight(height, source: .measured, provenance: provenance, at: index)
+        applyIfAllowed(height, source: .measured, provenance: provenance, at: index)
     }
 
     /// 与 `setEntry` 内部 `rank` 闭包同构（measured 3 / precalc 2 / estimated 1）

@@ -366,6 +366,21 @@ final class HeightPipelineTests: XCTestCase {
         XCTAssertEqual(layout.cachedHeight(at: 0), 120, "终态覆盖低 source 且收缩应放行")
     }
 
+    /// 接线-3：通用入口对 `.estimated` 同样守 rank —— 有 `.precalc` 300 时 estimated 120 被拒。
+    /// 删掉入口内的 guard 后本用例必须变红（覆盖 `.estimated` 分支）。
+    @MainActor
+    func testWiring_EstimatedRejectedByHigherSource() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:w3est", at: 0)
+        layout.applyHeight(300, source: .precalc, provenance: "precalc.ct", at: 0)
+
+        let applied = layout.applyIfAllowed(120, source: .estimated,
+                                            provenance: "est.estimatedItemHeight", at: 0)
+        XCTAssertFalse(applied, "estimated 低于 precalc 时应被拒")
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300)
+    }
+
 }
 
 private extension HeightPipeline.Decision {

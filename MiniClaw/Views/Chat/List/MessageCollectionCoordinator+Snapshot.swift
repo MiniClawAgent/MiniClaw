@@ -957,7 +957,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                 // Prominent banners (error/resume) measure
                 // ~44-56pt; quiet status row / replying indicator
                 // ~18pt; empty footer ~0-4pt.
-                layout.applyHeight(footerEstimate, source: .estimated, provenance: "est.footer",at: i)
+                layout.applyIfAllowed(footerEstimate, source: .estimated, provenance: "est.footer",at: i)
 
             case .assistantBlock(let msgId,let blockId):
                 // [2026-09-13 P3·失败必须显式] 原先这两处是**静默 `return`**：查不到消息、或消息里
@@ -972,14 +972,14 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                 // 故仍可能给出该块类型的真实量级；彻底查不到时退 44pts 保守值。最坏也比"无条目 ⇒ 类型常量"好。
                 guard let msgIdx = messageIndex[msgId],msgIdx<messages.count else {
                     let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
-                    layout.applyHeight(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
+                    layout.applyIfAllowed(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
                     AppLogger.shared.info("[Seed] messageIndex 无 \(msgId.uuidString.prefix(8)) → 兜底估高 \(Int(est))pt idx=\(i) reseed=\(isReseed ? 1 : 0)（原为静默留空 ⇒ 该格位无高度条目，prepare 退到块间通用常量）", category: "ChatList.Heights")
                     return
                 }
                 let msg = messages[msgIdx]
                 guard let block = msg.blocks.first(where: { $0.id == blockId }) else {
                     let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
-                    layout.applyHeight(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
+                    layout.applyIfAllowed(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
                     AppLogger.shared.info("[Seed] 消息 \(msgId.uuidString.prefix(8)) 无块 \(blockId.uuidString.prefix(8)) → 兜底估高 \(Int(est))pt idx=\(i) reseed=\(isReseed ? 1 : 0)", category: "ChatList.Heights")
                     return
                 }
@@ -1094,11 +1094,11 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                         layout.applyHeight(0, source: .estimated, provenance: "est.literal0",at: i)
                     } else {
                         let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
-                        layout.applyHeight(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
+                        layout.applyIfAllowed(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
                     }
                 case .thinking:
                     let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
-                    layout.applyHeight(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
+                    layout.applyIfAllowed(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
                 // [Stage 1 · R7] 工具类兜底表已收口到 `AssistantBlockKind.seedFallbackHeight`
                 //（唯一定义见 RenderModels.swift）—— 与 `estimateItemHeight` 共用同一张表，
                 // 此前两处各自维护同一组常量。等价性：四个返回值与原值逐字相同
@@ -1145,7 +1145,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                     }
                 } else {
                     let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
-                    layout.applyHeight(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
+                    layout.applyIfAllowed(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
                 }
             }
         }
