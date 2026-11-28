@@ -54,13 +54,18 @@ extension MessageCollectionView.Coordinator {
                     // 会话 token：换会话/换内容即变化，用于丢弃过期 payload（防止 A 会话写进 B）
                     let token = "\(messages.count):\(messages.first?.id.uuidString ?? "-")"
                     HeightFillQueue.shared.setSessionToken(token)
+                    var bCount = 0, bAttr = 0, bNoAttr = 0
                     var payloads: [HeightFillQueue.Payload] = []
                     payloads.reserveCapacity(rows.count)
                     for (i, it) in rows.enumerated() {
+                        if case .assistantBlock = it { bCount += 1 }
                         guard case .assistantBlock(let smid, let sbid) = it,
-                              let blk = blockIndex[sbid], blk.kind == .text,
-                              let attr = blk.cachedAttributedString, attr.length > 0,
-                              let ck = Self.contentKey(for: it, messages: messages,
+                              let blk = blockIndex[sbid], blk.kind == .text else { continue }
+                        guard let attr = blk.cachedAttributedString, attr.length > 0 else { bNoAttr += 1; continue }
+                        bAttr += 1
+                        // 注：layout 的 contentKey 在 defer 时刻可能尚未填充（实测 blocks=0），
+                        // 故仍用计算键；两者格式是否一致是 J0 待查项（engine 4/10 疑由此）。
+                        guard let ck = Self.contentKey(for: it, messages: messages,
                                                        messageIndex: messageIndex, blockIndex: blockIndex) as String? else { continue }
                         var params = HeightLayoutParams()
                         params.chrome = RowStyle.chrome(for: .assistantText)
@@ -78,7 +83,12 @@ extension MessageCollectionView.Coordinator {
                                                   legacySource: layout.debugHeightSource(at: i),
                                                   isStreaming: false, trigger: reason.trigger)
                     }
-                    HeightFillQueue.shared.fill(payloads)
+                    // 同 (contentKey, width) 只测一次：同内容同宽度高度必然相同（缓存应有的样子）
+                    var uniq: [HeightItemKey: HeightFillQueue.Payload] = [:]
+                    for pl in payloads { uniq[pl.key] = pl }
+                    HeightFillQueue.shared.fill(Array(uniq.values))
+                    AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) noAttr=\(bNoAttr) blocks=\(payloads.count) uniqueKeys=\(uniq.count) scope=\(scope) reason=\(reason.rawValue)",
+                                          category: "Cache", subsystem: "Height")
                 }
             }
         }

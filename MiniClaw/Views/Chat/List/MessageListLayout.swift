@@ -116,13 +116,19 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     /// [H2 · J0] 探测 store 是否有值，累计耗时；返回 1/0 便于直接累加。
     private static func probeStore(_ k: String, width: CGFloat, ms: inout Double,
-                                   engine: inout Int, mirror: inout Int) {
+                                   engine: inout Int, mirror: inout Int,
+                                   byKind: inout [String: Int]) {
         let ts = CACurrentMediaTime()
         let src = RowHeightStore.shared.sourceOf(key: HeightItemKey(item: k, widthKey: Int(width.rounded())))
+        // 注意：这里只能统计总数，按类型的分档在 store 命中分支累积
         ms += (CACurrentMediaTime() - ts) * 1000
         guard let src else { return }
-        if src == .engine { engine += 1 } else { mirror += 1 }
+        if src == .engine { engine += 1; byKind[String(k.prefix(1)), default: 0] += 1 } else { mirror += 1 }
     }
+
+    /// [H2] 供填充通道取**与 prepare 完全相同**的内容键，避免两套键格式不一致
+    /// （否则填充写进去的 engine 键在 prepare 侧查不到，J0 永远是假数）。
+    public func contentKeyForRow(at index: Int) -> String? { contentKey(at: index) }
 
     private func contentKey(at index: Int) -> String? {
         guard let item = rowItem(at: index) else { return nil }
@@ -289,7 +295,11 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 使 H2 的"读切换"可以在同一份数据上做等价性验证（不改任何行为）。
         if let k = key, let cv = collectionView, cv.bounds.width > 0 {
             HeightBridge.mirror(itemKey: k, width: cv.bounds.width, height: height,
-                                source: RowHeightSource(rawValue: source == .measured ? 3 : source == .precalc ? 2 : 0) ?? .estimated,
+                                // [H2 · J0 修正] 镜像写入**不得标 .engine**：.engine 的语义是
+                                // "新测量链（RowMeasurer）产出"。若把 legacy 的 measured 也标成 .engine，
+                                // J0 的 engine==items 会被镜像灌满 → 又是同义反复。
+                                // 镜像一律降一档为 .prewarm（rank 低于 ct/engine，会被填充链覆盖）。
+                                source: .prewarm,
                                 cause: .seed, contentKey: k)
         }
         if isTerminalWrite, let key {
@@ -381,6 +391,7 @@ public final class MessageListLayout: UICollectionViewLayout {
         var storeFilled = 0
         var storeEngine = 0
         var storeMirror = 0
+        var engineByKind: [String: Int] = [:]
         var storeReadMS = 0.0
         super.prepare()
         guard let cv = collectionView else { return }
@@ -430,13 +441,16 @@ public final class MessageListLayout: UICollectionViewLayout {
             }() {
                 h = rec.committed
                 storeFilled += 1
-                if rec.source == .engine { storeEngine += 1 } else { storeMirror += 1 }
+                if rec.source == .engine {
+                    storeEngine += 1
+                    engineByKind[String(k.prefix(1)), default: 0] += 1
+                } else { storeMirror += 1 }
                 if let l = legacyHeight {
                     HeightBridge.noteEquivalence(itemKey: k, width: width, legacy: l, stored: rec.committed)
                 }
             } else if let e = legacyHeight {
                 h = e
-                if let k = key { Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror) }
+                if let k = key { Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind) }
                 // [2026-09-12 兜底对「条目丢失」免疫] 顺手记住「该内容键上次的真实高度」。
                 // 为什么必须这样兜底：条目是**按 index** 存的，而 `remapHeights`
                 // 按 item 身份重建时会丢掉未匹配 index 的条目（真机实录同一会话两种形态交替：
@@ -445,7 +459,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // 即使条目丢了也不会回落到 200 那种 6 倍误差的常量。
             // 注：原「按键记忆 lastHeightByKey」一层已于 2026-09-13 删除（全库无写入点 ⇒ 分支恒不执行）。
             } else if let k = key, let memo = peekMeasuredHeight(forKey: k, width: width) {
-                Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror)
+                Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind)
                 // [2026-09-13 顶部抖动根因] 再退一层到**进程级实测 memo**（同源、按键）。
                 // 真机实录：拖动期 `flow=[w:200, h:28, …]` / 停手 `flow=[w:118, h:25, …]`，
                 // 顶部两项差 **82pt** —— 肉眼就是"顶部用户消息与 AI 回复在抖"。
@@ -454,7 +468,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 h = memo
             } else {
                 // [H2 · 2026-11-28 可见兜底] 常量兜底保留，但必须计数 + 打日志（不许静默）。
-                if let k = key { Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror) }
+                if let k = key { Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind) }
                 RowHeightStore.shared.noteFallback()
                 #if DEBUG
                 AppLogger.shared.info("[HeightFallback] idx=\(i) key=\(key ?? "-") — 无条目、无 memo，用类型常量",
@@ -520,10 +534,11 @@ public final class MessageListLayout: UICollectionViewLayout {
             }
             lastLoggedContentSize = totalHeight
             lastLoggedFrameHash = h
-            AppLogger.shared.info(String(format: "[HeightStore] items=%d engine=%d mirror=%d missing=%d ms=%.2f path=%@",
+            let kindStr = ["b", "h", "f", "t", "a", "o"].map { "\($0)=\(engineByKind[$0] ?? 0)" }.joined(separator: " ")
+            AppLogger.shared.info(String(format: "[HeightStore] items=%d engine=%d mirror=%d missing=%d ms=%.2f path=%@ byKind: %@",
                                          storeItems, storeEngine, storeMirror,
                                          max(0, storeItems - storeEngine - storeMirror),
-                                         storeReadMS, HeightReadSwitch.enabled ? "store" : "legacy"),
+                                         storeReadMS, HeightReadSwitch.enabled ? "store" : "legacy", kindStr),
                                   category: "Cache", subsystem: "Height")
             AppLogger.shared.info(String(format: "[HeightLayout] cs=%.1f frames=%04x n=%d read=%@",
                                          totalHeight, UInt16(truncatingIfNeeded: h),

@@ -41,7 +41,8 @@ final class HeightFillQueue: @unchecked Sendable {
     private let maxDepth = 2000          // 远超单会话行数；触顶按 dropped 计数并打日志
 
     // 计数（供 J0 与验证脚本使用）
-    private(set) var enqueued = 0
+    private(set) var enqueued = 0        // 累计入队（去重后）
+    private(set) var lastBatch = 0
     private(set) var filled = 0
     private(set) var failed = 0
     private(set) var staleDropped = 0
@@ -57,6 +58,7 @@ final class HeightFillQueue: @unchecked Sendable {
         guard !items.isEmpty else { return }
         lock.lock()
         enqueued += items.count
+        lastBatch = items.count
         if pending + items.count > maxDepth {
             let keep = max(0, maxDepth - pending)
             let dropped = items.count - keep
@@ -77,6 +79,7 @@ final class HeightFillQueue: @unchecked Sendable {
     private func submit(_ items: [Payload]) {
         queue.async { [weak self] in
             guard let self else { return }
+            let t0 = CACurrentMediaTime()
             for p in items {
                 self.consume(p)
                 self.lock.lock()
@@ -85,7 +88,12 @@ final class HeightFillQueue: @unchecked Sendable {
                 let snap = self.snapshot
                 self.lock.unlock()
                 if done {
-                    AppLogger.shared.info("[HeightFill] \(snap)", category: "Cache", subsystem: "Height")
+                    let ms = (CACurrentMediaTime() - t0) * 1000
+                    AppLogger.shared.info(String(format: "[HeightFill] batch=%d totalEnqueued=%d filled=%d failed=%d stale=%d overflow=%d ms=%.0f perRow=%.2f",
+                                                 items.count, self.enqueued, self.filled, self.failed,
+                                                 self.staleDropped, self.overflowDropped,
+                                                 ms, ms / Double(max(1, items.count))),
+                                          category: "Cache", subsystem: "Height")
                 }
             }
         }
