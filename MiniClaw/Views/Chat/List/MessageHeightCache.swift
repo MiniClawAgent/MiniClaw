@@ -33,6 +33,9 @@ final class MessageHeightCache {
 
     enum Source: String, Comparable {
         case estimated, precalc, measured
+
+        /// 供 RankGate 使用的等级值（与下方 `rank` 同源）
+        var rankValue: Int { rank }
         private var rank: Int {
             switch self {
             case .estimated: return 1
@@ -109,8 +112,10 @@ final class MessageHeightCache {
     ) -> Bool {
         guard height.isFinite, height >= 0 else { return false }
         guard let item = item(at: index) else { return false }
-        if let existing = byItem[item], !isStale(existing, current: contentKey),
-           existing.source > source {
+        // [H3 · 闸门②] 同一实现（RankGate）；本处 rank 用的是 Cache.Source 的序
+        let existingRank = byItem[item].map { $0.source.rankValue }
+        if RankGate.allowsWrite(existingRank: existingRank, newRank: source.rankValue,
+                                isStale: byItem[item].map { isStale($0, current: contentKey) } ?? true) == false {
             return false
         }
         byItem[item] = Entry(height: height, source: source, cause: cause, contentKey: contentKey, provenance: provenance)

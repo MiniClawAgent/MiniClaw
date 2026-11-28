@@ -71,3 +71,20 @@ final class HeightPipeline: @unchecked Sendable {
         store.promoteCandidates()
     }
 }
+
+// MARK: - 闸门②：rank 守卫（2026-11-28 收敛为唯一实现）
+
+/// 闸门② 的**唯一实现**。此前它在两处各写了一遍：
+/// `MessageListLayout.setEntry`（按 HeightSource 比 rank）与
+/// `MessageHeightCache.set`（按 Cache.Source 比 rank）——删一处等于没删，行为随调用路径漂移。
+/// 现在两处都调这里，语义只有一份。
+enum RankGate {
+    /// - Parameters:
+    ///   - existingRank: 现有条目的等级（无条目传 nil）
+    ///   - newRank: 本次写入的等级
+    ///   - isStale: 现有条目是否已过期（内容变了 ⇒ 等级不设防）
+    static func allowsWrite(existingRank: Int?, newRank: Int, isStale: Bool) -> Bool {
+        guard let old = existingRank, !isStale else { return true }   // 无条目 / 已过期 ⇒ 放行
+        return newRank >= old                                          // 同等级或更高才可写
+    }
+}

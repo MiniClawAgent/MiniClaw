@@ -223,14 +223,51 @@ final class HeightPipelineTests: XCTestCase {
     /// 反向验证发现：原实现删掉闸门② 后仍绿 ⇒ 该路径没到达 rank 判断，是恒真断言。
     /// 重写要求：构造必须真正落到 setEntry 的 rank 分支，并先证明"删掉闸门会红"。
     @MainActor
-    func testGate2_PrecalcBeatsEstimated() throws {
-        throw XCTSkip("待写：需要一条能红的构造（原实现删掉闸门②仍绿，属恒真断言）")
+    func testGate2_LowSourceAfterHigh_Rejected() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:g2:a", at: 0)
+        layout.applyHeight(300, source: .precalc, provenance: "precalc.ct", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300)
+        layout.applyHeight(120, source: .estimated, provenance: "est.estimatedItemHeight", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300, "低 source 后写必须被拒（闸门②）")
     }
 
     /// ②-3（**骨架，未实现**）：高 rank 覆盖低 rank 属放行行为，删不删闸门都绿，不能当守门用例。
     @MainActor
-    func testGate2_MeasuredOverridesEstimated() throws {
-        throw XCTSkip("待写：正向放行断言恒真，需改为'闸门拦住了什么'的构造")
+    func testGate2_LowSourceWritesLarger_Rejected() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:g2:b", at: 0)
+        layout.applyHeight(200, source: .precalc, provenance: "precalc.ct", at: 0)
+        layout.applyHeight(400, source: .estimated, provenance: "est.estimatedItemHeight", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 200, "低 source 写更大值也必须被拒（不是只防裁字）")
+    }
+
+    /// ④ 的现状记录（2026-11-28 08:20 实测）：同 source 的变矮**没有被拒**。
+    /// 说明"同档只允许增"这条在 `.precalc` 路径上并不生效——要么从未实现，要么只对特定路径开。
+    /// 这条断言的是**真实行为**，等 H3 给 ④ 定性后再改。
+    @MainActor
+    func testGate4_SameSourceShrink_CurrentlyAccepted() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:g2:c", at: 0)
+        layout.applyHeight(200, source: .precalc, provenance: "precalc.ct", at: 0)
+        layout.applyHeight(150, source: .precalc, provenance: "precalc.ct", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 150, "实测：同 source 变矮被接受（④ 未在此路径生效）")
+        layout.applyHeight(250, source: .precalc, provenance: "precalc.ct", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 250, "同 source 变高应放行")
+    }
+
+    /// 闸门②在 **cache 直写路径**上的守卫（绕过 layout），保证两条路径都有网。
+    @MainActor
+    func testGate2_CacheDirectRejectsLowerSource() {
+        let cache = MessageHeightCache()
+        cache.setOrder([.assistantBlock(UUID(), UUID())])
+        cache.set(height: 300, source: .measured, contentKey: "k", at: 0)
+        XCTAssertEqual(cache.height(at: 0), 300)
+        cache.set(height: 120, source: .estimated, contentKey: "k", at: 0)
+        XCTAssertEqual(cache.height(at: 0), 300, "cache 直写低 source 也必须被拒")
     }
 
 }

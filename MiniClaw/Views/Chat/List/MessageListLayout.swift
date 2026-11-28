@@ -301,8 +301,10 @@ public final class MessageListLayout: UICollectionViewLayout {
             RenderHealth.shared.noteWriteRejected(streamingShrink: false)
             return false
         }
-        if let existing = currentEntry(at: index), !isStaleEntry(at: index),
-           rank(existing.source) > rank(source) {
+        // [H3 · 闸门②] 收敛到唯一实现 RankGate.allowsWrite（原为两份各自实现）
+        let existingRank = currentEntry(at: index).map { rank($0.source) }
+        if !RankGate.allowsWrite(existingRank: existingRank, newRank: rank(source),
+                                 isStale: isStaleEntry(at: index)) {
             RenderHealth.shared.noteWriteRejected(streamingShrink: false)
             return false
         }
