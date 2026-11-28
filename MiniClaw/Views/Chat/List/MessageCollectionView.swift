@@ -663,7 +663,7 @@ extension MessageCollectionView {
                 let est = Self.estimateItemHeight(item,messages: messages,
                                                   width: viewController?.collectionView.bounds.width ?? 390,
                                                   allowRenderBubble: false)
-                layout.applyHeight(est, source: .estimated, provenance: "est.estimateItemHeight(滚动路径)",at: indexPath.item)
+                layout.applyIfAllowed(est, source: .estimated, provenance: "est.estimateItemHeight(滚动路径)",at: indexPath.item)
             }
         }
 

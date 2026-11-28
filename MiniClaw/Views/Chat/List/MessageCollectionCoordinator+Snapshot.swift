@@ -740,7 +740,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                                 ? Self.measureAttributedStringHeight($0, width: textWidth) : nil
                         }
                         layout.invalidateHeight(at: j, memo: .indexOnly)
-                        layout.applyHeight(
+                        layout.applyIfAllowed(
                             (remeasured ?? uH) + 4,
                             source: .precalc,
                             provenance: remeasured == nil ? "precalc.unifiedCache" : "precalc.tailHitRemeasure",
@@ -949,7 +949,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                 //   `h(header) 帧28.0 / 条目25.5 / PLAF成型25.7`
                 // ⇒ **帧停在 28**、条目已是 25.5，而**后写的那个不会刷新帧** ⇒ 屏上留 2.3pt 空白。
                 // 收口：header 只由 `estimateItemHeight` 这一个生产者产出（其 25.5 由视图度量推导）。
-                layout.applyHeight(
+                layout.applyIfAllowed(
                     Self.estimateItemHeight(item,messages: messages,width: cvWidth),
                     source: .estimated, provenance: "est.estimateItemHeight", at: i)
 
@@ -1107,7 +1107,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                 // `messages.first(where:)` + `blocks.first(where:)` 的 **O(n) 查找**，
                 // 而这里 `block` 就在手上 —— 收口不应引入新的扫描成本。
                 default:
-                    layout.applyHeight(
+                    layout.applyIfAllowed(
                         block.kind.seedFallbackHeight(content: block.content),
                         source: .estimated,
                         provenance: block.kind.authoredHeight != nil
@@ -1126,7 +1126,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                     let h = Self.measureUserBubbleHeight(for: msg,cvWidth: effWidth,
                                                          allowRender: false)
                     if let h {
-                        layout.applyHeight(h, source: .precalc, provenance: "precalc.userBubble",at: i)
+                        layout.applyIfAllowed(h, source: .precalc, provenance: "precalc.userBubble",at: i)
                         #if DEBUG
                         if !isReseed,ScrollMetricsRecorder.shared.isEnabled {
                             let c = msg.content
@@ -1139,7 +1139,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                         }
                         #endif
                     } else {
-                        layout.applyHeight(
+                        layout.applyIfAllowed(
                             Self.estimateItemHeight(item,messages: messages,width: cvWidth),
                             source: .estimated, provenance: "est.estimateItemHeight", at: i)
                     }
