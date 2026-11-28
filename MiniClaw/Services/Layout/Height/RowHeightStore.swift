@@ -78,6 +78,8 @@ final class RowHeightStore: @unchecked Sendable {
 
     /// 兜底计数：`prepare()` 拿不到值而用常量时必须 +1（可见兜底，不许静默）。
     private(set) var fallbackCount: Int = 0
+    /// [H2] 同键不同指纹的写入次数（>0 才说明"键里缺 chrome/宽度"是真风险）
+    private(set) var keyConflicts: Int = 0
 
     func height(for key: HeightItemKey) -> RowHeight? {
         lock.lock(); defer { lock.unlock() }
@@ -112,6 +114,7 @@ final class RowHeightStore: @unchecked Sendable {
     func seed(key: HeightItemKey, height: CGFloat, source: RowHeightSource, cause: HeightCause,
               fingerprint: HeightFingerprint) {
         lock.lock(); defer { lock.unlock() }
+        if let old = entries[key], old.fingerprint != fingerprint { keyConflicts += 1 }
         if let old = entries[key], old.fingerprint == fingerprint, old.source > source { return }
         entries[key] = RowHeight(committed: height, candidate: nil, source: source,
                                  cause: cause, fingerprint: fingerprint, at: Date().timeIntervalSince1970)

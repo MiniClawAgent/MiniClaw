@@ -28,8 +28,19 @@ enum HeightKeyGen {
         }
     }
 
+    /// 键**不含宽度**（2026-11-28 实验）：宽度进指纹。
+    /// 理由：宽度放进键里时，亚像素抖动会让同一条记录分裂成两条；进指纹则"变宽即失效重测"，语义相同但键稳定。
     static func key(_ item: MessageListItem, width: CGFloat) -> HeightItemKey {
-        HeightItemKey(item: text(for: item), widthKey: Int(width.rounded()))
+        HeightItemKey(item: text(for: item), widthKey: 0)
+    }
+
+    /// 指纹 = 内容 hash + 排版签名 + **宽度** + 附件形状
+    static func fingerprint(item: MessageListItem, width: CGFloat,
+                            params: HeightLayoutParams, attachment: String) -> HeightFingerprint {
+        let w = UInt64(Int(width.rounded()))
+        return HeightFingerprint(contentHash: HeightFingerprint.hash(text(for: item)),
+                                 layoutSignature: params.signature ^ (w &* 0x9E3779B97F4A7C15),
+                                 attachmentShape: attachment)
     }
 }
 

@@ -190,10 +190,8 @@ public final class MessageListLayout: UICollectionViewLayout {
               attr.length > 0, let cv = collectionView, cv.bounds.width > 0 else { return }
         var params = HeightLayoutParams()
         params.chrome = chrome
-        let keyText = HeightKeyGen.text(for: rItem)
-        let fp = HeightFingerprint(contentHash: HeightFingerprint.hash(keyText),
-                                   layoutSignature: params.signature,
-                                   attachmentShape: blockID)
+        let fp = HeightKeyGen.fingerprint(item: rItem, width: cv.bounds.width,
+                                          params: params, attachment: blockID)
         HeightFillQueue.shared.fillOne(.init(
             key: HeightKeyGen.key(rItem, width: cv.bounds.width),
             attr: attr, width: cv.bounds.width, params: params,
