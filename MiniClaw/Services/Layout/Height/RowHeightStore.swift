@@ -27,7 +27,11 @@ final class RowHeightStore: @unchecked Sendable {
         let rows = SQLiteStore.shared.loadItemHeights()
         guard !rows.isEmpty else { return }
         lock.lock()
+        var purged = 0
         for r in rows {
+            // 新键格式 = "b:<uuid>:<uuid>" / "h:<uuid>" / "f:<uuid>" / "w:<uuid>"（3 段以内）
+            // 旧格式（contentKey）带 ":<字符数>:f13.0"，段数 >= 5 ⇒ 一律不认
+            if r.key.split(separator: ":").count > 3 { purged += 1; continue }
             // 兼容两种历史写法：`<item>|<w>` 与纯 `<item>`（width 在独立列）。
             let item: String
             if let sep = r.key.lastIndex(of: "|"),
@@ -46,6 +50,9 @@ final class RowHeightStore: @unchecked Sendable {
             }
         }
         lock.unlock()
+        if purged > 0 {
+            AppLogger.shared.info("[HeightStore] purgeLegacyKeys=\(purged)", category: "Cache", subsystem: "Height")
+        }
         let sample = rows.prefix(3).map { "\($0.key)|w\($0.width)|h\(Int($0.height))" }.joined(separator: " ; ")
         AppLogger.shared.info("[HeightStore] preload rows=\(rows.count) entries=\(count) sample=\(sample)", category: "Cache", subsystem: "Height")
     }

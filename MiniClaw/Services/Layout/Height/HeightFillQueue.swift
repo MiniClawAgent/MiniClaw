@@ -53,6 +53,16 @@ final class HeightFillQueue: @unchecked Sendable {
         lock.lock(); currentToken = token; lock.unlock()
     }
 
+    var sessionTokenSnapshot: String {
+        lock.lock(); defer { lock.unlock() }
+        return currentToken
+    }
+
+    /// 单行入队（写入点就地调用）
+    func fillOne(_ p: Payload) {
+        fill([p])
+    }
+
     /// 主线程调用：只做 payload 拷贝与入队，不做测量。
     func fill(_ items: [Payload]) {
         guard !items.isEmpty else { return }

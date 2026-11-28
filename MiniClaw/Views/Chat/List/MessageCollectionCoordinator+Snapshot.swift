@@ -42,6 +42,16 @@ extension MessageCollectionView.Coordinator {
             // [H2.5 诊断] 播种是否真的跑了、写了多少行
             #if DEBUG
             AppLogger.shared.info("[SeedScope] begin scope=\(scope) rows=\(rows.count)", category: "Cache", subsystem: "Height")
+            // [H2] 填充解析器：写入点调用，返回该行可测的 (attr, chrome, blockID)
+            var bi: [UUID: AssistantBlock] = [:]
+            for m in messages { for b in m.blocks { bi[b.id] = b } }
+            viewController?.messageListLayout?.fillResolver = { idx in
+                guard idx >= 0, idx < rows.count,
+                      case .assistantBlock(_, let bid) = rows[idx],
+                      let blk = bi[bid], blk.kind == .text,
+                      let a = blk.cachedAttributedString, a.length > 0 else { return nil }
+                return (a, RowStyle.chrome(for: .assistantText), bid.uuidString)
+            }
             #endif
             // [H1 · 2026-11-28 采样] 一批播种**结束后**再采：此时 cachedHeight 已是本批写入值，
             // 才是"新口径 vs 当前值"的真实偏差。测量在后台串行队列，主线程只做拷贝。
@@ -65,6 +75,8 @@ extension MessageCollectionView.Coordinator {
                         bAttr += 1
                         // 注：layout 的 contentKey 在 defer 时刻可能尚未填充（实测 blocks=0），
                         // 故仍用计算键；两者格式是否一致是 J0 待查项（engine 4/10 疑由此）。
+                        // ⚠️ lastWrittenKeys 在 defer 时刻为空（实测 blocks=0）：
+                        // 播种的实际写入口不是 `setEntry`（见下一轮待查），故回退到计算键。
                         guard let ck = Self.contentKey(for: it, messages: messages,
                                                        messageIndex: messageIndex, blockIndex: blockIndex) as String? else { continue }
                         var params = HeightLayoutParams()
@@ -83,12 +95,6 @@ extension MessageCollectionView.Coordinator {
                                                   legacySource: layout.debugHeightSource(at: i),
                                                   isStreaming: false, trigger: reason.trigger)
                     }
-                    // 同 (contentKey, width) 只测一次：同内容同宽度高度必然相同（缓存应有的样子）
-                    var uniq: [HeightItemKey: HeightFillQueue.Payload] = [:]
-                    for pl in payloads { uniq[pl.key] = pl }
-                    HeightFillQueue.shared.fill(Array(uniq.values))
-                    AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) noAttr=\(bNoAttr) blocks=\(payloads.count) uniqueKeys=\(uniq.count) scope=\(scope) reason=\(reason.rawValue)",
-                                          category: "Cache", subsystem: "Height")
                 }
             }
         }

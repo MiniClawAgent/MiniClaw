@@ -114,21 +114,31 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 行号 → 行身份（存储层唯一的行号消费者）。
     private func rowItem(at index: Int) -> MessageListItem? { heightCache.item(at: index) }
 
+    /// [H2 · 定案 C] store 键的**唯一来源**：稳定身份 + 宽度（不含字符数，永不漂移）
+    private func storeKey(at index: Int, width: CGFloat) -> HeightItemKey? {
+        guard let item = rowItem(at: index) else { return nil }
+        return HeightKeyGen.key(item, width: width)
+    }
+
     /// [H2 · J0] 探测 store 是否有值，累计耗时；返回 1/0 便于直接累加。
-    private static func probeStore(_ k: String, width: CGFloat, ms: inout Double,
+    private static func probeStore(_ k: HeightItemKey, width: CGFloat, ms: inout Double,
                                    engine: inout Int, mirror: inout Int,
                                    byKind: inout [String: Int]) {
         let ts = CACurrentMediaTime()
-        let src = RowHeightStore.shared.sourceOf(key: HeightItemKey(item: k, widthKey: Int(width.rounded())))
+        let src = RowHeightStore.shared.sourceOf(key: k)
         // 注意：这里只能统计总数，按类型的分档在 store 命中分支累积
         ms += (CACurrentMediaTime() - ts) * 1000
         guard let src else { return }
-        if src == .engine { engine += 1; byKind[String(k.prefix(1)), default: 0] += 1 } else { mirror += 1 }
+        if src == .engine { engine += 1; byKind[String(k.item.prefix(1)), default: 0] += 1 } else { mirror += 1 }
     }
 
     /// [H2] 供填充通道取**与 prepare 完全相同**的内容键，避免两套键格式不一致
     /// （否则填充写进去的 engine 键在 prepare 侧查不到，J0 永远是假数）。
     public func contentKeyForRow(at index: Int) -> String? { contentKey(at: index) }
+
+    /// [H2] 最近一次写入用的**那一把**键（按行号）。填充通道直接取它，
+    /// 不再自己算——"同源"由结构保证，而不是靠两套算法碰巧一致。
+    public private(set) var lastWrittenKeys: [Int: String] = [:]
 
     private func contentKey(at index: Int) -> String? {
         guard let item = rowItem(at: index) else { return nil }
@@ -160,6 +170,37 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 刻意**不留默认值**：漏写 `source` 会让一条 precalc 被静默降级成 estimated，从而被旧值压住。
     func writeHeightEntry(_ height: CGFloat, source: HeightSource, provenance: String?, at index: Int) {
         setEntry(height, source: source, provenance: provenance, at: index)
+        #if DEBUG
+        // [H2 · 填充通道] 键与值在**同一处**产生 ⇒ "同源"是结构事实，不靠旁路字典。
+        // 采集条件（text 块 / attr 非空 / 可测）在 enqueueIfMeasurable 内部判断，调用点保持一行。
+        enqueueForFill(at: index)
+        #endif
+    }
+
+
+    // MARK: - [H2] 填充入队（在写入点就地捕获，键与值同源）
+
+    /// 由 Coordinator 注入：给定行号，返回 (attr, chrome, blockID)；不可测返回 nil。
+    var fillResolver: ((Int) -> (NSAttributedString, CGFloat, String)?)?
+
+    private func enqueueForFill(at index: Int) {
+        guard let resolver = fillResolver,
+              let rItem = rowItem(at: index),
+              let (attr, chrome, blockID) = resolver(index),
+              attr.length > 0, let cv = collectionView, cv.bounds.width > 0 else { return }
+        var params = HeightLayoutParams()
+        params.chrome = chrome
+        let keyText = HeightKeyGen.text(for: rItem)
+        let fp = HeightFingerprint(contentHash: HeightFingerprint.hash(keyText),
+                                   layoutSignature: params.signature,
+                                   attachmentShape: blockID)
+        HeightFillQueue.shared.fillOne(.init(
+            key: HeightKeyGen.key(rItem, width: cv.bounds.width),
+            attr: attr, width: cv.bounds.width, params: params,
+            legacyH: cachedHeight(at: index) ?? 0,
+            fingerprint: fp,
+            sessionToken: HeightFillQueue.shared.sessionTokenSnapshot,
+            trigger: "seed"))
     }
 
     public var deferSelfSizing: Bool = false
@@ -284,6 +325,7 @@ public final class MessageListLayout: UICollectionViewLayout {
             return false
         }
         let key = contentKey(at: index)
+        if let k = key { lastWrittenKeys[index] = k }
         heightCache.set(
             height: height,
             source: source == .measured ? .measured : source == .precalc ? .precalc : .estimated,
@@ -293,7 +335,10 @@ public final class MessageListLayout: UICollectionViewLayout {
         )
         // [H2 · 2026-11-28] 镜像：legacy 每次成功写入都同步进新 store，
         // 使 H2 的"读切换"可以在同一份数据上做等价性验证（不改任何行为）。
-        if let k = key, let cv = collectionView, cv.bounds.width > 0 {
+        if key != nil, let cv = collectionView, cv.bounds.width > 0,
+           let item = rowItem(at: index) {
+            // 镜像键必须与 prepare/填充同一生成器（定案 C），否则 prepare 查不到镜像值
+            let k = HeightKeyGen.text(for: item)
             HeightBridge.mirror(itemKey: k, width: cv.bounds.width, height: height,
                                 // [H2 · J0 修正] 镜像写入**不得标 .engine**：.engine 的语义是
                                 // "新测量链（RowMeasurer）产出"。若把 legacy 的 measured 也标成 .engine，
@@ -433,9 +478,9 @@ public final class MessageListLayout: UICollectionViewLayout {
             let legacyHeight = currentEntry(at: i)?.height
             // [H2 · 2026-11-28] 读切换开关（DEBUG 可切，Release 恒 false）。
             // 打开后优先读新 store；同时用 legacy 值做等价性探针，差异 >0.01pt 即打日志。
-            if HeightReadSwitch.enabled, let k = key, let rec = {
+            if HeightReadSwitch.enabled, let sk = storeKey(at: i, width: width), let rec = {
                 let ts = CACurrentMediaTime()
-                let r = RowHeightStore.shared.height(for: HeightItemKey(item: k, widthKey: Int(width.rounded())))
+                let r = RowHeightStore.shared.height(for: sk)
                 storeReadMS += (CACurrentMediaTime() - ts) * 1000
                 return r
             }() {
@@ -443,14 +488,14 @@ public final class MessageListLayout: UICollectionViewLayout {
                 storeFilled += 1
                 if rec.source == .engine {
                     storeEngine += 1
-                    engineByKind[String(k.prefix(1)), default: 0] += 1
+                    engineByKind[String(sk.item.prefix(1)), default: 0] += 1
                 } else { storeMirror += 1 }
                 if let l = legacyHeight {
-                    HeightBridge.noteEquivalence(itemKey: k, width: width, legacy: l, stored: rec.committed)
+                    HeightBridge.noteEquivalence(itemKey: sk.item, width: width, legacy: l, stored: rec.committed)
                 }
             } else if let e = legacyHeight {
                 h = e
-                if let k = key { Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind) }
+                if let sk = storeKey(at: i, width: width) { Self.probeStore(sk, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind) }
                 // [2026-09-12 兜底对「条目丢失」免疫] 顺手记住「该内容键上次的真实高度」。
                 // 为什么必须这样兜底：条目是**按 index** 存的，而 `remapHeights`
                 // 按 item 身份重建时会丢掉未匹配 index 的条目（真机实录同一会话两种形态交替：
@@ -459,7 +504,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // 即使条目丢了也不会回落到 200 那种 6 倍误差的常量。
             // 注：原「按键记忆 lastHeightByKey」一层已于 2026-09-13 删除（全库无写入点 ⇒ 分支恒不执行）。
             } else if let k = key, let memo = peekMeasuredHeight(forKey: k, width: width) {
-                Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind)
+                if let sk = storeKey(at: i, width: width) { Self.probeStore(sk, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind) }
                 // [2026-09-13 顶部抖动根因] 再退一层到**进程级实测 memo**（同源、按键）。
                 // 真机实录：拖动期 `flow=[w:200, h:28, …]` / 停手 `flow=[w:118, h:25, …]`，
                 // 顶部两项差 **82pt** —— 肉眼就是"顶部用户消息与 AI 回复在抖"。
@@ -468,7 +513,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 h = memo
             } else {
                 // [H2 · 2026-11-28 可见兜底] 常量兜底保留，但必须计数 + 打日志（不许静默）。
-                if let k = key { Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind) }
+                if let sk = storeKey(at: i, width: width) { Self.probeStore(sk, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind) }
                 RowHeightStore.shared.noteFallback()
                 #if DEBUG
                 AppLogger.shared.info("[HeightFallback] idx=\(i) key=\(key ?? "-") — 无条目、无 memo，用类型常量",

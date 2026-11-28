@@ -13,6 +13,26 @@ struct HeightItemKey: Hashable, Sendable {
     let widthKey: Int          // 四舍五入到整数 pt
 }
 
+/// **键的唯一生成入口**（2026-11-28 定案 C）。
+///
+/// 键 = 稳定身份（UUID 组合）+ 宽度，**不含字符数/内容** ⇒ 播种、写入、prepare 三处同源、永不漂移。
+/// 仍是 String，所以 `item_heights` 持久化与 preload 不用改。
+enum HeightKeyGen {
+    static func text(for item: MessageListItem) -> String {
+        switch item {
+        case .assistantBlock(let m, let b): return "b:\(m.uuidString):\(b.uuidString)"
+        case .assistantHeader(let m):       return "h:\(m.uuidString)"
+        case .assistantFooter(let m):       return "f:\(m.uuidString)"
+        case .wholeMessage(let m):          return "w:\(m.uuidString)"
+        default:                            return String(describing: item)
+        }
+    }
+
+    static func key(_ item: MessageListItem, width: CGFloat) -> HeightItemKey {
+        HeightItemKey(item: text(for: item), widthKey: Int(width.rounded()))
+    }
+}
+
 /// 内容 + 排版身份。**不含 streaming**：流式是行的运行状态，不是身份
 /// （放进来会让「流式→终态」被误判成内容变化，从而绕过 source 保护）。
 struct HeightFingerprint: Hashable, Sendable {
