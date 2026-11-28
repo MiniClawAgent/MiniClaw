@@ -168,6 +168,20 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// `provenance` = **谁产出了这个值**（各调用点不同，诊断用）；`source` = 等级
     /// （`measured > precalc > estimated`，参与"低不覆盖高"闸门）。两者都必须显式给出，
     /// 刻意**不留默认值**：漏写 `source` 会让一条 precalc 被静默降级成 estimated，从而被旧值压住。
+    /// [H3 搬家] W1/W2 的判定入口：判定权交给 `HeightPipeline.precalcDecision`，
+    /// 本方法只负责把"当期条目"翻译成管道需要的四个输入。
+    func precalcWriteAllowed(at index: Int) -> Bool {
+        let existingRank = currentEntry(at: index).map { Self.rankOf($0.source) }
+        return HeightPipeline.precalcDecision(existingRank: existingRank,
+                                              newRank: Self.rankOf(.precalc),
+                                              isStale: isStaleEntry(at: index))
+    }
+
+    /// 与 `setEntry` 内部 `rank` 闭包同构（measured 3 / precalc 2 / estimated 1）
+    static func rankOf(_ s: HeightSource) -> Int {
+        s == .measured ? 3 : s == .precalc ? 2 : 1
+    }
+
     func writeHeightEntry(_ height: CGFloat, source: HeightSource, provenance: String?, at index: Int) {
         setEntry(height, source: source, provenance: provenance, at: index)
         // [H2 · B] 镜像：写完这一行立刻写 prewarm（值=刚写入的 legacy 值，含 chrome）。

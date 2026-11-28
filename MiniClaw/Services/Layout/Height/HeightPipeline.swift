@@ -88,3 +88,17 @@ enum RankGate {
         return newRank >= old                                          // 同等级或更高才可写
     }
 }
+
+
+// MARK: - H3 搬家期：precalc 路径的判定入口
+
+extension HeightPipeline {
+    /// **搬家期**：判定权在这里，实现暂时委托 `RankGate`（行为零变化）。
+    /// 下一步把真逻辑填进来时，只改这里，不动调用点。
+    ///
+    /// 本路径 2026-11-28 从 `MessageListLayout:743/1058` 搬来，行为等价；
+    /// 若首帧占位异常，先看这里。
+    static func precalcDecision(existingRank: Int?, newRank: Int, isStale: Bool) -> Bool {
+        RankGate.allowsWrite(existingRank: existingRank, newRank: newRank, isStale: isStale)
+    }
+}
