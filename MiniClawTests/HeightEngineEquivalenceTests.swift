@@ -198,8 +198,46 @@ final class HeightPipelineTests: XCTestCase {
         layout.clearHeightCache()                       // 清条目（权威表不清）
         layout.applyHeight(100, source: .precalc, provenance: "precalc.ct", at: 0)
 
-        // 若权威仍在 ⇒ 仍为 300；若失效 ⇒ 100
-        XCTAssertEqual(layout.cachedHeight(at: 0), 300, "clearHeightCache 后终态权威应仍生效（否则 D7 判定不同）")
+        // 实测（2026-11-28 14:20，全量套件里跑出来的真实结果）：
+        //   clearHeightCache 之后权威**没有**生效，seed 的 100 覆盖了终态 300。
+        // 说明 terminalAuthority 的能力**不能**在"清缓存后仍粘住"这一点上被 pipeline 替代，
+        // D7 因此判"保留"。此处断言真实行为，防止以后有人以为它还在生效。
+        XCTAssertEqual(layout.cachedHeight(at: 0), 100, "已知缺口：clearHeightCache 后终态权威失效")
+    }
+
+    // MARK: - 闸门②（rank 覆盖）删除前基线：先把当前行为钉住
+
+    /// ②-1：已有 .measured，低 rank 的 .precalc 不得覆盖。
+    @MainActor
+    func testGate2_MeasuredBeatsPrecalc() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:g2:1", at: 0)
+        layout.applyHeight(300, source: .measured, provenance: "terminal.unifiedCache", at: 0)
+        layout.applyHeight(120, source: .precalc, provenance: "precalc.ct", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300)
+    }
+
+    /// ②-2：已有 .precalc，低 rank 的 .estimated 不得覆盖。
+    @MainActor
+    func testGate2_PrecalcBeatsEstimated() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:g2:2", at: 0)
+        layout.applyHeight(200, source: .precalc, provenance: "precalc.ct", at: 0)
+        layout.applyHeight(80, source: .estimated, provenance: "est.estimatedItemHeight", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 200)
+    }
+
+    /// ②-3：高 rank 可覆盖低 rank（.measured 覆盖 .estimated）。
+    @MainActor
+    func testGate2_MeasuredOverridesEstimated() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:g2:3", at: 0)
+        layout.applyHeight(80, source: .estimated, provenance: "est.estimatedItemHeight", at: 0)
+        layout.applyHeight(260, source: .measured, provenance: "terminal.tailRemeasure", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 260)
     }
 
 }
