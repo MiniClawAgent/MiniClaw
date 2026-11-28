@@ -207,9 +207,10 @@ final class HeightPipelineTests: XCTestCase {
 
     // MARK: - 闸门②（rank 覆盖）删除前基线：先把当前行为钉住
 
-    /// ②-1：已有 .measured，低 rank 的 .precalc 不得覆盖。
+    /// ①（终态权威）：已有 terminal 实测，非终态 .precalc 不得覆盖。
+    /// 反向验证（2026-11-28）：移除闸门② 后本用例仍绿 ⇒ 它守的是 terminalAuthority，与 rank 无关。
     @MainActor
-    func testGate2_MeasuredBeatsPrecalc() {
+    func testGate1_TerminalAuthorityBeatsPrecalc() {   // 原 testGate2_MeasuredBeatsPrecalc：实为 ① 的行为
         let layout = MessageListLayout()
         layout.setOrder([.assistantBlock(UUID(), UUID())])
         layout.setContentKey("b:g2:1", at: 0)
@@ -218,26 +219,18 @@ final class HeightPipelineTests: XCTestCase {
         XCTAssertEqual(layout.cachedHeight(at: 0), 300)
     }
 
-    /// ②-2：已有 .precalc，低 rank 的 .estimated 不得覆盖。
+    /// ②-2（**骨架，未实现**）：rank 闸门应阻止 .estimated 覆盖 .precalc。
+    /// 反向验证发现：原实现删掉闸门② 后仍绿 ⇒ 该路径没到达 rank 判断，是恒真断言。
+    /// 重写要求：构造必须真正落到 setEntry 的 rank 分支，并先证明"删掉闸门会红"。
     @MainActor
-    func testGate2_PrecalcBeatsEstimated() {
-        let layout = MessageListLayout()
-        layout.setOrder([.assistantBlock(UUID(), UUID())])
-        layout.setContentKey("b:g2:2", at: 0)
-        layout.applyHeight(200, source: .precalc, provenance: "precalc.ct", at: 0)
-        layout.applyHeight(80, source: .estimated, provenance: "est.estimatedItemHeight", at: 0)
-        XCTAssertEqual(layout.cachedHeight(at: 0), 200)
+    func testGate2_PrecalcBeatsEstimated() throws {
+        throw XCTSkip("待写：需要一条能红的构造（原实现删掉闸门②仍绿，属恒真断言）")
     }
 
-    /// ②-3：高 rank 可覆盖低 rank（.measured 覆盖 .estimated）。
+    /// ②-3（**骨架，未实现**）：高 rank 覆盖低 rank 属放行行为，删不删闸门都绿，不能当守门用例。
     @MainActor
-    func testGate2_MeasuredOverridesEstimated() {
-        let layout = MessageListLayout()
-        layout.setOrder([.assistantBlock(UUID(), UUID())])
-        layout.setContentKey("b:g2:3", at: 0)
-        layout.applyHeight(80, source: .estimated, provenance: "est.estimatedItemHeight", at: 0)
-        layout.applyHeight(260, source: .measured, provenance: "terminal.tailRemeasure", at: 0)
-        XCTAssertEqual(layout.cachedHeight(at: 0), 260)
+    func testGate2_MeasuredOverridesEstimated() throws {
+        throw XCTSkip("待写：正向放行断言恒真，需改为'闸门拦住了什么'的构造")
     }
 
 }
