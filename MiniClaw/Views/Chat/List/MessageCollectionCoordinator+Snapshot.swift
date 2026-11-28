@@ -95,6 +95,8 @@ extension MessageCollectionView.Coordinator {
                                                   legacySource: layout.debugHeightSource(at: i),
                                                   isStreaming: false, trigger: reason.trigger)
                     }
+AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) noAttr=\(bNoAttr) mirrored=\(-1) scope=\(scope) reason=\(reason.rawValue)",
+                                          category: "Cache", subsystem: "Height")
                 }
             }
         }

@@ -170,6 +170,22 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 刻意**不留默认值**：漏写 `source` 会让一条 precalc 被静默降级成 estimated，从而被旧值压住。
     func writeHeightEntry(_ height: CGFloat, source: HeightSource, provenance: String?, at index: Int) {
         setEntry(height, source: source, provenance: provenance, at: index)
+        // [H2 · B] 镜像：写完这一行立刻写 prewarm（值=刚写入的 legacy 值，含 chrome）。
+        // 顺序天然正确：prewarm 先到，后台填充的 engine 后到（rank 更高）覆盖。
+        // ⚠️ 不在 seedHeights 的 defer 里做——那里行序未建立，反查 layout 一律不可靠。
+        if let item = rowItem(at: index), height > 0 {
+            let w = collectionView?.bounds.width ?? 0
+            var mp = HeightLayoutParams()
+            var attach = "-"
+            if case .assistantBlock(_, let bid) = item {
+                mp.chrome = RowStyle.chrome(for: .assistantText)
+                attach = bid.uuidString
+            }
+            let fpw = HeightKeyGen.fingerprint(item: item, width: w, params: mp, attachment: attach)
+            RowHeightStore.shared.seed(key: HeightKeyGen.key(item, width: w),
+                                       height: height, source: .prewarm, cause: .seed,
+                                       fingerprint: fpw)
+        }
         #if DEBUG
         // [H2 · 填充通道] 键与值在**同一处**产生 ⇒ "同源"是结构事实，不靠旁路字典。
         // 采集条件（text 块 / attr 非空 / 可测）在 enqueueIfMeasurable 内部判断，调用点保持一行。

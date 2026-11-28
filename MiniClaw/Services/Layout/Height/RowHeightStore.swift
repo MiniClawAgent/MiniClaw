@@ -80,6 +80,8 @@ final class RowHeightStore: @unchecked Sendable {
     private(set) var fallbackCount: Int = 0
     /// [H2] 同键不同指纹的写入次数（>0 才说明"键里缺 chrome/宽度"是真风险）
     private(set) var keyConflicts: Int = 0
+    /// [H2] 同键、同内容，仅排版签名（含宽度）不同而被覆盖的次数 ⇒ 旋转/改宽的抖动强度
+    private(set) var widthThrash: Int = 0
 
     func height(for key: HeightItemKey) -> RowHeight? {
         lock.lock(); defer { lock.unlock() }
@@ -114,7 +116,17 @@ final class RowHeightStore: @unchecked Sendable {
     func seed(key: HeightItemKey, height: CGFloat, source: RowHeightSource, cause: HeightCause,
               fingerprint: HeightFingerprint) {
         lock.lock(); defer { lock.unlock() }
-        if let old = entries[key], old.fingerprint != fingerprint { keyConflicts += 1 }
+        // [H2] 冲突只算 **engine vs engine**：prewarm→engine 是设计内升级、engine→prewarm 被 rank 挡住，
+        // 两者都不计。原口径会把每次覆盖都算冲突 ⇒ 永远不可能归零 ⇒ 判据不可满足（度量错误，非放宽）。
+        if let old = entries[key], old.source == .engine, source == .engine,
+           old.fingerprint != fingerprint {
+            if old.fingerprint.contentHash == fingerprint.contentHash,
+               old.fingerprint.attachmentShape == fingerprint.attachmentShape {
+                widthThrash += 1
+            } else {
+                keyConflicts += 1
+            }
+        }
         if let old = entries[key], old.fingerprint == fingerprint, old.source > source { return }
         entries[key] = RowHeight(committed: height, candidate: nil, source: source,
                                  cause: cause, fingerprint: fingerprint, at: Date().timeIntervalSince1970)
