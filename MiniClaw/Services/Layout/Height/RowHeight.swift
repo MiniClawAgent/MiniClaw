@@ -37,9 +37,13 @@ struct HeightLayoutParams: Hashable {
     var paragraphSpacing: CGFloat = 0
     var maxLines: Int = 0
     var exclusionCount: Int = 0
+    /// 块外壳的竖直留白（例：`AssistantBlockView` 的 `.padding(.vertical,2)×2` = 4）。
+    /// 行高 = usedRect + insetTop + insetBottom + chrome；chrome 因块类型而异，
+    /// **必须显式传入**，且参与 `signature`——改 padding 必须让旧高度失效。
+    var chrome: CGFloat = 0
 
     var signature: UInt64 {
-        HeightFingerprint.hash("\(insetTop)|\(insetBottom)|\(lineFragmentPadding)|\(lineSpacing)|\(paragraphSpacing)|\(maxLines)|\(exclusionCount)")
+        HeightFingerprint.hash("\(insetTop)|\(insetBottom)|\(lineFragmentPadding)|\(lineSpacing)|\(paragraphSpacing)|\(maxLines)|\(exclusionCount)|\(chrome)")
     }
 }
 
