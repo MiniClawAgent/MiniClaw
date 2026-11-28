@@ -69,6 +69,14 @@ final class HeightFillQueue: @unchecked Sendable {
         lock.lock()
         enqueued += items.count
         lastBatch = items.count
+        // [FillLoop] 同一行被反复入队（>3 次）⇒ 可能是循环补测，值得查
+        for it in items {
+            let c = (enqueueCount[it.key.item] ?? 0) + 1
+            enqueueCount[it.key.item] = c
+            if c == 4 {
+                AppLogger.shared.warn("[FillLoop] key=\(it.key.item) repeats=\(c)", category: "Cache", subsystem: "Height")
+            }
+        }
         if pending + items.count > maxDepth {
             let keep = max(0, maxDepth - pending)
             let dropped = items.count - keep
@@ -85,6 +93,13 @@ final class HeightFillQueue: @unchecked Sendable {
     }
 
     private var pending = 0
+    private var enqueueCount: [String: Int] = [:]
+
+    /// 排空闸门用：当前未完成的 payload 数
+    var pendingSnapshot: Int {
+        lock.lock(); defer { lock.unlock() }
+        return pending
+    }
 
     private func submit(_ items: [Payload]) {
         queue.async { [weak self] in

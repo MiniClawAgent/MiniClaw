@@ -630,6 +630,14 @@ public final class MessageListLayout: UICollectionViewLayout {
             lastLoggedContentSize = totalHeight
             lastLoggedFrameHash = h
             let kindStr = ["b", "h", "f", "t", "a", "o"].map { "\($0)=\(engineByKind[$0] ?? 0)" }.joined(separator: " ")
+            // [S3 · 排空闸门] pending==0 时才发一帧，跨次比较才有意义（不看固定延时）
+            let pend = HeightFillQueue.shared.pendingSnapshot
+            if pend == 0 {
+                AppLogger.shared.info(String(format: "[S3Frame] cs=%.1f engine=%d mirror=%d pending=0 path=%@",
+                                             totalHeight, storeEngine, storeMirror,
+                                             HeightReadSwitch.enabled ? "store" : "legacy"),
+                                      category: "Cache", subsystem: "Height")
+            }
             AppLogger.shared.info(String(format: "[HeightStore] items=%d engine=%d mirror=%d missing=%d ms=%.2f path=%@ byKind: %@",
                                          storeItems, storeEngine, storeMirror,
                                          max(0, storeItems - storeEngine - storeMirror),
