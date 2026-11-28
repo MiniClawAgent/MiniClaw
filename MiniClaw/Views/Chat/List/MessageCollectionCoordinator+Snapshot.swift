@@ -95,7 +95,26 @@ extension MessageCollectionView.Coordinator {
                                                   legacySource: layout.debugHeightSource(at: i),
                                                   isStreaming: false, trigger: reason.trigger)
                     }
-AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) noAttr=\(bNoAttr) mirrored=\(-1) scope=\(scope) reason=\(reason.rawValue)",
+                    // [H2 · J0b] 非文本行兜底：每行必须有一条记录（engine/prewarm/estimated 皆可），
+                    // missing=0 要成为结构保证，而不是靠运气。这里只写常量估计，不做测量。
+                    var estimatedRows = 0
+                    for it in rows {
+                        let k = HeightKeyGen.key(it, width: width)
+                        guard RowHeightStore.shared.sourceOf(key: k) == nil else { continue }
+                        let est: CGFloat
+                        switch it {
+                        case .assistantHeader: est = 44
+                        case .assistantFooter: est = 36
+                        case .wholeMessage:    est = 200
+                        default:               est = 200
+                        }
+                        let mp = HeightLayoutParams()
+                        let fpw = HeightKeyGen.fingerprint(item: it, width: width, params: mp, attachment: "-")
+                        RowHeightStore.shared.seed(key: k, height: est, source: .estimated,
+                                                   cause: .seed, fingerprint: fpw)
+                        estimatedRows += 1
+                    }
+AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) noAttr=\(bNoAttr) estimated=\(estimatedRows) scope=\(scope) reason=\(reason.rawValue)",
                                           category: "Cache", subsystem: "Height")
                 }
             }

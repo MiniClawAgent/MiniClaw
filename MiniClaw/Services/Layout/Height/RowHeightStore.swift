@@ -83,6 +83,14 @@ final class RowHeightStore: @unchecked Sendable {
     /// [H2] 同键、同内容，仅排版签名（含宽度）不同而被覆盖的次数 ⇒ 旋转/改宽的抖动强度
     private(set) var widthThrash: Int = 0
 
+    /// 读：**必须校验宽度**。宽度不符 ⇒ 返回 nil（视作 miss），由调用方回落 legacy 并重新入队测量。
+    /// 宁可这次不用 store，也不能拿别的宽度下测的高度排本帧。
+    func height(for key: HeightItemKey, expectedWidth: Int) -> RowHeight? {
+        lock.lock(); defer { lock.unlock() }
+        guard let r = entries[key], r.widthKey == expectedWidth else { return nil }
+        return r
+    }
+
     func height(for key: HeightItemKey) -> RowHeight? {
         lock.lock(); defer { lock.unlock() }
         return entries[key]
@@ -129,7 +137,8 @@ final class RowHeightStore: @unchecked Sendable {
         }
         if let old = entries[key], old.fingerprint == fingerprint, old.source > source { return }
         entries[key] = RowHeight(committed: height, candidate: nil, source: source,
-                                 cause: cause, fingerprint: fingerprint, at: Date().timeIntervalSince1970)
+                                 cause: cause, fingerprint: fingerprint,
+                                 at: Date().timeIntervalSince1970, widthKey: key.widthKey)
         pendingFlush[key] = height
         scheduleFlushLocked()
     }

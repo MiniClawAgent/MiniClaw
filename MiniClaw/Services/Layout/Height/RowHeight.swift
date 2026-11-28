@@ -10,7 +10,12 @@ import UIKit
 /// 行身份（不含内容）。`item` 由调用方给稳定标识（例：`b:<msgID>:<blockID>`）。
 struct HeightItemKey: Hashable, Sendable {
     let item: String
-    let widthKey: Int          // 四舍五入到整数 pt
+    /// 四舍五入到整数 pt。**注意：它不参与相等/hash**——键的身份只有 `item`（稳定身份）。
+    /// 宽度只作为记录上的标记，由 `RowHeightStore.height(expectedWidth:)` 校验。
+    let widthKey: Int
+
+    static func == (l: HeightItemKey, r: HeightItemKey) -> Bool { l.item == r.item }
+    func hash(into hasher: inout Hasher) { hasher.combine(item) }
 }
 
 /// **键的唯一生成入口**（2026-11-28 定案 C）。
@@ -31,7 +36,7 @@ enum HeightKeyGen {
     /// 键**不含宽度**（2026-11-28 实验）：宽度进指纹。
     /// 理由：宽度放进键里时，亚像素抖动会让同一条记录分裂成两条；进指纹则"变宽即失效重测"，语义相同但键稳定。
     static func key(_ item: MessageListItem, width: CGFloat) -> HeightItemKey {
-        HeightItemKey(item: text(for: item), widthKey: 0)
+        HeightItemKey(item: text(for: item), widthKey: Int(width.rounded()))
     }
 
     /// 指纹 = 内容 hash + 排版签名 + **宽度** + 附件形状
@@ -114,6 +119,9 @@ struct RowHeight {
     var cause: HeightCause
     var fingerprint: HeightFingerprint
     var at: TimeInterval
+    /// 这条记录是**在哪个宽度**下测出来的。键不含宽度（避免抖动分裂），
+    /// 所以读的时候必须比对它——否则会读到别的宽度下的高度（S3 实测 cs 差 7577pt 就是这么来的）。
+    var widthKey: Int = 0
 
     var effective: CGFloat { committed }
 }

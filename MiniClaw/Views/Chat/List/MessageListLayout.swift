@@ -447,6 +447,8 @@ public final class MessageListLayout: UICollectionViewLayout {
         let t0 = CACurrentMediaTime()
         // [H2 · J0] store 覆盖率对账：items=本帧遍历行数（分母） filled=从 store 取到值的行数
         var storeItems = 0
+        var diffSum = 0.0
+        var diffN = 0
         var storeFilled = 0
         var storeEngine = 0
         var storeMirror = 0
@@ -494,11 +496,42 @@ public final class MessageListLayout: UICollectionViewLayout {
             // 打开后优先读新 store；同时用 legacy 值做等价性探针，差异 >0.01pt 即打日志。
             if HeightReadSwitch.enabled, let sk = storeKey(at: i, width: width), let rec = {
                 let ts = CACurrentMediaTime()
-                let r = RowHeightStore.shared.height(for: sk)
+                let r = RowHeightStore.shared.height(for: sk, expectedWidth: sk.widthKey)
                 storeReadMS += (CACurrentMediaTime() - ts) * 1000
                 return r
             }() {
                 h = rec.committed
+                if let l = legacyHeight {
+                    let d = rec.committed - l
+                    diffSum += d
+                    if abs(d) > 0.01 {
+                        diffN += 1
+                        #if DEBUG
+                        if diffN <= 8 {
+                            AppLogger.shared.info(String(format: "[S3Row] row=%d legacySrc=%@ legacyH=%.1f storeH=%.1f Δ=%.1f src=%@",
+                                                         i, debugHeightSource(at: i), l, rec.committed, d,
+                                                         String(describing: rec.source)),
+                                                  category: "Cache", subsystem: "Height")
+                        }
+                        #endif
+                    }
+                }
+                #if DEBUG
+                // [S3 · RowCmp] 前 3 行并排看四个值：判 "Δ≈−4 是 chrome 被吃" 还是 "旧值"
+                if i < 3 {
+                    let chrome: CGFloat = {
+                        if let it = rowItem(at: i), case .assistantBlock = it {
+                            return RowStyle.chrome(for: .assistantText)
+                        }
+                        return 0
+                    }()
+                    AppLogger.shared.info(String(format: "[RowCmp] row=%d legacyH=%.1f storeH=%.1f chrome=%.1f Δ=%.1f src=%@",
+                                                 i, legacyHeight ?? -1, rec.committed, chrome,
+                                                 rec.committed - (legacyHeight ?? 0),
+                                                 String(describing: rec.source)),
+                                          category: "Cache", subsystem: "Height")
+                }
+                #endif
                 storeFilled += 1
                 if rec.source == .engine {
                     storeEngine += 1
@@ -585,6 +618,9 @@ public final class MessageListLayout: UICollectionViewLayout {
         totalHeight = y
         #if DEBUG
         // [H2] 布局快照：contentSize + 帧哈希（仅变化时打一行），用于"读切换前后布局不变"的对比。
+        AppLogger.shared.info(String(format: "[StoreDiff] sum=%.1f n=%d rows=%d avg=%.2f",
+                                     diffSum, diffN, storeItems, diffN > 0 ? diffSum / Double(diffN) : 0),
+                              category: "Cache", subsystem: "Height")
         if abs(totalHeight - lastLoggedContentSize) > 0.01 {
             var h: UInt64 = 0xcbf29ce484222325
             for i in 0..<min(itemAttributes.count, 64) {
