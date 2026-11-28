@@ -843,7 +843,8 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                         // 终态只发生一次，这里用与初始播种同源的精确测量补算，避免把流式中间态高度留成终态。
                         let measured = Self.measureAttributedStringHeight(attrStr, width: textWidth)
                         layout.invalidateHeight(at: j, memo: .indexOnly)
-                        layout.applyHeight(measured + 4, source: .measured, provenance: "terminal.tailRemeasure", at: j)
+                        // [H3 搬家 · W4] 终态（尾块重测）同样走 applyFinalIfAllowed（纯漏斗，真保护是 ①）
+                        layout.applyFinalIfAllowed(measured + 4, provenance: "terminal.tailRemeasure", at: j)
                         AppLogger.shared.info(
                             "[Reseed] TAIL-MISS-REMEASURE blk=\(bid.uuidString.prefix(8)) idx=\(j) h=\(Int(measured))",
                             category: "ChatList.Heights")
