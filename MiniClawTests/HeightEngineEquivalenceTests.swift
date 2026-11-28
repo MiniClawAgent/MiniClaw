@@ -289,6 +289,39 @@ final class HeightPipelineTests: XCTestCase {
         XCTAssertEqual(layout.cachedHeight(at: 0), 200, "流式期实测收缩应放行")
     }
 
+    /// 搬家前的一致性基线：五组输入下，写路径的接受/拒绝必须与 `RankGate` 结论逐例相等。
+    /// 五组：无条目 / 同级 / 低级 / 高级 / 陈旧(isStale)。
+    /// 搬家（W1/W2 改调 pipeline）之后本用例必须仍绿——它就是"搬家没搬错"的证据。
+    @MainActor
+    func testGate2_FiveCaseConsistency() {
+        func run(existing: MessageListLayout.HeightSource?, newSource: MessageListLayout.HeightSource, stale: Bool, key: String) -> CGFloat? {
+            let layout = MessageListLayout()
+            let msg = UUID(), blk = UUID()
+            layout.setOrder([.assistantBlock(msg, blk)])
+            layout.setContentKey(key, at: 0)
+            if let e = existing {
+                layout.applyHeight(300, source: e, provenance: "precalc.ct", at: 0)
+            }
+            if stale {
+                // 内容键换掉 ⇒ 让已有条目变陈旧
+                layout.setContentKey(key + "-changed", at: 0)
+            }
+            layout.applyHeight(120, source: newSource, provenance: "precalc.ct", at: 0)
+            return layout.cachedHeight(at: 0)
+        }
+
+        // 1 无条目 → 放行（120）
+        XCTAssertEqual(run(existing: nil, newSource: .precalc, stale: false, key: "b:c1"), 120)
+        // 2 同级 → 放行（同等级可写，见 RankGate >=）
+        XCTAssertEqual(run(existing: .precalc, newSource: .precalc, stale: false, key: "b:c2"), 120)
+        // 3 低级 → 拒绝（保持 300）
+        XCTAssertEqual(run(existing: .measured, newSource: .estimated, stale: false, key: "b:c3"), 300)
+        // 4 高级 → 放行（120 覆盖 estimated 的 300？不，高级是 new 更高：estimated→precalc）
+        XCTAssertEqual(run(existing: .estimated, newSource: .precalc, stale: false, key: "b:c4"), 120)
+        // 5 陈旧 → 放行（内容变了，等级不设防）
+        XCTAssertEqual(run(existing: .measured, newSource: .estimated, stale: true, key: "b:c5"), 120)
+    }
+
 }
 
 private extension HeightPipeline.Decision {
