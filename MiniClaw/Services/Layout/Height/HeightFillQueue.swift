@@ -44,6 +44,8 @@ final class HeightFillQueue: @unchecked Sendable {
     private(set) var enqueued = 0        // 累计入队（去重后）
     private(set) var lastBatch = 0
     private(set) var filled = 0
+    /// [H4] 本次启动是否已打过 [FallbackCoverage]（一次启动只打一行）
+    private var coverageLogged = false
     private(set) var failed = 0
     private(set) var staleDropped = 0
     private(set) var overflowDropped = 0
@@ -119,6 +121,14 @@ final class HeightFillQueue: @unchecked Sendable {
                                                  self.staleDropped, self.overflowDropped,
                                                  ms, ms / Double(max(1, items.count))),
                                           category: "Cache", subsystem: "Height")
+                    // [H4 · 首帧覆盖] 队列排空时打一次汇总（一次启动一行）
+                    if self.pendingSnapshot == 0, !self.coverageLogged {
+                        self.coverageLogged = true
+                        let fb = RowHeightStore.shared.fallbackCount
+                        AppLogger.shared.info(
+                            "[FallbackCoverage] fallback=\(fb) filled=\(self.filled) ok=\(fb == 0 || self.filled > 0)",
+                            category: "Height", subsystem: "Height")
+                    }
                 }
             }
         }
@@ -145,6 +155,14 @@ final class HeightFillQueue: @unchecked Sendable {
         RowHeightStore.shared.seed(key: p.key, height: r.height, source: .engine,
                                    cause: .seed, fingerprint: p.fingerprint)
         lock.lock(); filled += 1; lock.unlock()
+        // [H4 · 首帧覆盖] 队列排空后打一次汇总：兜底占位是否被 fill 覆盖
+        if pendingSnapshot == 0, !coverageLogged {
+            coverageLogged = true
+            let fb = RowHeightStore.shared.fallbackCount
+            AppLogger.shared.info(
+                "[FallbackCoverage] fallback=\(fb) filled=\(filled) ok=\(fb == 0 || filled > 0)",
+                category: "Height", subsystem: "Height")
+        }
     }
 
     private func reportDrop(count: Int, reason: String) {
