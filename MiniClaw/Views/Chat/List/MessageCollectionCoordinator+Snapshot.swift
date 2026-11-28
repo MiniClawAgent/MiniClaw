@@ -922,6 +922,9 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                 && contentKey.hasPrefix("b:")
             if !plannedTextBlock,
                let memo = layout.measuredHeight(forKey: contentKey,width: cvWidth) {
+                // [H3 搬家 · W5] 判定权已移交 `HeightPipeline.precalcDecision`（经 layout.precalcWriteAllowed）；
+                // 本条仅保留写入。若播种期出现"陈旧值挡住新值"，先看这里。
+                guard layout.precalcWriteAllowed(at: i) else { return }
                 layout.applyHeight(memo, source: .precalc, provenance: "precalc.memo",at: i)
                 return
             }
