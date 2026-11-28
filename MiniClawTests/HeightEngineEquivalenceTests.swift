@@ -392,6 +392,29 @@ final class HeightPipelineTests: XCTestCase {
         XCTAssertEqual(layout.cachedHeight(at: 0), 0)
     }
 
+    // MARK: - D5：HeightFallback 纯函数（prepare() 兜底的可测缝）
+
+    /// 当前兜底常量的现状快照。**D5 第二轮删兜底时，本组断言会红**——那正是它要守住的东西。
+    func testD5_HeightFallbackConstants() {
+        XCTAssertEqual(HeightFallback.constant(for: .header), 28)
+        XCTAssertEqual(HeightFallback.constant(for: .footer), 4)
+        XCTAssertEqual(HeightFallback.constant(for: .wholeMessage(attachments: 0)), 48)
+        XCTAssertEqual(HeightFallback.constant(for: .wholeMessage(attachments: 2)), 118)
+        XCTAssertEqual(HeightFallback.constant(for: .assistantBlock(isThinking: false)), 36)
+        XCTAssertEqual(HeightFallback.constant(for: .assistantBlock(isThinking: true)), 40)
+        XCTAssertEqual(HeightFallback.constant(for: .unknown), 0, "未知行已无 200 兜底，先给 0")
+    }
+
+    /// 键解析与 `contentKey(for:)` 的格式成对耦合——这里锁住解析口径。
+    func testD5_HeightFallbackKindParsing() {
+        XCTAssertEqual(HeightFallback.kind(forKey: "b:MSG:BLK"), .assistantBlock(isThinking: false))
+        XCTAssertEqual(HeightFallback.kind(forKey: "b:MSG:BLK:e0"), .assistantBlock(isThinking: true))
+        XCTAssertEqual(HeightFallback.kind(forKey: "h:MSG:BLK"), .header)
+        XCTAssertEqual(HeightFallback.kind(forKey: "f:MSG:0"), .footer)
+        XCTAssertEqual(HeightFallback.kind(forKey: "w:MSG:12:1"), .wholeMessage(attachments: 1))
+        XCTAssertEqual(HeightFallback.kind(forKey: nil), .unknown)
+    }
+
 }
 
 private extension HeightPipeline.Decision {

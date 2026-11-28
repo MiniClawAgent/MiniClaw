@@ -588,30 +588,8 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // `ContentKeyKind.of(key)`。等价性：`of` 只做 `String(key.prefix(2))` 再查 rawValue，
                 // 故 `"b:"`→.assistantBlock 等四例与原先逐字相同；而 `nil`（键缺失）与"未知前缀"
                 // 都返回 nil，与原先的 `default:` 落点**完全一致**（潜在耦合不变，见该枚举注释）。
-                switch MessageCollectionView.Coordinator.ContentKeyKind.of(key) {
-                case .assistantBlock:
-                    // [2026-09-13 残留抖动（+4pt×N）] 块级里有两种高度：**思考块 40**（`b:…:e0/:e1`）
-                    // 与**其他块 36**（胶囊/文件 36~40）。先前一律给 36，于是缺条目的那些思考块
-                    // 拖动期是 36、条目到位后变 40 ⇒ 每块 +4，实测 `totalH 2344 → 2394`（+50），
-                    // 肉眼即"停手时自动校正一下"。**判别信息就在内容键里**：只有 thinking 块带 `:eN` 后缀。
-                    h = (key?.contains(":e") ?? false) ? 40 : 36
-                case .assistantHeader: h = 28     // header 是常量行
-                case .assistantFooter: h = 4      // footer 空态
-                case .wholeMessage:
-                    // [2026-09-13 顶部抖动根因] 用户气泡。格式 `w:<msgId>:<字数>:<附件数>`，
-                    // **末段是附件数**：附件异步挂载时它 0→1 会让整个内容键变化，于是新键既无条目、
-                    // 也无 memo 记忆 ⇒ 先前直接落 default 的
-                    // `estimatedItemHeight`(200)，而真值是 118 ⇒ 顶部整块差 82pt（肉眼=顶部抖动）。
-                    // 带附件的用户气泡高度由附件主导（实测 118~185），纯文本约 44~70。
-                    // ⚠️ 解析内容键末段与 `contentKey(for:)` 的格式**成对耦合**，改格式须同步改此处。
-                    let parts = key?.split(separator: ":") ?? []
-                    h = (Int(parts.last ?? "0") ?? 0) > 0 ? 118 : 48
-                case nil:
-                    // [P3e 2026-11-23] 删除 `estimatedItemHeight=200` 兜底：未知行先给 0，
-                    // 由 P3d 的首屏对账（reconciledKeys 放行一次）用真实测量纠正。
-                    // 200 是历史最大误差源（用户气泡真值 118 ⇒ 整块差 82pt）。
-                    h = 0
-                }
+                // [H4 · D5 前置] 常量表已抽到 HeightFallback（纯函数，可单测）
+                h = HeightFallback.constant(forKey: key) ?? 0
             }
             attrs.frame = CGRect(x: 0,y: y,width: width,height: h)
             itemAttributes.append(attrs)
