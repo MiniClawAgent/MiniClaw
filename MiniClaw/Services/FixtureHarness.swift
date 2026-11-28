@@ -58,6 +58,8 @@ enum FixtureHarness {
         /// [H1 · 2026-11-28] 混合语料（长短/代码/列表/中英混排），只用于影子采样，**不是性能基线**。
         var mixedCorpus: Bool?
         var mixedCount: Int?
+        /// 只保留指定下标的语料变体（二分块类型用：4=代码块 5/6=列表 7=表格 8=引用）
+        var mixedVariants: [Int]?
         /// [R7] 暂停态夹具（写一条 `paused` 消息，验证往返）。
         var pausedSession: Bool?
         /// [R8] 自动发送一条消息（走真实 sendMessage 链路），用于触发真实 run。
@@ -159,6 +161,7 @@ enum FixtureHarness {
                 SessionManager.shared.insertFixtureSession(buildLongSession(count: count))
                 AppLogger.shared.warn("[Fixture] 长会话夹具已播种 count=\(count)", category: category)
             }
+            if let v = cfg.mixedVariants { FixtureHarness.mixedVariantFilter = v }
             if cfg.mixedCorpus == true {
                 let n = max(20, cfg.mixedCount ?? 100)
                 SessionManager.shared.insertFixtureSession(buildMixedCorpus(count: n))
@@ -394,6 +397,9 @@ enum FixtureHarness {
     /// 矩阵会话固定 id（幂等：重复 seed 覆盖同一个会话）
     static let matrixSessionID = UUID(uuidString: "F1C00000-0000-0000-0000-00000000FF01")!
     /// [H1] 混合语料会话（与长会话基线完全独立，避免污染性能基线）
+    /// 供 buildMixedSession 使用的变体过滤（由 seed 路径设置）
+    static var mixedVariantFilter: [Int]?
+
     static let mixedSessionID = UUID(uuidString: "F1C00000-0000-0000-0000-00000000FF02")!
 
     /// 用工具名驱动块类型，确保走生产投影路径（而不是伪造 AssistantBlockKind）
@@ -566,10 +572,15 @@ enum FixtureHarness {
             "> 引用一段：这是一句被引用的话，用于覆盖引用块样式。",
             "Mixed 中英 sentence with numbers 42 and symbols `a+b`, **bold**, *italic*."
         ]
+        let pool: [String] = {
+            guard let f = mixedVariantFilter, !f.isEmpty else { return variants }
+            let picked = f.compactMap { $0 < variants.count ? variants[$0] : nil }
+            return picked.isEmpty ? variants : picked
+        }()
         var msgs: [ChatMessage] = []
         var t: TimeInterval = 0
         for i in 0..<count {
-            let body = variants[i % variants.count]
+            let body = pool[i % pool.count]
             if i % 2 == 0 {
                 msgs.append(makeMessage(s, role: .user, "第 \(i / 2 + 1) 问：\(body)", at: t, idSeed: 0x700 + i))
             } else {
