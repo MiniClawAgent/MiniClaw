@@ -47,54 +47,38 @@ extension MessageCollectionView.Coordinator {
             // 才是"新口径 vs 当前值"的真实偏差。测量在后台串行队列，主线程只做拷贝。
             defer {
                 if let layout = viewController?.messageListLayout {
-                var index: [UUID: AssistantBlock] = [:]
-                for m in messages { for b in m.blocks { index[b.id] = b } }
-                for (i, it) in rows.enumerated() {
-                    guard case .assistantBlock(_, let bid) = it,
-                          let blk = index[bid], blk.kind == .text,
-                          let attr = blk.cachedAttributedString, attr.length > 0,
-                          let ck = Self.contentKey(for: it, messages: messages,
-                                                   messageIndex: messageIndex, blockIndex: index) as String? else { continue }
-                    if case .assistantBlock(let smid, let sbid) = it {
+                    // [H2 · 填充通道] 全部可测行入队（不抽样、不去重、不静默丢），
+                    // 后台测量后写 store；采样通道（HeightSampler）仍按 1/5 只打日志。
+                    var blockIndex: [UUID: AssistantBlock] = [:]
+                    for m in messages { for b in m.blocks { blockIndex[b.id] = b } }
+                    // 会话 token：换会话/换内容即变化，用于丢弃过期 payload（防止 A 会话写进 B）
+                    let token = "\(messages.count):\(messages.first?.id.uuidString ?? "-")"
+                    HeightFillQueue.shared.setSessionToken(token)
+                    var payloads: [HeightFillQueue.Payload] = []
+                    payloads.reserveCapacity(rows.count)
+                    for (i, it) in rows.enumerated() {
+                        guard case .assistantBlock(let smid, let sbid) = it,
+                              let blk = blockIndex[sbid], blk.kind == .text,
+                              let attr = blk.cachedAttributedString, attr.length > 0,
+                              let ck = Self.contentKey(for: it, messages: messages,
+                                                       messageIndex: messageIndex, blockIndex: blockIndex) as String? else { continue }
+                        var params = HeightLayoutParams()
+                        params.chrome = RowStyle.chrome(for: .assistantText)
+                        let fp = HeightFingerprint(contentHash: HeightFingerprint.hash(ck),
+                                                   layoutSignature: params.signature,
+                                                   attachmentShape: "\(blk.id)")
+                        payloads.append(.init(key: HeightItemKey(item: ck, widthKey: Int(width.rounded())),
+                                              attr: attr, width: width, params: params,
+                                              legacyH: layout.cachedHeight(at: i) ?? 0,
+                                              fingerprint: fp, sessionToken: token, trigger: reason.trigger))
+                        // 采样通道（只打日志，不负责填充）
                         HeightSampler.shared.note(key: ck, identity: "\(smid.uuidString):\(sbid.uuidString)",
                                                   width: width, attr: attr,
                                                   legacy: layout.cachedHeight(at: i) ?? 0,
                                                   legacySource: layout.debugHeightSource(at: i),
-                                                  isStreaming: false,
-                                                  trigger: reason.trigger)
+                                                  isStreaming: false, trigger: reason.trigger)
                     }
-                }
-                }
-            }
-            // [2026-11-21 审计 P9] 一次构建块索引，整批播种复用：此前每行都
-            // `blocks.first(where:)` 线性扫描（24 块的消息 × 24 行 ≈ 290 次比较/条）。
-            var blockIndex: [UUID: AssistantBlock] = [:]
-            blockIndex.reserveCapacity(messages.reduce(0) { $0 + $1.blocks.count })
-            for m in messages { for b in m.blocks { blockIndex[b.id] = b } }
-            switch scope {
-            case .all:
-                for (i, item) in rows.enumerated() {
-                    seedHeight(at: i, item: item, messages: messages, width: width,
-                               blockIndex: blockIndex)
-                }
-            case .inserted(let items):
-                for item in items {
-                    guard let idx = rows.firstIndex(of: item) else { continue }
-                    guard let layout = viewController?.messageListLayout else { continue }
-                    // 只清索引条目、**保留** content-keyed memo：紧接着的重播种要读它。
-                    // 若连带剔 memo（`.withMemo`），种子会退化为粗估 ⇒ 上滑抖动（2026-09-06 真机）。
-                    layout.invalidateHeight(at: idx, memo: .indexOnly)
-                    seedHeight(at: idx, item: item, messages: messages,
-                               width: width, isReseed: true, blockIndex: blockIndex)
-                }
-            case .indices(let idxs):
-                guard let layout = viewController?.messageListLayout else { return }
-                // [P1-9] 判据从"没有条目"改成"没有实测"：`invalidateHeight` 现在是**降级不删除**
-                // （条目仍在、source 变 estimated），用 cachedHeight == nil 会导致重播种整段跳过。
-                for i in idxs where i >= 0 && i < rows.count
-                    && !layout.hasMeasuredHeight(at: i) {
-                    seedHeight(at: i, item: rows[i], messages: messages,
-                               width: width, isReseed: true, blockIndex: blockIndex)
+                    HeightFillQueue.shared.fill(payloads)
                 }
             }
         }

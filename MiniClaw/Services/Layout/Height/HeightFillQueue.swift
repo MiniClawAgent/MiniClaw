@@ -1,0 +1,120 @@
+//
+//  HeightFillQueue.swift
+//  MiniClaw
+//
+//  [H2 · 2026-11-28] **填充通道**：把"新测量"的结果写进 `RowHeightStore`。
+//
+//  与 `HeightSampler`（采样通道）严格分开：
+//    - 采样器：1/5 抽样 + 去重 + 200 上限，**只打日志**，允许丢；
+//    - 本类：**不抽样、不去重到一条、队列满不静默丢**，目标 100% 覆盖可测行。
+//      若由采样器兼任填充，`prepare()` 会对未填充行走 fallback 常量，
+//      于是 J3 比 contentSize 时差异来自"哪些行有值"，判据被兜底掩盖（见 H2-重做方案 §2）。
+//
+//  两条硬约束（验收意见 2026-11-28 12:27）：
+//    1. 会话切换失效：payload 带 `sessionToken`，出队时与当前 token 比对，不符即 `staleDropped`；
+//       否则会把 A 会话的高度写进 B 会话的 store。
+//    2. 丢弃必须可见：任何丢弃都打 `[HeightFill] dropped=N reason=…`，绝不静默。
+//
+
+import UIKit
+
+final class HeightFillQueue: @unchecked Sendable {
+    static let shared = HeightFillQueue()
+
+    /// 一批可测行（主线程构造，只读交给后台）
+    struct Payload: @unchecked Sendable {
+        let key: HeightItemKey
+        let attr: NSAttributedString
+        let width: CGFloat
+        let params: HeightLayoutParams
+        let legacyH: CGFloat
+        let fingerprint: HeightFingerprint
+        let sessionToken: String
+        let trigger: String
+    }
+
+    private let queue = DispatchQueue(label: "miniclaw.height-fill", qos: .utility)
+    private let lock = NSLock()
+
+    /// 当前会话 token（主线程设置）。为空表示"不校验"（启动早期）。
+    private var currentToken: String = ""
+    private let maxDepth = 2000          // 远超单会话行数；触顶按 dropped 计数并打日志
+
+    // 计数（供 J0 与验证脚本使用）
+    private(set) var enqueued = 0
+    private(set) var filled = 0
+    private(set) var failed = 0
+    private(set) var staleDropped = 0
+    private(set) var overflowDropped = 0
+
+    /// 由 Coordinator 在会话切换时调用。
+    func setSessionToken(_ token: String) {
+        lock.lock(); currentToken = token; lock.unlock()
+    }
+
+    /// 主线程调用：只做 payload 拷贝与入队，不做测量。
+    func fill(_ items: [Payload]) {
+        guard !items.isEmpty else { return }
+        lock.lock()
+        enqueued += items.count
+        if pending + items.count > maxDepth {
+            let keep = max(0, maxDepth - pending)
+            let dropped = items.count - keep
+            overflowDropped += dropped
+            pending += keep
+            lock.unlock()
+            reportDrop(count: dropped, reason: "queue-full")
+            if keep > 0 { submit(Array(items.prefix(keep))) }
+            return
+        }
+        pending += items.count
+        lock.unlock()
+        submit(items)
+    }
+
+    private var pending = 0
+
+    private func submit(_ items: [Payload]) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            for p in items {
+                self.consume(p)
+                self.lock.lock()
+                self.pending -= 1
+                let done = self.pending == 0
+                let snap = self.snapshot
+                self.lock.unlock()
+                if done {
+                    AppLogger.shared.info("[HeightFill] \(snap)", category: "Cache", subsystem: "Height")
+                }
+            }
+        }
+    }
+
+    private var snapshot: String {
+        "enqueued=\(enqueued) filled=\(filled) failed=\(failed) stale=\(staleDropped) overflow=\(overflowDropped)"
+    }
+
+    private func consume(_ p: Payload) {
+        lock.lock(); let token = currentToken; lock.unlock()
+        if !token.isEmpty, token != p.sessionToken {
+            lock.lock(); staleDropped += 1; lock.unlock()
+            reportDrop(count: 1, reason: "stale-session")
+            return
+        }
+        let req = HeightMeasureRequest(key: p.key, content: p.attr, width: p.width, params: p.params)
+        let r = RowMeasurer.measure(req)
+        guard r.height.isFinite, r.height > 0 else {
+            lock.lock(); failed += 1; lock.unlock()
+            reportDrop(count: 1, reason: "measure-invalid")
+            return
+        }
+        RowHeightStore.shared.seed(key: p.key, height: r.height, source: .engine,
+                                   cause: .seed, fingerprint: p.fingerprint)
+        lock.lock(); filled += 1; lock.unlock()
+    }
+
+    private func reportDrop(count: Int, reason: String) {
+        AppLogger.shared.warn("[HeightFill] dropped=\(count) reason=\(reason)", category: "Cache", subsystem: "Height")
+    }
+}
