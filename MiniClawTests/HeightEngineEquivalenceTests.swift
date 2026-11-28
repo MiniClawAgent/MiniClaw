@@ -270,6 +270,25 @@ final class HeightPipelineTests: XCTestCase {
         XCTAssertEqual(cache.height(at: 0), 300, "cache 直写低 source 也必须被拒")
     }
 
+    /// ③（流式只增）：流式期**非实测**写入不得变矮（实测是唯一真值源，允许收缩）。
+    @MainActor
+    func testGate3_StreamingRejectsNonMeasuredShrink() {
+        let layout = MessageListLayout()
+        layout.setOrder([.assistantBlock(UUID(), UUID())])
+        layout.setContentKey("b:g3:a", at: 0)
+        layout.streamingCellRanges = [0..<1]
+
+        layout.applyHeight(300, source: .precalc, provenance: "precalc.ct", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300)
+
+        layout.applyHeight(250, source: .precalc, provenance: "precalc.ct", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 300, "流式期非实测收缩必须被拒")
+
+        // 实测收缩放行（流式期实测是真值来源）
+        layout.applyHeight(200, source: .measured, provenance: "terminal.unifiedCache", at: 0)
+        XCTAssertEqual(layout.cachedHeight(at: 0), 200, "流式期实测收缩应放行")
+    }
+
 }
 
 private extension HeightPipeline.Decision {
