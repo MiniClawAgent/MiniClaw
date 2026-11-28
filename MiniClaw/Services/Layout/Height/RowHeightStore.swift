@@ -77,6 +77,20 @@ final class RowHeightStore: @unchecked Sendable {
         return entries[key]
     }
 
+    /// [H2 · J0] 存在性检查（不复制值）：用于在 **读开关关闭** 时也能统计 store 覆盖率，
+    /// 否则 J0 只能在开关打开后判定，而"J0 不过不许进 S3"就永远无法满足。
+    func has(key: HeightItemKey) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return entries[key] != nil
+    }
+
+    /// [H2 · J0] 该 key 的值的**来源**（nil = 无值）。J0 只认 `.engine`（新测量链产出），
+    /// mirror/ct/estimated 都不能算——否则 J0 证明的是"镜像没抄错"，不是"新链能独立供给"。
+    func sourceOf(key: HeightItemKey) -> RowHeightSource? {
+        lock.lock(); defer { lock.unlock() }
+        return entries[key]?.source
+    }
+
     func noteFallback() {
         lock.lock(); defer { lock.unlock() }
         fallbackCount += 1

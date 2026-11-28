@@ -114,6 +114,16 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 行号 → 行身份（存储层唯一的行号消费者）。
     private func rowItem(at index: Int) -> MessageListItem? { heightCache.item(at: index) }
 
+    /// [H2 · J0] 探测 store 是否有值，累计耗时；返回 1/0 便于直接累加。
+    private static func probeStore(_ k: String, width: CGFloat, ms: inout Double,
+                                   engine: inout Int, mirror: inout Int) {
+        let ts = CACurrentMediaTime()
+        let src = RowHeightStore.shared.sourceOf(key: HeightItemKey(item: k, widthKey: Int(width.rounded())))
+        ms += (CACurrentMediaTime() - ts) * 1000
+        guard let src else { return }
+        if src == .engine { engine += 1 } else { mirror += 1 }
+    }
+
     private func contentKey(at index: Int) -> String? {
         guard let item = rowItem(at: index) else { return nil }
         return contentKeyByItem[item]
@@ -366,6 +376,12 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     public override func prepare() {
         let t0 = CACurrentMediaTime()
+        // [H2 · J0] store 覆盖率对账：items=本帧遍历行数（分母） filled=从 store 取到值的行数
+        var storeItems = 0
+        var storeFilled = 0
+        var storeEngine = 0
+        var storeMirror = 0
+        var storeReadMS = 0.0
         super.prepare()
         guard let cv = collectionView else { return }
 
@@ -401,18 +417,26 @@ public final class MessageListLayout: UICollectionViewLayout {
             // 回来后又缩回去（= "内容缩小、视图变了"）。**与拖动/停手无关**（idle 里也交替出现）。
             // 其中最离谱的是 header：它的真实高度是**常量 28**（播种分支写死 28），却被兜底成 200。
             // 这里按内容键前缀给同量级兜底 —— 需注意这只能"减轻伤害"，条目为何丢失是**独立根因**，另行定位。
+            storeItems += 1
             let key = contentKey(at: i)
             let legacyHeight = currentEntry(at: i)?.height
             // [H2 · 2026-11-28] 读切换开关（DEBUG 可切，Release 恒 false）。
             // 打开后优先读新 store；同时用 legacy 值做等价性探针，差异 >0.01pt 即打日志。
-            if HeightReadSwitch.enabled, let k = key,
-               let rec = RowHeightStore.shared.height(for: HeightItemKey(item: k, widthKey: Int(width.rounded()))) {
+            if HeightReadSwitch.enabled, let k = key, let rec = {
+                let ts = CACurrentMediaTime()
+                let r = RowHeightStore.shared.height(for: HeightItemKey(item: k, widthKey: Int(width.rounded())))
+                storeReadMS += (CACurrentMediaTime() - ts) * 1000
+                return r
+            }() {
                 h = rec.committed
+                storeFilled += 1
+                if rec.source == .engine { storeEngine += 1 } else { storeMirror += 1 }
                 if let l = legacyHeight {
                     HeightBridge.noteEquivalence(itemKey: k, width: width, legacy: l, stored: rec.committed)
                 }
             } else if let e = legacyHeight {
                 h = e
+                if let k = key { Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror) }
                 // [2026-09-12 兜底对「条目丢失」免疫] 顺手记住「该内容键上次的真实高度」。
                 // 为什么必须这样兜底：条目是**按 index** 存的，而 `remapHeights`
                 // 按 item 身份重建时会丢掉未匹配 index 的条目（真机实录同一会话两种形态交替：
@@ -421,6 +445,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // 即使条目丢了也不会回落到 200 那种 6 倍误差的常量。
             // 注：原「按键记忆 lastHeightByKey」一层已于 2026-09-13 删除（全库无写入点 ⇒ 分支恒不执行）。
             } else if let k = key, let memo = peekMeasuredHeight(forKey: k, width: width) {
+                Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror)
                 // [2026-09-13 顶部抖动根因] 再退一层到**进程级实测 memo**（同源、按键）。
                 // 真机实录：拖动期 `flow=[w:200, h:28, …]` / 停手 `flow=[w:118, h:25, …]`，
                 // 顶部两项差 **82pt** —— 肉眼就是"顶部用户消息与 AI 回复在抖"。
@@ -429,6 +454,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 h = memo
             } else {
                 // [H2 · 2026-11-28 可见兜底] 常量兜底保留，但必须计数 + 打日志（不许静默）。
+                if let k = key { Self.probeStore(k, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror) }
                 RowHeightStore.shared.noteFallback()
                 #if DEBUG
                 AppLogger.shared.info("[HeightFallback] idx=\(i) key=\(key ?? "-") — 无条目、无 memo，用类型常量",
@@ -494,6 +520,11 @@ public final class MessageListLayout: UICollectionViewLayout {
             }
             lastLoggedContentSize = totalHeight
             lastLoggedFrameHash = h
+            AppLogger.shared.info(String(format: "[HeightStore] items=%d engine=%d mirror=%d missing=%d ms=%.2f path=%@",
+                                         storeItems, storeEngine, storeMirror,
+                                         max(0, storeItems - storeEngine - storeMirror),
+                                         storeReadMS, HeightReadSwitch.enabled ? "store" : "legacy"),
+                                  category: "Cache", subsystem: "Height")
             AppLogger.shared.info(String(format: "[HeightLayout] cs=%.1f frames=%04x n=%d read=%@",
                                          totalHeight, UInt16(truncatingIfNeeded: h),
                                          itemAttributes.count,
