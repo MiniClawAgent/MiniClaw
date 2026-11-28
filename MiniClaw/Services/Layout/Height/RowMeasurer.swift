@@ -39,7 +39,8 @@ enum RowMeasurer {
         container.size = CGSize(width: max(req.width, 1), height: .greatestFiniteMagnitude)
         stack.layoutManager.ensureLayout(for: container)
         let used = stack.layoutManager.usedRect(for: container).height
-        let h = ceil(max(used, 1)) + req.params.insetTop + req.params.insetBottom
+        // 行高 = 文本高 + 内边距 + 块外壳留白（chrome 由调用方按块类型给，见 RowStyle.chrome(for:)）
+        let h = ceil(max(used, 1)) + req.params.insetTop + req.params.insetBottom + req.params.chrome
         let lines = stack.layoutManager.numberOfGlyphs
         return HeightMeasureResult(key: req.key,
                                    height: h,
