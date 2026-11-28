@@ -202,10 +202,20 @@ public final class MessageListLayout: UICollectionViewLayout {
     var fillResolver: ((Int) -> (NSAttributedString, CGFloat, String)?)?
 
     private func enqueueForFill(at index: Int) {
-        guard let resolver = fillResolver,
-              let rItem = rowItem(at: index),
-              let (attr, chrome, blockID) = resolver(index),
-              attr.length > 0, let cv = collectionView, cv.bounds.width > 0 else { return }
+        // [H4 · 诊断] 逐行记录"为什么没入队"：用于判定 engine 4/6 浮动是否由渲染时序导致
+        #if DEBUG
+        func noteSkip(_ why: String, _ len: Int = 0) {
+            AppLogger.shared.info("[FillGate] idx=\(index) queued=0 reason=\(why) attrLen=\(len)",
+                                  category: "Cache", subsystem: "Height")
+        }
+        guard let resolver = fillResolver else { noteSkip("no-resolver"); return }
+        guard let rItem = rowItem(at: index) else { noteSkip("no-rowItem"); return }
+        guard let (attr, chrome, blockID) = resolver(index) else {
+            noteSkip("resolver-nil", cachedHeight(at: index).map { Int($0) } ?? -1); return
+        }
+        guard attr.length > 0 else { noteSkip("attr-empty"); return }
+        guard let cv = collectionView, cv.bounds.width > 0 else { noteSkip("no-cv"); return }
+        #endif
         var params = HeightLayoutParams()
         params.chrome = chrome
         let fp = HeightKeyGen.fingerprint(item: rItem, width: cv.bounds.width,
@@ -637,6 +647,8 @@ public final class MessageListLayout: UICollectionViewLayout {
             // [S3 · 排空闸门] pending==0 时才发一帧，跨次比较才有意义（不看固定延时）
             let pend = HeightFillQueue.shared.pendingSnapshot
             if pend == 0 {
+                // [EngineCover] 暂时移除以验证它是否为崩溃源
+
                 AppLogger.shared.info(String(format: "[S3Frame] cs=%.1f engine=%d mirror=%d pending=0 path=%@",
                                              totalHeight, storeEngine, storeMirror,
                                              HeightReadSwitch.enabled ? "store" : "legacy"),
