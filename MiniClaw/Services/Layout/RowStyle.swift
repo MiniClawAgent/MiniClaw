@@ -14,6 +14,27 @@
 import UIKit
 
 enum RowStyle {
+
+    // MARK: - 块外壳竖直留白（行高的一部分）
+
+    /// 行高 = 文本高 + chrome。chrome 是"块外壳"的竖直留白，因块类型而异，
+    /// 所以测量时必须显式传，不能写死（2026-11-28 H2 前置，见 H2-重做方案 §2）。
+    enum ChromeKind {
+        case assistantText      // 助手正文块：.padding(.vertical,2)×2
+        case tool               // 工具胶囊：无外壳留白
+        case attachment         // 附件块：暂按 0（如实测有留白再补）
+        case other              // 头部/页脚等：由各自布局负责，这里不计
+    }
+
+    /// **唯一取 chrome 的入口**。数值与视图定义同源：
+    /// `assistantText` 直接引用 `SelfSizingCell.assistantBlockVerticalChrome`，不再复制字面量。
+    static func chrome(for kind: ChromeKind) -> CGFloat {
+        switch kind {
+        case .assistantText: return SelfSizingCell.assistantBlockVerticalChrome
+        case .tool, .attachment, .other: return 0
+        }
+    }
+
     // MARK: - 缓存键指纹
 
     /// 字体签名：随"动态字体缩放"变化。
