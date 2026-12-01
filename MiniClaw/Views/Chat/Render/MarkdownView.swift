@@ -949,6 +949,9 @@ struct MarkdownView: UIViewRepresentable {
         // 记录本次的流式态：供下一次 updateUIView 判定"流是否刚刚结束"（终态收敛的触发点）。
         context.coordinator.lastWasStreaming = isStreaming
         textView.rawMarkdown = markdown
+        #if DEBUG
+        textView.debugBlockId = blockId
+        #endif
         textView.resetAttachmentRecovery()
         StreamingHangLogger.shared.recordAssignedText(
             messageId: messageId,

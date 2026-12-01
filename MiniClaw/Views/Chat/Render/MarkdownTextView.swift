@@ -80,6 +80,38 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
     private var lastSizedTableGenSum: UInt64 = 0
     var rawMarkdown: String = ""
 
+    #if DEBUG
+    /// [F11] 稳定态探针用的块 id（由 `MarkdownView` 注入），只用于日志。
+    var debugBlockId: UUID?
+
+    /// [F11] 稳定态**只读**探针：不排期布局、不改几何，只把当前几何打出来。
+    /// 用途：区分「首帧瞬态（下一帧会自己好）」与「稳定态真裁切」。
+    func emitStableProbe(offsetTag: CGFloat) {
+        var cellH: CGFloat = -1
+        var clipped = false
+        var v: UIView? = superview
+        while let cur = v {
+            if let cell = cur as? SelfSizingCell {
+                cellH = cell.frame.height
+                clipped = frame.maxY > cell.contentView.bounds.height + 0.5
+                break
+            }
+            v = cur.superview
+        }
+        guard cellH > 1 else { return }
+        let tvH = contentSize.height
+        let head = String(rawMarkdown
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .prefix(40))
+        let blk = String(debugBlockId?.uuidString.prefix(8) ?? "?")
+        let cellShort = cellH < tvH - 0.5
+        AppLogger.shared.warn(String(format: "[Stable] blk=%@ off=%.0f tv=%.1f cellH=%.1f cellShort=%d clipped=%d md=%@",
+            blk, offsetTag, tvH, cellH, cellShort ? 1 : 0, clipped ? 1 : 0, head),
+            category: "RenderProbe")
+    }
+    #endif
+
     /// Set while `rebuildAttachViews` is executing. Same-runloop re-entry
     private var isRefreshingAttachments = false
     /// Set while `invalidateCellSizeIfChanged` is executing. The collection-view

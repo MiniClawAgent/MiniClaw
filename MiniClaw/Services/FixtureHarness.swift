@@ -80,6 +80,9 @@ enum FixtureHarness {
         /// 用 `FramePacer` 采帧，然后截图。**只测不改**：不调整任何布局/滚动参数。
         var perfScroll: Bool?
         var perfSteps: Int?
+        /// [F11] 稳定态扫描：等布局稳定后逐屏滚动，每屏静止 0.7s 做一次**只读**几何探针
+        /// （`[Stable]`），用来统计「稳定态仍被裁」的块数。
+        var stableProbe: Bool?
         /// [P1] 纯帧采集窗口（秒）：启动后开 `FramePacer`，到点自动停并落日志 + 截图。
         /// 用于**人手拖动**期间采帧（夹具自己不会拖动，真手势只能人来做）。
         var frameWindowSec: Int?
@@ -207,6 +210,9 @@ enum FixtureHarness {
             appState.selectedSession = session
             if cfg.fakeStream == true {
                 FakeStreamProbe.run()
+            }
+            if cfg.stableProbe == true {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { startStableSweep() }
             }
             if let sec = cfg.frameWindowSec, sec > 0 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
@@ -919,6 +925,65 @@ enum FixtureHarness {
     /// [P1] 最近一次被夹具用到的列表（性能测量窗口要用同一个实例）。
     private static weak var lastCollectionView: UICollectionView?
     static func currentCollectionView() -> UICollectionView? { lastCollectionView }
+
+    // MARK: - [F11] 稳定态扫描（只读探针，不改任何几何）
+
+    private static var stableSweepFinished = false
+
+    /// 逐屏滚动 + 每屏静止后再探针。**探针只读**：不排期布局、不改 offset 之外的东西。
+    static func startStableSweep() {
+        guard !stableSweepFinished else { return }
+        stableSweepFinished = true
+        stableStep(index: 0)
+    }
+
+    private static func stableStep(index: Int) {
+        guard let cv = currentCollectionView() else {
+            AppLogger.shared.warn("[Stable] 拿不到列表", category: "RenderProbe")
+            return
+        }
+        let maxY = max(0, cv.contentSize.height - cv.bounds.height)
+        let y = min(maxY, CGFloat(index) * 700)
+        cv.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            probeVisibleStable(y: y)
+            if y < maxY - 1 {
+                stableStep(index: index + 1)
+            } else {
+                AppLogger.shared.warn("[Stable] 扫描结束 steps=\(index + 1) contentH=\(Int(cv.contentSize.height))", category: "RenderProbe")
+            }
+        }
+    }
+
+    private static func probeVisibleStable(y: CGFloat) {
+        guard let cv = currentCollectionView() else { return }
+        var probed = 0
+        for cell in cv.visibleCells {
+            if let tv = firstMarkdownTextView(in: cell) {
+                tv.emitStableProbe(offsetTag: y)
+                probed += 1
+            }
+        }
+        AppLogger.shared.warn("[Stable] off=\(Int(y)) cells=\(cv.visibleCells.count) probed=\(probed)", category: "RenderProbe")
+        // [F11b] 3.3s 后同一位置再读一次（tag 带 .5）：区分「首帧瞬态会自愈」与「静止态真裁切」。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.3) {
+            guard let cv2 = currentCollectionView() else { return }
+            for cell in cv2.visibleCells {
+                if let tv = firstMarkdownTextView(in: cell) {
+                    tv.emitStableProbe(offsetTag: y + 0.5)
+                }
+            }
+            AppLogger.shared.warn("[Stable] late off=\(Int(y)) cells=\(cv2.visibleCells.count)", category: "RenderProbe")
+        }
+    }
+
+    private static func firstMarkdownTextView(in view: UIView) -> MarkdownTextView? {
+        if let tv = view as? MarkdownTextView { return tv }
+        for sub in view.subviews {
+            if let hit = firstMarkdownTextView(in: sub) { return hit }
+        }
+        return nil
+    }
 
     static func noteSnapshotApplied(cv: UICollectionView, vm: MessageListModel?) {
         lastCollectionView = cv
