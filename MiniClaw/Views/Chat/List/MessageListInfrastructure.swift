@@ -356,6 +356,31 @@ final class NoAnimationCollectionView: UICollectionView {
 
     var offsetLocked: Bool = false
 
+    #if DEBUG
+    /// [F33] 抓「谁写了 contentOffset」：任何写入都会经过这里（属性写入与 setContentOffset 都走 didSet）。
+    /// 只在位移 >2pt 时打，避免刷屏。
+    override var contentOffset: CGPoint {
+        didSet {
+            let from = oldValue.y, to = contentOffset.y
+            guard abs(to - from) > 2, to.isFinite, from.isFinite else { return }
+            var caller = "?"
+            for line in Thread.callStackSymbols.dropFirst(1) {
+                // 跳过我们自己的 setter/didSet，取第一个真正的业务帧
+                if line.contains("contentOffsetSo7CGPointVvsTo") || line.contains("setContentOffset") { continue }
+                guard line.contains("MiniClaw") else { continue }
+                var fn = line.split(separator: " ").dropFirst(3).joined(separator: " ")
+                if let r = fn.range(of: "MiniClaw") { fn = String(fn[r.lowerBound...]) }
+                caller = String(fn.prefix(64))
+                break
+            }
+            let cvH = contentSize.height
+            let maxOff = cvH - bounds.height
+            AppLogger.shared.warn(String(format: "[OffSet] src=%@ from=%.1f to=%.1f cvH=%.1f maxOff=%.1f total=%d",
+                caller, from, to, cvH, maxOff, Int(HeightTableProbe.lastTable?.total ?? -1)), category: "Height")
+        }
+    }
+    #endif
+
     override func setContentOffset(_ contentOffset: CGPoint,animated: Bool) {
         if offsetLocked {
             let delta = abs(contentOffset.y-self.contentOffset.y)
