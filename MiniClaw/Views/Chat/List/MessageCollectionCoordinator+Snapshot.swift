@@ -61,6 +61,7 @@ extension MessageCollectionView.Coordinator {
                     // 后台测量后写 store；采样通道（HeightSampler）仍按 1/5 只打日志。
                     var blockIndex: [UUID: AssistantBlock] = [:]
                     for m in messages { for b in m.blocks { blockIndex[b.id] = b } }
+                    self.blockIndex = blockIndex
                     // 会话 token：换会话/换内容即变化，用于丢弃过期 payload（防止 A 会话写进 B）
                     let token = "\(messages.count):\(messages.first?.id.uuidString ?? "-")"
                     HeightFillQueue.shared.setSessionToken(token)
@@ -380,6 +381,7 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
             // 让「行号 → 身份」的翻译可用。不再有 remap（它的 `continue` 就是丢条目的入口）。
             // 即使 identityUnchanged 也同步一次：开销是一次数组赋值，换来顺序永不过期。
             viewController?.messageListLayout?.setOrder(newRows)
+            viewController?.messageListLayout?.markdownProvider = self
 
             // ── 段 1：播种（唯一入口 `seedHeights`）───────────────────────────────
             if viewController?.messageListLayout != nil {
@@ -1758,4 +1760,16 @@ extension MessageCollectionView.Coordinator {
             return 200
         }
 
+}
+
+
+// MARK: - [R4] markdown 原文提供者（供 HeightSelfCheck / 将来的 HeightBuilder 使用）
+
+@MainActor
+extension MessageCollectionView.Coordinator: MarkdownSource {
+    func markdown(messageID: UUID, blockID: UUID) -> String? {
+        guard let blk = blockIndex[blockID], blk.kind == .text else { return nil }
+        let trimmed = blk.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : blk.content
+    }
 }

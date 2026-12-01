@@ -50,6 +50,8 @@ extension MessageCollectionView {
     }
 
     public final class Coordinator: NSObject,UICollectionViewDelegate,UIScrollViewDelegate,UICollectionViewDataSourcePrefetching {
+        // [R4] markdown 原文来源（blockID → 块），供 markdownProvider 注入使用
+        var blockIndex: [UUID: AssistantBlock] = [:]
         // ── 状态存储（结构重组：自扩展文件归位）──
         /// When a snapshot is deferred (e.g. streaming UI updates suspendedFlag),
         var pendingSnapshotFlag: Bool = false

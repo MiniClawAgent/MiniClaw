@@ -111,6 +111,12 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// [TODO-F] 应迁回 Coordinator：layout 最终只持有 HeightTable，不持有 items。
     private var orderedItems: [MessageListItem] = []
 
+    // [TODO-F] 与 orderedItems 一样是临时落在 layout 上的；F 阶段搬到 Coordinator/HeightBuilder
+    weak var markdownProvider: MarkdownSource?
+    #if DEBUG
+    private var hasRunSelfCheck = false
+    #endif
+
     private func rowItem(at index: Int) -> MessageListItem? {
         guard index >= 0, index < orderedItems.count else { return nil }
         return orderedItems[index]
@@ -670,6 +676,25 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 属治标反噬，已撤回。真正的异常是 contentSize 偶发远大于内容高（1584 vs 544），
         // 见下方 [GiantRow] 探针定位。
         totalHeight = y
+        #if DEBUG
+        if !hasRunSelfCheck, let provider = markdownProvider {
+            hasRunSelfCheck = true
+            HeightSelfCheck.run(
+                items: orderedItems,
+                width: collectionView?.bounds.width ?? 390,
+                markdown: { item in
+                    guard case let .assistantBlock(mid, bid) = item else { return nil }
+                    return provider.markdown(messageID: mid, blockID: bid)
+                },
+                actual: { item in
+                    guard let idx = orderedItems.firstIndex(of: item),
+                          let attrs = collectionView?.layoutAttributesForItem(at: IndexPath(item: idx, section: 0))
+                    else { return nil }
+                    return attrs.frame.height
+                }
+            )
+        }
+        #endif
         #if DEBUG
         if !pendingAttr.isEmpty {
             let retry = pendingAttr.filter { enqueueResolvable($0) }

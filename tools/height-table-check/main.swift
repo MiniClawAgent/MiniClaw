@@ -24,4 +24,25 @@ check(m.index(atY: 999) == 2, "超出 total 仍返回最后一行")
 check(m.y(at: 1) == m.heights[0], "y(at:1) == heights[0]")
 check(zip(m.offsets, m.offsets.dropFirst()).allSatisfy { $0 <= $1 }, "offsets 单调")
 
+func checkBuilder() {
+    let font = "x"
+    _ = font
+    let short = NSAttributedString(string: "hello")
+    let long = NSAttributedString(string: String(repeating: "字", count: 500))
+    let items = [HeightBuildItem(id: "b:1", content: short),
+                 HeightBuildItem(id: "b:2", content: long),
+                 HeightBuildItem(id: "t:3", content: nil)]
+    // 假测量：按字符数线性（结构验证用，不代表真实排版）
+    let fake: (NSAttributedString, CGFloat) -> CGFloat = { c, _ in 20 + CGFloat(c.length) * 0.5 }
+    let t = HeightBuilderCore.build(items: items, width: 390, measure: fake)
+    check(t.count == 3, "builder 行数")
+    check(abs(t.total - t.heights.reduce(0, +)) < 0.001, "builder total == sum(heights)")
+    check(t.heights[1] > t.heights[0], "长文本更高")
+    check(t.heights[2] == HeightBuilderCore.constant(forID: "t:3"), "无 attr 走常量")
+    let t2 = HeightBuilderCore.build(items: items, width: 390, measure: fake)
+    check(t2.total == t.total && t2.heights == t.heights, "确定性")
+    print("OK builder rows=\(t.count) total=\(Int(t.total)) deterministic=1")
+}
+
+checkBuilder()
 print("OK total=\(Int(m.total)) rows=\(m.count)")

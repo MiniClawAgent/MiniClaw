@@ -354,6 +354,7 @@
 		EB758E1D30B387DE005DD53C /* StreamPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E1C30B387DE005DD53C /* StreamPipeline.swift */; };
 		EB7590CC30BEB77A005DD53C /* HeightEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7590CB30BEB77A005DD53C /* HeightEngineTests.swift */; };
 		EB75912030BED2DF005DD53C /* HeightTableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB75911F30BED2DF005DD53C /* HeightTableTests.swift */; };
+		EB75916630BED8D6005DD53C /* AttributedStringFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB75916530BED8D6005DD53C /* AttributedStringFactory.swift */; };
 		EB9E47FF30B20792008B453F /* SubagentMirrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */; };
 		EB9E480130B23660008B453F /* SubagentBlockListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480030B23660008B453F /* SubagentBlockListView.swift */; };
 		EB9E480330B23AC2008B453F /* DiagnosticsGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */; };
@@ -844,6 +845,7 @@
 		EB758E1C30B387DE005DD53C /* StreamPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamPipeline.swift; sourceTree = "<group>"; };
 		EB7590CB30BEB77A005DD53C /* HeightEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeightEngineTests.swift; sourceTree = "<group>"; };
 		EB75911F30BED2DF005DD53C /* HeightTableTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeightTableTests.swift; sourceTree = "<group>"; };
+		EB75916530BED8D6005DD53C /* AttributedStringFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttributedStringFactory.swift; sourceTree = "<group>"; };
 		EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentMirrorTests.swift; sourceTree = "<group>"; };
 		EB9E480030B23660008B453F /* SubagentBlockListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentBlockListView.swift; sourceTree = "<group>"; };
 		EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsGate.swift; sourceTree = "<group>"; };
@@ -1259,6 +1261,7 @@
 				24B2CF93E3FE6F5E4D08D4648E6F44A6 /* MathRenderScheduler.swift */,
 				9C96912C7C0B9B66C6406B4081BFB00F /* MiniClawMarkdownParser.swift */,
 				C461CA0F73348E3F4F32220E9E5A9B56 /* TextFadeAnimator.swift */,
+				EB75916530BED8D6005DD53C /* AttributedStringFactory.swift */,
 			);
 			path = Render;
 			sourceTree = "<group>";
@@ -2213,6 +2216,7 @@
 				6661FDECD9C54C38C43557ECA135C120 /* WebSearchTool.swift in Sources */,
 				105B2D7B9A0E40C6070226E567D3D64A /* SkillLoadTool.swift in Sources */,
 				E569DC38CD240E3F6B64033067D3D64A /* AskUserTool.swift in Sources */,
+				EB75916630BED8D6005DD53C /* AttributedStringFactory.swift in Sources */,
 				9F892EF6EFCE56F931824FE9CEF50E45 /* SkillManager.swift in Sources */,
 				DDF1DFCD1B24EDF5E747D5F5AC9AD62C /* SkillModels.swift in Sources */,
 				A3A04FCBAD29000CF0D0EBE257CF198F /* SlashCommandViews.swift in Sources */,
