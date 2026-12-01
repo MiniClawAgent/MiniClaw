@@ -33,8 +33,24 @@ enum HeightEngine {
         container.lineFragmentPadding = params.lineFragmentPadding
         container.size = CGSize(width: usableWidth, height: .greatestFiniteMagnitude)
         stack.layoutManager.ensureLayout(for: container)
-        let used = stack.layoutManager.usedRect(for: container).height
-        return ceil(max(used, 1)) + params.insetTop + params.insetBottom + params.chrome
+        // [F7] usedRect 不计尾部空行；改按字形范围取包围盒（含最后一行）
+        let glyphRange = stack.layoutManager.glyphRange(for: container)
+        let used = stack.layoutManager.boundingRect(forGlyphRange: glyphRange, in: container).height
+        let result = ceil(max(used, 1)) + params.insetTop + params.insetBottom + params.chrome
+        #if DEBUG
+        var attachSum: CGFloat = 0
+        var kinds: [String] = []
+        content.enumerateAttribute(.attachment, in: NSRange(location: 0, length: content.length)) { v, _, _ in
+            guard let a = v as? NSTextAttachment else { return }
+            kinds.append(String(describing: type(of: a)))
+            attachSum += a.bounds.height
+        }
+        if !kinds.isEmpty {
+            AppLogger.shared.warn(String(format: "[AttachH] n=%d sum=%.1f kinds=%@ used=%.1f height=%.1f width=%.0f",
+                kinds.count, attachSum, kinds.joined(separator: ","), used, result, usableWidth), category: "Height")
+        }
+        #endif
+        return result
     }
 
     /// 便捷入口：纯文本 + 字体（测试与占位估算用）。
