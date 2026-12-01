@@ -63,7 +63,6 @@ enum HeightSelfCheck {
                     h = HeightEngine.height(for: AttributedStringFactory.build(markdown: md),
                                             width: width, params: params)
                 } else { h = 36 }
-                h += statusRowH   // 正文块下方还有一行状态（图标+完成+耗时），不是常量留白
             case .wholeMessage:
                 if let md = markdown(item), !md.isEmpty {
                     h = HeightEngine.height(for: AttributedStringFactory.build(markdown: md),
