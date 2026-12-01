@@ -55,54 +55,71 @@ enum HeightTableAsync {
             let table = HeightTable(ids: p.ids, heights: heights)
             Task { @MainActor in
                 let p0 = CFAbsoluteTimeGetCurrent()
-                // [F26] 锚点补偿：用**行身份（key）**找锚点，补「新旧 offset 之差」，不是新 offset 的绝对值。
+                // [F27] 锚点补偿：锚点只许用「语义行」b:/w:，且必须新旧两表都存在；
+                // 找不到就往下找一个共有 key，再找不到就不动（不许乱补）。
                 let cv = HeightTableProbe.collectionView
                 let oldTable = HeightTableProbe.lastTable
                 let offsetBefore = cv?.contentOffset.y ?? 0
                 var anchorKey: String?
                 var oldIdx = -1
                 var screenYBefore: CGFloat = -1
-                if let cv {
-                    // 视口顶那一行：minY <= offset < maxY 的 cell
-                    let anchorCell = cv.visibleCells.first { $0.frame.minY <= offsetBefore + 1 && $0.frame.maxY > offsetBefore + 1 }
-                        ?? cv.visibleCells.min(by: { $0.frame.minY < $1.frame.minY })
-                    if let anchorCell, let ip = cv.indexPath(for: anchorCell) {
-                        oldIdx = ip.item
-                        anchorKey = oldTable.flatMap { oldIdx < $0.ids.count ? $0.ids[oldIdx] : nil }
-                        screenYBefore = anchorCell.frame.minY - offsetBefore
+                var usedFallback = 0
+                if let cv, let oldTable {
+                    let cells = cv.visibleCells.sorted { $0.frame.minY < $1.frame.minY }
+                    for cell in cells {
+                        guard let ip = cv.indexPath(for: cell), ip.item < oldTable.ids.count else { continue }
+                        let k = oldTable.ids[ip.item]
+                        guard k.hasPrefix("b:") || k.hasPrefix("w:") else { continue }
+                        if table.ids.contains(k) {
+                            anchorKey = k; oldIdx = ip.item
+                            screenYBefore = cell.frame.minY - offsetBefore
+                            break
+                        }
                     }
-                }
-                HeightTableProbe.lastTable = table
-                cv?.collectionViewLayout.invalidateLayout()
-                cv?.layoutIfNeeded()
-                var deltaY: CGFloat = 0
-                if let key = anchorKey, let oldTable, oldIdx >= 0, oldIdx < oldTable.count {
-                    var newIdx = table.ids.firstIndex(of: key) ?? -1
-                    if newIdx < 0 { newIdx = min(max(oldIdx, 0), table.count - 1) }
-                    deltaY = table.offsets[newIdx] - oldTable.offsets[oldIdx]
-                } else {
-                    // 找不到锚点：退回旧口径（累计上方增量）
-                    if let oldTable, oldTable.count == table.count {
-                        for i in 0..<table.count where oldTable.offsets[i] < offsetBefore {
-                            deltaY += table.heights[i] - oldTable.heights[i]
+                    if anchorKey == nil {
+                        // 往下找第一个两边都存在的 key（任何类型都可以，至少保证同源）
+                        for cell in cells {
+                            guard let ip = cv.indexPath(for: cell), ip.item < oldTable.ids.count else { continue }
+                            let k = oldTable.ids[ip.item]
+                            if table.ids.contains(k) {
+                                anchorKey = k; oldIdx = ip.item
+                                screenYBefore = cell.frame.minY - offsetBefore
+                                usedFallback = 1
+                                break
+                            }
                         }
                     }
                 }
-                let canMove = (cv?.isDragging == false) && (cv?.isDecelerating == false)
-                if abs(deltaY) > 200 {
-                    AppLogger.shared.warn(String(format: "[AnchorAbort] dY=%.1f oldIdx=%d key=%@", deltaY, oldIdx,
-                        String((anchorKey ?? "-").prefix(24))), category: "Height")
-                } else if abs(deltaY) > 0.5, canMove, let cv {
-                    cv.contentOffset.y += deltaY
+                var deltaY: CGFloat = 0
+                if let key = anchorKey, let oldTable, oldIdx >= 0, let newIdx = table.ids.firstIndex(of: key) {
+                    deltaY = table.offsets[newIdx] - oldTable.offsets[oldIdx]
                 }
-                var screenYAfter: CGFloat = -1
-                if let cv, let key = anchorKey, let newIdx = table.ids.firstIndex(of: key),
-                   let cell = cv.cellForItem(at: IndexPath(item: newIdx, section: 0)) {
-                    screenYAfter = cell.frame.minY - cv.contentOffset.y
+                HeightTableProbe.lastTable = table
+                cv?.collectionViewLayout.invalidateLayout()
+                // [F28] 补偿改成**实测纠偏**：新表何时被布局消费不确定（实测立刻补会过量一整行，
+                // dRowY 恒为 −23），所以在后面两拍里量「该 key 的屏幕位置」，差多少补多少。
+                if let key = anchorKey, screenYBefore >= 0 {
+                    for pass in 0..<2 {
+                        DispatchQueue.main.async {
+                            guard let cv2 = HeightTableProbe.collectionView,
+                                  !cv2.isDragging, !cv2.isDecelerating,
+                                  let idx = table.ids.firstIndex(of: key),
+                                  idx < cv2.numberOfItems(inSection: 0),
+                                  let cell = cv2.cellForItem(at: IndexPath(item: idx, section: 0)) else { return }
+                            let now = cell.frame.minY - cv2.contentOffset.y
+                            let diff = now - screenYBefore
+                            if abs(diff) > 0.5 { cv2.contentOffset.y += diff }
+                            if pass == 1 {
+                                let after = cell.frame.minY - cv2.contentOffset.y
+                                AppLogger.shared.warn(String(format: "[Anchor] key=%@ dRowY=%.1f dY=%.1f offB=%.1f offA=%.1f drag=%d fallback=%d",
+                                    String(key.prefix(16)), after - screenYBefore, deltaY,
+                                    offsetBefore, cv2.contentOffset.y, 0, usedFallback), category: "Height")
+                            }
+                        }
+                    }
+                } else {
+                    AppLogger.shared.warn("[AnchorSkip] reason=no-anchor rows=\(table.count)", category: "Height")
                 }
-                AppLogger.shared.warn(String(format: "[Anchor] key=%@ dRowY=%.1f dY=%.1f offB=%.1f offA=%.1f drag=%d",
-                    String((anchorKey ?? "-").prefix(16)), screenYAfter - screenYBefore, deltaY,
-                    offsetBefore, cv?.contentOffset.y ?? 0, canMove ? 0 : 1), category: "Height")
                 let publishMS = (CFAbsoluteTimeGetCurrent() - p0) * 1000
                 AppLogger.shared.warn(String(format: "[TableAsync] build=%.1f publish=%.1f rows=%d total=%d dirty=%d",
                     buildMS, publishMS, table.count, Int(table.total), dirty ? 1 : 0), category: "Height")
