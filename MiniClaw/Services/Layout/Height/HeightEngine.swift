@@ -22,7 +22,8 @@ enum HeightEngine {
     /// 单行测量。`content` 为空时返回 `insetTop + insetBottom + chrome`（结构性 0 + 留白）。
     static func height(for content: NSAttributedString,
                        width: CGFloat,
-                       params: HeightLayoutParams) -> CGFloat {
+                       params: HeightLayoutParams,
+                       debug: (blk: String, md: String)? = nil) -> CGFloat {
         let usableWidth = max(width, 1)
         guard content.length > 0 else {
             return params.insetTop + params.insetBottom + params.chrome
@@ -32,13 +33,10 @@ enum HeightEngine {
         let container = stack.container
         container.lineFragmentPadding = params.lineFragmentPadding
         container.size = CGSize(width: usableWidth, height: .greatestFiniteMagnitude)
-        // [F9] 打标：让附件层（TableAttachment 等）能区分「测量栈」与「渲染栈」的调用。
-        Thread.current.threadDictionary["MCHeightMeasure"] = true
         stack.layoutManager.ensureLayout(for: container)
         // [F7] usedRect 不计尾部空行；改按字形范围取包围盒（含最后一行）
         let glyphRange = stack.layoutManager.glyphRange(for: container)
         let used = stack.layoutManager.boundingRect(forGlyphRange: glyphRange, in: container).height
-        Thread.current.threadDictionary.removeObject(forKey: "MCHeightMeasure")
         let result = ceil(max(used, 1)) + params.insetTop + params.insetBottom + params.chrome
         #if DEBUG
         var attachSum: CGFloat = 0
@@ -51,6 +49,12 @@ enum HeightEngine {
         if !kinds.isEmpty {
             AppLogger.shared.warn(String(format: "[AttachH] n=%d sum=%.1f kinds=%@ used=%.1f height=%.1f width=%.0f",
                 kinds.count, attachSum, kinds.joined(separator: ","), used, result, usableWidth), category: "Height")
+            // [F10] 带附件块的测量明细：与渲染侧 `[TruncL] … md=` 按内容对齐，
+            // 用来判断 15.3 落在「附件行之后漏算一行」还是「表 → itemAttributes」。
+            if let d = debug {
+                AppLogger.shared.warn(String(format: "[BlockH] blk=%@ md=%@ attachN=%d used=%.1f height=%.1f width=%.0f len=%d",
+                    d.blk, d.md, kinds.count, used, result, usableWidth, content.length), category: "Height")
+            }
         }
         #endif
         return result

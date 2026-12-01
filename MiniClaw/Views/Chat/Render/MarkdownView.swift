@@ -967,6 +967,11 @@ struct MarkdownView: UIViewRepresentable {
         // **流式期只在"异常"时打**（防刷屏）：异常 = `storageLen≠attrLen`、或 `cellH<tvContentH`、
         // 或 `tailCut=1`。此前只打非流式帧 ⇒ **流式中途那一窗口完全没被记录**（正是唯一没量到的窗口）。
         let mdCntSnap = markdown.count
+        // [F10] 前 40 字（去换行）：与测量侧 `[BlockH] … md=` 按内容对齐，不用再猜块归属。
+        let mdHeadSnap = String(markdown
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .prefix(40))
         let attrLenSnap = attributed.length
         let streamSnap = isStreaming
         let pathSnap = fastPathTaken ? "fast" : "full"
@@ -1082,7 +1087,7 @@ struct MarkdownView: UIViewRepresentable {
             // 它与**紧随其后**的 `[TruncL]` 行完全重复（blk / cellH / contentH 三者都在那行里，
             // 且那行还带 `cellShort=` 标志本身）⇒ 纯冗余，删除。
             AppLogger.shared.warning(
-                "[TruncL]\(bad ? " ⚠BAD" : "") blk=\(blkSnap) storageLen=\(storageLenAfterAssign) attrLen=\(attrLenSnap) mdCnt=\(mdCntSnap) tvContentH=\(String(format: "%.1f", contentH)) cellH=\(String(format: "%.1f", cellH)) path=\(pathSnap) streaming=\(streamSnap ? 1 : 0) glyphs=\(total) visEnd=\(visEnd) tailCut=\(tailCut ? 1 : 0) storageBehind=\(storageBehind ? 1 : 0) cellShort=\(cellTooShort ? 1 : 0) \(geomInfo)",
+                "[TruncL]\(bad ? " ⚠BAD" : "") blk=\(blkSnap) storageLen=\(storageLenAfterAssign) attrLen=\(attrLenSnap) mdCnt=\(mdCntSnap) md=\(mdHeadSnap) tvContentH=\(String(format: "%.1f", contentH)) cellH=\(String(format: "%.1f", cellH)) path=\(pathSnap) streaming=\(streamSnap ? 1 : 0) glyphs=\(total) visEnd=\(visEnd) tailCut=\(tailCut ? 1 : 0) storageBehind=\(storageBehind ? 1 : 0) cellShort=\(cellTooShort ? 1 : 0) \(geomInfo)",
                 category: "RenderProbe")
         }
         let storage = textView.textStorage

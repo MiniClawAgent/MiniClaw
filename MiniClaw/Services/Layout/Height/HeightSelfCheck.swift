@@ -11,6 +11,20 @@ import UIKit
 
 enum HeightSelfCheck {
 
+    /// [F10] 明细用的短标签：块短 id + 原文前 40 字（去换行），与渲染侧 `[TruncL] … md=` 对齐。
+    static func debugLabel(_ item: MessageListItem, _ md: String) -> (blk: String, md: String) {
+        let blk: String
+        switch item {
+        case .assistantBlock(_, let bid): blk = String(bid.uuidString.prefix(8))
+        case .wholeMessage(let mid):      blk = "w" + String(mid.uuidString.prefix(7))
+        default:                          blk = "-"
+        }
+        let oneLine = md.replacingOccurrences(of: "\n", with: " ")
+                        .replacingOccurrences(of: "\r", with: " ")
+                        .replacingOccurrences(of: "\t", with: " ")
+        return (blk, String(oneLine.prefix(40)))
+    }
+
     @MainActor
     static func run(items: [MessageListItem],
                     width: CGFloat,
@@ -35,7 +49,8 @@ enum HeightSelfCheck {
             guard let md = markdown(item) else { noMarkdown += 1; continue }
             let attr = AttributedStringFactory.build(markdown: md)
             guard attr.length > 0 else { noMarkdown += 1; continue }
-            let built = HeightEngine.height(for: attr, width: width, params: params)
+            let built = HeightEngine.height(for: attr, width: width, params: params,
+                                            debug: debugLabel(item, md))
             measured += 1
             if let real = actual(item) {
                 withActual += 1
@@ -61,12 +76,14 @@ enum HeightSelfCheck {
             case .assistantBlock:
                 if let md = markdown(item) {
                     h = HeightEngine.height(for: AttributedStringFactory.build(markdown: md),
-                                            width: width, params: params)
+                                            width: width, params: params,
+                                            debug: debugLabel(item, md))
                 } else { h = 36 }
             case .wholeMessage:
                 if let md = markdown(item), !md.isEmpty {
                     h = HeightEngine.height(for: AttributedStringFactory.build(markdown: md),
-                                            width: width, params: params)
+                                            width: width, params: params,
+                                            debug: debugLabel(item, md))
                 } else { h = 48 }
             case .assistantHeader: h = 28
             case .assistantFooter: h = 23   // 终态消息的 statusRow（先用统一值，之后按是否终态分档）
