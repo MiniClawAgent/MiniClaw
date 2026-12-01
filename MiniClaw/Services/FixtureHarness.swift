@@ -80,6 +80,8 @@ enum FixtureHarness {
         /// 用 `FramePacer` 采帧，然后截图。**只测不改**：不调整任何布局/滚动参数。
         var perfScroll: Bool?
         var perfSteps: Int?
+        /// [F15] 流式增长：打开会话后每 0.5s 往最后一条文本块的 `content` 追加 20 字，共 10 次。
+        var growth: Bool?
         /// [F11] 稳定态扫描：等布局稳定后逐屏滚动，每屏静止 0.7s 做一次**只读**几何探针
         /// （`[Stable]`），用来统计「稳定态仍被裁」的块数。
         var stableProbe: Bool?
@@ -214,6 +216,7 @@ enum FixtureHarness {
             if cfg.stableProbe == true {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { startStableSweep() }
             }
+            if cfg.growth == true { startGrowth() }
             if let sec = cfg.frameWindowSec, sec > 0 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     FramePacer.shared.start(reason: "manualDrag.window")
@@ -925,6 +928,31 @@ enum FixtureHarness {
     /// [P1] 最近一次被夹具用到的列表（性能测量窗口要用同一个实例）。
     private static weak var lastCollectionView: UICollectionView?
     static func currentCollectionView() -> UICollectionView? { lastCollectionView }
+    /// [F15] 列表的视图模型：增长夹具要改的就是它 `messages[*].blocks[*].content`。
+    private static weak var lastViewModel: MessageListModel?
+
+    // MARK: - [F15] 流式增长夹具
+
+    private static var growthTick = 0
+
+    /// 每 0.5s 追加 20 字，共 10 次；每次 `invalidateLayout()` 让整表重建。
+    /// 判据：`[Growth]` 10 行且 len 递增；`[Table] total` 单调不减且末次 > 首次；ms 中位 ≤ 8。
+    static func startGrowth() {
+        let timer = Timer(timeInterval: 0.5, repeats: true) { t in
+            guard let cv = currentCollectionView(),
+                  let msg = lastViewModel?.messages.last,
+                  let blk = msg.blocks.last(where: { $0.kind == .text }) else {
+                AppLogger.shared.warn("[Growth] skip（拿不到块）", category: "Height")
+                return
+            }
+            growthTick += 1
+            if growthTick > 10 { t.invalidate(); return }
+            blk.content += String(repeating: "长", count: 20)
+            cv.collectionViewLayout.invalidateLayout()
+            AppLogger.shared.warn("[Growth] tick=\(growthTick) len=\(blk.content.count)", category: "Height")
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
 
     // MARK: - [F11] 稳定态扫描（只读探针，不改任何几何）
 
@@ -987,6 +1015,7 @@ enum FixtureHarness {
 
     static func noteSnapshotApplied(cv: UICollectionView, vm: MessageListModel?) {
         lastCollectionView = cv
+        lastViewModel = vm
         guard let cfg = config, cfg.open != nil, !scrollScheduled else { return }
         scrollScheduled = true
         if cfg.expandThinking == true { expandThinking(vm) }
