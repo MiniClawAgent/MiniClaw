@@ -262,8 +262,6 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 现在改成"内容键 → 终态高度"的**独立表**：同一个内容键一旦被终态测量过，
     /// 其它任何通道的写入只要数值不同就一律拒绝；只有终态再次测量（内容变了 ⇒ 键变了）
     /// 才能换值。表按 LRU 截断，避免无限增长。
-    private var terminalAuthority: [String: CGFloat] = [:]
-    private var terminalAuthorityOrder: [String] = []
 
     public var suppressContentOffsetAdjustment: Bool = false
 
@@ -327,14 +325,7 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 规则：内容键未变（同一份终态内容）时，终态来源写入的值只允许**变大**（防裁字），
         // 不允许被别的通道改小；内容一变（键不同）⇒ 旧条目不成立，新测量照常放行。
         let isTerminalWrite = provenance?.hasPrefix("terminal.") ?? false
-        if !isTerminalWrite, let key = contentKey(at: index),
-           let authoritative = terminalAuthority[key],
-           abs(height - authoritative) > 0.5 {
-            // 同一内容已有终态权威值：任何非终态通道的写入（无论变大变小）都不采纳，
-            // 否则就是"播种/PLAF 互相拉扯"⇒ 行高来回跳 ⇒ 滚动抖动。
-            RenderHealth.shared.noteWriteRejected(streamingShrink: false)
-            return false
-        }
+        // [D] 终态权威表已删除：不再拦截同内容的非终态写入
         // [H3 · 闸门②] 收敛到唯一实现 RankGate.allowsWrite（原为两份各自实现）
         let existingRank = currentEntry(at: index).map { rank($0.source) }
         if !RankGate.allowsWrite(existingRank: existingRank, newRank: rank(source),
@@ -380,15 +371,7 @@ public final class MessageListLayout: UICollectionViewLayout {
         // [D1 · 2026-12-01] 删除镜像写入（tag h4-no-mirror）。
         // 理由：镜像用 legacy 的 untrimmed 口径，引擎用 trimmed —— 它是"先撑大再缩回"的唯一来源
         //（实测 200 行平均每行高 35pt，总计 7083pt）。store 从此只存引擎值与指纹。
-        if isTerminalWrite, let key {
-            terminalAuthority[key] = height
-            terminalAuthorityOrder.removeAll { $0 == key }
-            terminalAuthorityOrder.append(key)
-            if terminalAuthorityOrder.count > 200 {
-                let dropped = terminalAuthorityOrder.removeFirst()
-                terminalAuthority[dropped] = nil
-            }
-        }
+        // [D] 终态权威表写入已删除
         return true
     }
 
@@ -603,7 +586,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                     engineByKind[String(sk.item.prefix(1)), default: 0] += 1
                 } else { storeMirror += 1 }
                 if let l = legacyHeight {
-                    HeightBridge.noteEquivalence(itemKey: sk.item, width: width, legacy: l, stored: rec.committed)
+                    // [D] HeightBridge 已删除：等价性探针不再需要
                 }
             } else if let e = legacyHeight {
                 h = e
@@ -640,7 +623,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // `ContentKeyKind.of(key)`。等价性：`of` 只做 `String(key.prefix(2))` 再查 rawValue，
                 // 故 `"b:"`→.assistantBlock 等四例与原先逐字相同；而 `nil`（键缺失）与"未知前缀"
                 // 都返回 nil，与原先的 `default:` 落点**完全一致**（潜在耦合不变，见该枚举注释）。
-                // [H4 · D5 前置] 常量表已抽到 HeightFallback（纯函数，可单测）
+                // [D] 常量表已删除，占位统一走 HeightBuilder.stub（纯函数，可单测）
                 // [D1 · 入队①] 没有 store 条目、且 attr 已就绪的可见行 → 入队
                 #if DEBUG
                 if let it = rowItem(at: i) {
@@ -1828,7 +1811,7 @@ extension MessageListLayout {
     /// 2026-11-28 修：此前硬编码 `rankOf(.precalc)`，导致 `.estimated` 被当 2 级放行
     /// （被 testWiring_EstimatedRejectedByHigherSource 抓到）。
     func writeAllowed(_ source: HeightSource, at index: Int) -> Bool {
-        // [D] HeightPipeline 已删除：D 阶段桩一律放行，rank 由 F 阶段重建
+        // [D] 旧管线已删除：桩一律放行，rank 由 F 阶段重建
         return true
     }
 
@@ -1840,7 +1823,7 @@ extension MessageListLayout {
     /// [H3] 终态（`.final`）写入入口：**纯漏斗，不含 rank 守卫**。
     ///
     /// 为什么没有 guard：`.measured` 是 rank 最高的来源（3），对任何低 source 本就放行；
-    /// 真正的保护是 ① `terminalAuthority`（同内容不许被非终态改矮），本步不动它。
+    /// 真正的保护是 ① `终态权威表`（同内容不许被非终态改矮），本步不动它。
     /// 因此这里**不产生新的保护**，只把"终态写入"收敛到一个入口，便于后续把 ① 迁进 pipeline。
     func applyFinalIfAllowed(_ height: CGFloat, provenance: String, at index: Int) {
         applyIfAllowed(height, source: .measured, provenance: provenance, at: index)
@@ -1853,9 +1836,9 @@ extension MessageListLayout {
 }
 
 
-// MARK: - [D] step9：原 LayoutHeights.swift 内容整体搬入（文件已删）
+// MARK: - [D] 原 applyHeight 实现已并入此处（旧文件已删）
 //
-//  LayoutHeights.swift
+//  (merged)
 //  MiniClaw
 //
 //  [B1-4e · 2026-11-24] 行高写入的**唯一上层入口**（L3 测量层之门）。

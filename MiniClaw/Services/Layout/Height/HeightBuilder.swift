@@ -72,3 +72,31 @@ final class ItemHeightMemory: @unchecked Sendable {
     func height(forKey: String, width: CGFloat) -> CGFloat? { nil }
     func preload() {}
 }
+
+// MARK: - [D] 临时：RowMeasurer 已删，调用点暂留 —— 内部改调 HeightEngine（唯一测量实现）
+struct HeightMeasureRequest {
+    let key: HeightItemKey
+    let content: NSAttributedString
+    let width: CGFloat
+    let params: HeightLayoutParams
+}
+
+struct HeightMeasureResult: Sendable {
+    let key: HeightItemKey
+    let height: CGFloat
+    let ms: Double
+    let lineCount: Int
+}
+
+enum RowMeasurer {
+    static func measure(_ req: HeightMeasureRequest) -> HeightMeasureResult {
+        let h = HeightEngine.height(for: req.content, width: req.width, params: req.params)
+        return HeightMeasureResult(key: req.key, height: h, ms: 0, lineCount: req.content.length)
+    }
+
+    static func measureBatch(_ reqs: [HeightMeasureRequest],
+                             completion: @escaping @Sendable ([HeightMeasureResult]) -> Void) {
+        let results = reqs.map { measure($0) }
+        DispatchQueue.main.async { completion(results) }
+    }
+}
