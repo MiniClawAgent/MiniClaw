@@ -35,10 +35,8 @@ extension MessageListLayout {
     /// 2026-11-28 修：此前硬编码 `rankOf(.precalc)`，导致 `.estimated` 被当 2 级放行
     /// （被 testWiring_EstimatedRejectedByHigherSource 抓到）。
     func writeAllowed(_ source: HeightSource, at index: Int) -> Bool {
-        let existingRank = currentEntry(at: index).map { Self.rankOf($0.source) }
-        return HeightPipeline.precalcDecision(existingRank: existingRank,
-                                              newRank: Self.rankOf(source),
-                                              isStale: isStaleEntry(at: index))
+        // [D] HeightPipeline 已删除：D 阶段桩一律放行，rank 由 F 阶段重建
+        return true
     }
 
     /// 兼容旧调用点：等价于 `writeAllowed(.precalc, at:)`

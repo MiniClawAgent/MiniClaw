@@ -176,7 +176,7 @@ final class RowHeightStore: @unchecked Sendable {
             entries[key] = e
             return
         }
-        let isGesture = HeightPipeline.shared.isGestureActive
+        let isGesture = false   // [D] HeightPipeline 已删除；手势态由 F 阶段的新实现承担
         if isGesture { e.candidate = h; e.source = max(e.source, source); e.cause = cause; entries[key] = e }
         else { e.committed = h; e.candidate = nil; e.source = max(e.source, source); e.cause = cause; entries[key] = e
                pendingFlush[key] = h; scheduleFlushLocked() }

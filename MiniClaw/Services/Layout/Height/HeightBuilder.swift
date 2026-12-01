@@ -19,3 +19,48 @@ enum HeightBuilder {
     /// 兼容旧调用点的简写（不需要 item 的场合）。
     static func stub() -> CGFloat { 44 }
 }
+
+// MARK: - [D] 临时：RankGate 原在 HeightPipeline.swift 内，随该文件删除。
+// MessageHeightCache（step 7 才删）仍引用它，先搬到这里，step 7 时一并消失。
+enum RankGate {
+    static func allowsWrite(existingRank: Int?, newRank: Int, isStale: Bool) -> Bool {
+        guard let old = existingRank, !isStale else { return true }
+        return newRank >= old
+    }
+}
+
+// MARK: - [D] 临时：HeightFillQueue 的空实现（原文件已删，调用点暂留）
+// F 阶段会用 HeightBuilder.build 取代它；现在所有方法都是 no-op。
+final class HeightFillQueue: @unchecked Sendable {
+    struct Payload {
+        let key: HeightItemKey
+        let attr: NSAttributedString
+        let width: CGFloat
+        let params: HeightLayoutParams
+        let legacyH: CGFloat
+        let fingerprint: HeightFingerprint
+        let sessionToken: String
+        let trigger: String
+
+        init(key: HeightItemKey, attr: NSAttributedString, width: CGFloat,
+             params: HeightLayoutParams, legacyH: CGFloat,
+             fingerprint: HeightFingerprint, sessionToken: String, trigger: String) {
+            self.key = key; self.attr = attr; self.width = width; self.params = params
+            self.legacyH = legacyH; self.fingerprint = fingerprint
+            self.sessionToken = sessionToken; self.trigger = trigger
+        }
+    }
+
+    static let shared = HeightFillQueue()
+    private(set) var enqueued = 0
+    private(set) var filled = 0
+    private(set) var failed = 0
+    private(set) var staleDropped = 0
+    private(set) var overflowDropped = 0
+    var pendingSnapshot: Int { 0 }
+    private(set) var sessionTokenSnapshot = ""
+
+    func setSessionToken(_ t: String) { sessionTokenSnapshot = t }
+    func fillOne(_ p: Payload) { enqueued += 1 }
+    func fill(_ ps: [Payload]) { enqueued += ps.count }
+}
