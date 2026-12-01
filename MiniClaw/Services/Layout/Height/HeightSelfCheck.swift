@@ -93,7 +93,7 @@ enum HeightTableAsync {
                 HeightTableProbe.lastTable = table
                 cv?.collectionViewLayout.invalidateLayout()
                 cv?.layoutIfNeeded()
-                // [F29] 纯表算法：不碰 visibleCells / indexPath，全部用两张表的 offsets 算屏幕位置。
+                // [F30] 纯表算法 + 锚点必须真正可见（0 <= oldScreenY < 视口高），取最上面那一行。
                 var dY: CGFloat = 0
                 var applied: CGFloat = 0
                 var anchorKey2: String?
@@ -101,34 +101,34 @@ enum HeightTableAsync {
                 var newSY: CGFloat = 0
                 let newOffsetAfterLayout = cv?.contentOffset.y ?? offsetBefore
                 if let oldTable, oldTable.count == table.count, let cv {
-                    let visibleTop = offsetBefore
-                    let visibleBottom = offsetBefore + cv.bounds.height
+                    let viewH = cv.bounds.height
+                    var best: (i: Int, j: Int, sy: CGFloat, nsy: CGFloat)?
                     for i in 0..<oldTable.count {
-                        let top = oldTable.offsets[i]
-                        let bottom = top + oldTable.heights[i]
-                        guard bottom > visibleTop, top < visibleBottom else { continue }
-                        let k = oldTable.ids[i]
-                        guard let j = table.ids.firstIndex(of: k) else { continue }
-                        let osy = top - offsetBefore
+                        let sy = oldTable.offsets[i] - offsetBefore
+                        guard sy >= -0.5, sy < viewH else { continue }
+                        guard let j = table.ids.firstIndex(of: oldTable.ids[i]) else { continue }
                         let nsy = table.offsets[j] - newOffsetAfterLayout
-                        let d = nsy - osy
-                        anchorKey2 = k; oldSY = osy; newSY = nsy; dY = d
-                        if abs(d) > 0.5 { break }
+                        if best == nil || sy < best!.sy { best = (i, j, sy, nsy) }
+                    }
+                    if let b = best {
+                        anchorKey2 = oldTable.ids[b.i]
+                        oldSY = b.sy; newSY = b.nsy; dY = b.nsy - b.sy
                     }
                 }
                 let canMove = (cv?.isDragging == false) && (cv?.isDecelerating == false)
                 if let k = anchorKey2 {
                     if abs(dY) > 200 {
-                        AppLogger.shared.warn(String(format: "[AnchorAbort] dY=%.1f key=%@", dY, String(k.prefix(24))), category: "Height")
+                        // 先判后补：这道闸在 contentOffset 改动之前
+                        AppLogger.shared.warn(String(format: "[AnchorAbort] delta=%.1f key=%@", dY, String(k.prefix(24))), category: "Height")
                     } else if abs(dY) > 0.5, canMove, let cv {
                         cv.contentOffset.y += dY
                         applied = dY
                     }
-                    AppLogger.shared.warn(String(format: "[Anchor] key=%@ oldScreenY=%.1f newScreenY=%.1f delta=%.1f dRowY=%.1f offB=%.1f offA=%.1f drag=%d src=table",
-                        String(k.prefix(16)), oldSY, newSY, dY, (newSY - applied) - oldSY,
+                    AppLogger.shared.warn(String(format: "[Anchor] key=%@ oldScreenY=%.1f newScreenY=%.1f delta=%.1f dRowY=%.1f applied=%.1f offB=%.1f offA=%.1f drag=%d src=table",
+                        String(k.prefix(16)), oldSY, newSY, dY, (newSY - applied) - oldSY, applied,
                         offsetBefore, cv?.contentOffset.y ?? newOffsetAfterLayout, canMove ? 0 : 1), category: "Height")
                 } else {
-                    AppLogger.shared.warn("[AnchorSkip] reason=no-common-key rows=\(table.count)", category: "Height")
+                    AppLogger.shared.warn("[AnchorSkip] reason=no-visible-key rows=\(table.count)", category: "Height")
                 }
                 let publishMS = (CFAbsoluteTimeGetCurrent() - p0) * 1000
                 AppLogger.shared.warn(String(format: "[TableAsync] build=%.1f publish=%.1f rows=%d total=%d dirty=%d",
