@@ -90,35 +90,45 @@ enum HeightTableAsync {
                         }
                     }
                 }
-                var deltaY: CGFloat = 0
-                if let key = anchorKey, let oldTable, oldIdx >= 0, let newIdx = table.ids.firstIndex(of: key) {
-                    deltaY = table.offsets[newIdx] - oldTable.offsets[oldIdx]
-                }
                 HeightTableProbe.lastTable = table
                 cv?.collectionViewLayout.invalidateLayout()
-                // [F28] 补偿改成**实测纠偏**：新表何时被布局消费不确定（实测立刻补会过量一整行，
-                // dRowY 恒为 −23），所以在后面两拍里量「该 key 的屏幕位置」，差多少补多少。
-                if let key = anchorKey, screenYBefore >= 0 {
-                    for pass in 0..<2 {
-                        DispatchQueue.main.async {
-                            guard let cv2 = HeightTableProbe.collectionView,
-                                  !cv2.isDragging, !cv2.isDecelerating,
-                                  let idx = table.ids.firstIndex(of: key),
-                                  idx < cv2.numberOfItems(inSection: 0),
-                                  let cell = cv2.cellForItem(at: IndexPath(item: idx, section: 0)) else { return }
-                            let now = cell.frame.minY - cv2.contentOffset.y
-                            let diff = now - screenYBefore
-                            if abs(diff) > 0.5 { cv2.contentOffset.y += diff }
-                            if pass == 1 {
-                                let after = cell.frame.minY - cv2.contentOffset.y
-                                AppLogger.shared.warn(String(format: "[Anchor] key=%@ dRowY=%.1f dY=%.1f offB=%.1f offA=%.1f drag=%d fallback=%d",
-                                    String(key.prefix(16)), after - screenYBefore, deltaY,
-                                    offsetBefore, cv2.contentOffset.y, 0, usedFallback), category: "Height")
-                            }
-                        }
+                cv?.layoutIfNeeded()
+                // [F29] 纯表算法：不碰 visibleCells / indexPath，全部用两张表的 offsets 算屏幕位置。
+                var dY: CGFloat = 0
+                var applied: CGFloat = 0
+                var anchorKey2: String?
+                var oldSY: CGFloat = 0
+                var newSY: CGFloat = 0
+                let newOffsetAfterLayout = cv?.contentOffset.y ?? offsetBefore
+                if let oldTable, oldTable.count == table.count, let cv {
+                    let visibleTop = offsetBefore
+                    let visibleBottom = offsetBefore + cv.bounds.height
+                    for i in 0..<oldTable.count {
+                        let top = oldTable.offsets[i]
+                        let bottom = top + oldTable.heights[i]
+                        guard bottom > visibleTop, top < visibleBottom else { continue }
+                        let k = oldTable.ids[i]
+                        guard let j = table.ids.firstIndex(of: k) else { continue }
+                        let osy = top - offsetBefore
+                        let nsy = table.offsets[j] - newOffsetAfterLayout
+                        let d = nsy - osy
+                        anchorKey2 = k; oldSY = osy; newSY = nsy; dY = d
+                        if abs(d) > 0.5 { break }
                     }
+                }
+                let canMove = (cv?.isDragging == false) && (cv?.isDecelerating == false)
+                if let k = anchorKey2 {
+                    if abs(dY) > 200 {
+                        AppLogger.shared.warn(String(format: "[AnchorAbort] dY=%.1f key=%@", dY, String(k.prefix(24))), category: "Height")
+                    } else if abs(dY) > 0.5, canMove, let cv {
+                        cv.contentOffset.y += dY
+                        applied = dY
+                    }
+                    AppLogger.shared.warn(String(format: "[Anchor] key=%@ oldScreenY=%.1f newScreenY=%.1f delta=%.1f dRowY=%.1f offB=%.1f offA=%.1f drag=%d src=table",
+                        String(k.prefix(16)), oldSY, newSY, dY, (newSY - applied) - oldSY,
+                        offsetBefore, cv?.contentOffset.y ?? newOffsetAfterLayout, canMove ? 0 : 1), category: "Height")
                 } else {
-                    AppLogger.shared.warn("[AnchorSkip] reason=no-anchor rows=\(table.count)", category: "Height")
+                    AppLogger.shared.warn("[AnchorSkip] reason=no-common-key rows=\(table.count)", category: "Height")
                 }
                 let publishMS = (CFAbsoluteTimeGetCurrent() - p0) * 1000
                 AppLogger.shared.warn(String(format: "[TableAsync] build=%.1f publish=%.1f rows=%d total=%d dirty=%d",
