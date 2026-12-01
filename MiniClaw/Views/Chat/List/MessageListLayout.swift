@@ -608,7 +608,10 @@ public final class MessageListLayout: UICollectionViewLayout {
             itemAttributes.append(attrs)
             // [H4 RowY] 前 3 帧逐行记录（观测，不改行为）
             #if DEBUG
-            if rowYPass < 3, let k = key, !k.isEmpty {
+            let kpRaw = String((key ?? "-").prefix(2))
+            let kp = kpRaw.hasSuffix(":") ? String(kpRaw.dropLast()) : kpRaw
+            // 前 3 帧记全部；3~19 帧只"盯" footer（今日两轮 L2 都指向 f:）
+            if (rowYPass < 3 || (rowYPass < 20 && kp == "f:")), let k = key, !k.isEmpty {
                 let srcTag: String = {
                     if usedFallback { return "fallback" }
                     if let kk = storeKey(at: i, width: width),
@@ -616,7 +619,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                     return "mirror"
                 }()
                 AppLogger.shared.info(
-                    "[RowY] gen=\(rowYGen) frame=\(rowYPass) rows=\(itemCount) idx=\(i) hkey=\(Self.fnv8(k + "@\(Int(width))")) y=\(Int(attrs.frame.minY)) h=\(Int(h)) src=\(srcTag)",
+                    "[RowY] gen=\(rowYGen) frame=\(rowYPass) rows=\(itemCount) idx=\(i) hkey=\(kp):\(Self.fnv8(k + "@\(Int(width))")) y=\(Int(attrs.frame.minY)) h=\(Int(h)) src=\(srcTag)",
                     category: "Cache", subsystem: "Height")
             }
             #endif
@@ -636,7 +639,7 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 见下方 [GiantRow] 探针定位。
         totalHeight = y
         #if DEBUG
-        if rowYPass < 3 { rowYPass += 1 }
+        if rowYPass < 20 { rowYPass += 1 }
         // [H2] 布局快照：contentSize + 帧哈希（仅变化时打一行），用于"读切换前后布局不变"的对比。
         AppLogger.shared.info(String(format: "[StoreDiff] sum=%.1f n=%d rows=%d avg=%.2f",
                                      diffSum, diffN, storeItems, diffN > 0 ? diffSum / Double(diffN) : 0),
