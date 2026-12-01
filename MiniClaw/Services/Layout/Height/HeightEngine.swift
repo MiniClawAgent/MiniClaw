@@ -19,6 +19,16 @@ import UIKit
 
 enum HeightEngine {
 
+    #if DEBUG
+    private static let lineDumpLock = NSLock()
+    nonisolated(unsafe) private static var lineDumpedBlocks = Set<String>()
+    /// 每块只 dump 一次；返回 true 表示这次该打。
+    private static func markLineDumpNeeded(_ blk: String) -> Bool {
+        lineDumpLock.lock(); defer { lineDumpLock.unlock() }
+        return lineDumpedBlocks.insert(blk).inserted
+    }
+    #endif
+
     /// 单行测量。`content` 为空时返回 `insetTop + insetBottom + chrome`（结构性 0 + 留白）。
     static func height(for content: NSAttributedString,
                        width: CGFloat,
@@ -37,6 +47,21 @@ enum HeightEngine {
         // [F7] usedRect 不计尾部空行；改按字形范围取包围盒（含最后一行）
         let glyphRange = stack.layoutManager.glyphRange(for: container)
         let used = stack.layoutManager.boundingRect(forGlyphRange: glyphRange, in: container).height
+        #if DEBUG
+        // [F12] 表格块的行片段 dump（每块只打一次）：与渲染侧 `[LineR]` 对齐，
+        // 用来判断 15.3 是「行数不同」还是「某一行高度不同」。
+        if let d = debug, d.md.contains("|---|"), markLineDumpNeeded(d.blk) {
+            let lm = stack.layoutManager
+            var gi = 0
+            while gi < lm.numberOfGlyphs {
+                var r = NSRange()
+                let rect = lm.lineFragmentRect(forGlyphAt: gi, effectiveRange: &r)
+                AppLogger.shared.warn(String(format: "[LineE] blk=%@ i=%d y=%.1f h=%.1f len=%d n=%d",
+                    d.blk, gi, rect.minY, rect.height, r.length, lm.numberOfGlyphs), category: "Height")
+                gi = NSMaxRange(r)
+            }
+        }
+        #endif
         let result = ceil(max(used, 1)) + params.insetTop + params.insetBottom + params.chrome
         #if DEBUG
         var attachSum: CGFloat = 0

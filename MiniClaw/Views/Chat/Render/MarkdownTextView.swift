@@ -84,6 +84,26 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
     /// [F11] 稳定态探针用的块 id（由 `MarkdownView` 注入），只用于日志。
     var debugBlockId: UUID?
 
+    /// [F12] 表格块的行片段 dump（每个视图实例只打一次），与引擎侧 `[LineE]` 对齐。
+    var lineDumpDone = false
+    func dumpTableLines(tag: String) {
+        guard !lineDumpDone else { return }
+        lineDumpDone = true
+        guard rawMarkdown.contains("|---|") else { return }
+        let lm = layoutManager
+        lm.ensureLayout(for: textContainer)
+        var gi = 0, lines = 0
+        while gi < lm.numberOfGlyphs, lines < 12 {
+            var r = NSRange()
+            let rect = lm.lineFragmentRect(forGlyphAt: gi, effectiveRange: &r)
+            AppLogger.shared.warn(String(format: "[LineR] blk=%@ tag=%@ i=%d y=%.1f h=%.1f len=%d n=%d",
+                String(debugBlockId?.uuidString.prefix(8) ?? "?"), tag, gi, rect.minY, rect.height, r.length, lm.numberOfGlyphs),
+                category: "RenderProbe")
+            gi = NSMaxRange(r)
+            lines += 1
+        }
+    }
+
     /// [F11] 稳定态**只读**探针：不排期布局、不改几何，只把当前几何打出来。
     /// 用途：区分「首帧瞬态（下一帧会自己好）」与「稳定态真裁切」。
     func emitStableProbe(offsetTag: CGFloat) {
@@ -109,6 +129,7 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
         AppLogger.shared.warn(String(format: "[Stable] blk=%@ off=%.0f tv=%.1f cellH=%.1f cellShort=%d clipped=%d md=%@",
             blk, offsetTag, tvH, cellH, cellShort ? 1 : 0, clipped ? 1 : 0, head),
             category: "RenderProbe")
+        dumpTableLines(tag: String(format: "tv=%.1f", tvH))
     }
     #endif
 
