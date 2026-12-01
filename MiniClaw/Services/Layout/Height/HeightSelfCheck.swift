@@ -66,6 +66,17 @@ enum HeightTableAsync {
                 }
                 AppLogger.shared.warn("[TableHash] rows=\(table.count) total=\(Int(table.total)) h=\(String(fh, radix: 16))", category: "Height")
                 AppLogger.shared.warn(String(format: "[Table] total=%d rows=%d", Int(table.total), table.count), category: "Height")
+                // [F21] 回写行高（后台 1s 合并落盘）：下次冷启动直接读表
+                let widthKey = Int(p.width)
+                let fp = HeightFingerprint(contentHash: 0,
+                                           layoutSignature: p.params.signature,
+                                           attachmentShape: "0")
+                for (i, k) in p.ids.enumerated() where i < table.heights.count {
+                    RowHeightStore.shared.seed(key: HeightItemKey(item: k, widthKey: widthKey),
+                                               height: table.heights[i], source: .engine,
+                                               cause: .seed, fingerprint: fp)
+                }
+                AppLogger.shared.warn(String(format: "[TableStore] saved rows=%d", table.count), category: "Height")
                 isBuilding = false
                 if dirty, let n = pending {
                     dirty = false; pending = nil
@@ -127,6 +138,16 @@ enum HeightSelfCheck {
                                         width: benchWidth, params: params)
             }
             AppLogger.shared.warn(String(format: "[Pass] pass=%d total=%.1f", pass, (CFAbsoluteTimeGetCurrent() - t0) * 1000), category: "Height")
+        }
+    }
+
+    /// [F21] 稳定行键（与 RowHeightStore.preload 的键格式一致：≤3 段）。
+    static func rowKey(_ item: MessageListItem) -> String {
+        switch item {
+        case .assistantBlock(let m, let b): return "b:\(m.uuidString):\(b.uuidString)"
+        case .wholeMessage(let m):          return "w:\(m.uuidString)"
+        case .assistantHeader(let m):       return "h:\(m.uuidString)"
+        case .assistantFooter(let m):       return "f:\(m.uuidString)"
         }
     }
 
@@ -212,8 +233,8 @@ enum HeightSelfCheck {
         var attrs: [NSAttributedString?] = []
         var constants: [CGFloat] = []
         ids.reserveCapacity(items.count); attrs.reserveCapacity(items.count); constants.reserveCapacity(items.count)
-        for (i, item) in items.enumerated() {
-            ids.append("\(i)")
+        for item in items {
+            ids.append(rowKey(item))
             switch item {
             case .assistantBlock:
                 if let md = markdown(item) { attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
@@ -228,6 +249,35 @@ enum HeightSelfCheck {
         }
         let snapMS = (CFAbsoluteTimeGetCurrent() - tSnap) * 1000
         AppLogger.shared.warn(String(format: "[TableSnap] ms=%.1f rows=%d", snapMS, ids.count), category: "Height")
+
+        // [F21] 冷启动：先用上次落盘的行高拼一张表顶上第一帧（不等后台测量）
+        if HeightTableProbe.lastTable == nil {
+            var hs: [CGFloat] = []
+            hs.reserveCapacity(ids.count)
+            var complete = true
+            let widthKey = Int(width)
+            // [F21] 直接查库并按宽度过滤：内存镜像按 item 去重，会留下**别的宽度**的旧值
+            // （实测 w375 的旧行首帧 total=24000，比真值多 10560pt）。
+            var stored: [String: CGFloat] = [:]
+            for r in SQLiteStore.shared.loadItemHeights() where r.width == widthKey {
+                stored[r.key] = max(stored[r.key] ?? 0, r.height)
+            }
+            for (i, k) in ids.enumerated() {
+                if let h = stored[k] {
+                    hs.append(h)
+                } else if constants[i] > 0 {
+                    hs.append(constants[i])
+                } else { complete = false; break }
+            }
+            if complete, hs.count == ids.count {
+                let t = HeightTable(ids: ids, heights: hs)
+                HeightTableProbe.lastTable = t
+                HeightTableProbe.collectionView?.collectionViewLayout.invalidateLayout()
+                AppLogger.shared.warn(String(format: "[TableStore] hit=1 rows=%d total=%d", t.count, Int(t.total)), category: "Height")
+            } else {
+                AppLogger.shared.warn("[TableStore] hit=0（有行缺值，等后台建表）", category: "Height")
+            }
+        }
         HeightTableAsync.request(ids: ids, attrs: attrs, constants: constants, width: width, params: params)
 
         AppLogger.shared.warn("[SelfCheck] done measured=\(measured) noMarkdown=\(noMarkdown) withActual=\(withActual) maxΔ=\(String(format: "%.1f", maxDelta))",
