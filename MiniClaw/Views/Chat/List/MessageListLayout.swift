@@ -184,7 +184,10 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 顺序天然正确：prewarm 先到，后台填充的 engine 后到（rank 更高）覆盖。
         // ⚠️ 不在 seedHeights 的 defer 里做——那里行序未建立，反查 layout 一律不可靠。
         if let item = rowItem(at: index), height > 0 {
-            let w = collectionView?.bounds.width ?? 0
+            // [F24] 统一宽度口径：测量/建表用的是**文本宽**（容器 − cell 左右各 16），
+            // 这里原来用容器宽（375），导致同一行在库里同时存在 w375 与 w343 两份，
+            // 冷启动按 343 过滤只能拿到一部分（实测 60 行里 32 行是 343）。
+            let w = (collectionView?.bounds.width ?? 0) - 32
             var mp = HeightLayoutParams()
             var attach = "-"
             if case .assistantBlock(_, let bid) = item {

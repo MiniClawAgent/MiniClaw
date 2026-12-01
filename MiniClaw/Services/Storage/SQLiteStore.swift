@@ -736,9 +736,18 @@ final class SQLiteStore: @unchecked Sendable {
             ON CONFLICT(item_key, width) DO UPDATE SET height=excluded.height, updated_at=excluded.updated_at
             """
             if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) != SQLITE_OK { ok = false }
+            // [F23] 同键旧宽度的行一律删掉：宽度改过之后库里会一半 w375 一半 w343，
+            // 冷启动按宽度过滤永远拿不全（实测 60 行里只有 32 行是 w343）。
+            var delStmt: OpaquePointer?
+            let delSQL = "DELETE FROM item_heights WHERE item_key=? AND width!=?"
+            if ok, sqlite3_prepare_v2(db, delSQL, -1, &delStmt, nil) != SQLITE_OK { ok = false }
             if ok {
                 let now = Date().timeIntervalSince1970
                 for e in entries {
+                    sqlite3_reset(delStmt)
+                    sqlite3_bind_text(delStmt, 1, utf8(e.key), -1, transient)
+                    sqlite3_bind_int64(delStmt, 2, Int64(e.width))
+                    _ = sqlite3_step(delStmt)
                     sqlite3_reset(stmt)
                     sqlite3_bind_text(stmt, 1, utf8(e.key), -1, transient)
                     sqlite3_bind_int64(stmt, 2, Int64(e.width))
@@ -748,6 +757,7 @@ final class SQLiteStore: @unchecked Sendable {
                 }
             }
             sqlite3_finalize(stmt)
+            sqlite3_finalize(delStmt)
             if ok { _ = exec("COMMIT") } else { _ = exec("ROLLBACK") }
         }
     }

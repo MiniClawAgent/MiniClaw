@@ -65,7 +65,9 @@ enum HeightTableAsync {
                     for b in String(format: "%.2f", v).utf8 { fh = (fh ^ UInt64(b)) &* 1099511628211 }
                 }
                 AppLogger.shared.warn("[TableHash] rows=\(table.count) total=\(Int(table.total)) h=\(String(fh, radix: 16))", category: "Height")
-                AppLogger.shared.warn(String(format: "[Table] total=%d rows=%d", Int(table.total), table.count), category: "Height")
+                let firstTotal = HeightSelfCheck.firstFrameTotal >= 0 ? HeightSelfCheck.firstFrameTotal : Int(table.total)
+                AppLogger.shared.warn(String(format: "[Table] first=%d final=%d rows=%d",
+                    firstTotal, Int(table.total), table.count), category: "Height")
                 // [F21] 回写行高（后台 1s 合并落盘）：下次冷启动直接读表
                 let widthKey = Int(p.width)
                 let fp = HeightFingerprint(contentHash: 0,
@@ -97,6 +99,8 @@ enum HeightSelfCheck {
     nonisolated(unsafe) private static var benchDone = false
     /// [F20] 最近一次建表的内容指纹（ids + markdown + width）。
     nonisolated(unsafe) private static var lastSignature: UInt64 = 0
+    /// [F23] 冷启动时落盘表给出的首帧 total（-1 = 没装上）。
+    nonisolated(unsafe) static var firstFrameTotal: Int = -1
 
     /// 由 `run()` 记录最近一次的输入，供夹具在**静置后**调用 `runBench()`。
     static func prepareBench(items: [MessageListItem], width: CGFloat,
@@ -264,25 +268,31 @@ enum HeightSelfCheck {
                 stored[r.key] = max(stored[r.key] ?? 0, r.height)
             }
             var hitN = 0, missN = 0
-            var missKeys: [String] = []
+            var missKinds: [String: Int] = [:]
             for (i, k) in ids.enumerated() {
                 if let h = stored[k] {
                     hs.append(h); hitN += 1
                 } else if constants[i] > 0 {
                     hs.append(constants[i])
                 } else {
-                    complete = false
                     missN += 1
-                    if missKeys.count < 3 { missKeys.append(String(k.prefix(24))) }
-                    hs.append(0)
+                    missKinds[String(k.prefix(2)), default: 0] += 1
+                    // [F23] 占位只允许**偏低**（≤ 引擎值），后面后台建完只会往上长
+                    hs.append(44)
                 }
             }
+            let expected = hitN + missN
+            let ratio = expected > 0 ? Double(hitN) / Double(expected) : 0
             let widths = Set(allRows.map { $0.width })
-            AppLogger.shared.warn("[TableStore] read=\(stored.count) rowsInDB=\(allRows.count) widths=\(widths.sorted()) hit=\(hitN) miss=\(missN) missKeys=\(missKeys)", category: "Height")
+            AppLogger.shared.warn(String(format: "[TableStore] read=%d rowsInDB=%d widths=%@ hit=%d miss=%d hitRatio=%.2f missKinds=%@",
+                stored.count, allRows.count, "\(widths.sorted())", hitN, missN, ratio,
+                "\(missKinds.sorted { $0.key < $1.key })"), category: "Height")
+            complete = (ratio >= 0.9)
             if complete, hs.count == ids.count {
                 let t = HeightTable(ids: ids, heights: hs)
                 HeightTableProbe.lastTable = t
                 HeightTableProbe.collectionView?.collectionViewLayout.invalidateLayout()
+                firstFrameTotal = Int(t.total)
                 AppLogger.shared.warn(String(format: "[TableStore] hit=1 rows=%d total=%d", t.count, Int(t.total)), category: "Height")
             } else {
                 AppLogger.shared.warn("[TableStore] hit=0（有行缺值，等后台建表）", category: "Height")

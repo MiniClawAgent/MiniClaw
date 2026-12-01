@@ -146,6 +146,11 @@ final class RowHeightStore: @unchecked Sendable {
             }
         }
         // [D1] rank 简化：引擎值永远覆盖；非引擎值只能在"无条目"或"已有非引擎值"时写
+        // [F24] 占位**永不得覆盖引擎值**（与注释里的 rank 口径一致）。此前只在指纹相同才挡，
+        // 而镜像用的指纹与引擎不同 ⇒ 占位照样写回库，冷启动读到的就是 legacy 值（实测差 138pt）。
+        if let old = entries[key], source != .engine, old.source == .engine {
+            return
+        }
         if let old = entries[key], old.fingerprint == fingerprint {
             let newIsEngine = (source == .engine)
             let oldIsEngine = (old.source == .engine)
