@@ -53,6 +53,7 @@ enum HeightSelfCheck {
         // statusRow 基线：caption1 行高 + 上下各 4pt（HStack 无多余 padding）
         let statusRowH = ceil(UIFont.preferredFont(forTextStyle: .caption1).lineHeight) + 8
         AppLogger.shared.warn(String(format: "[StatusRow] h=%.1f", statusRowH), category: "Height")
+        let tBuild = CFAbsoluteTimeGetCurrent()
         var ids: [String] = [], heights: [CGFloat] = []
         for (i, item) in items.enumerated() {
             var h: CGFloat = 0
@@ -76,7 +77,8 @@ enum HeightSelfCheck {
         }
         let table = HeightTable(ids: ids, heights: heights)
         HeightTableProbe.lastTable = table
-        AppLogger.shared.warn("[Table] rows=\(table.count) total=\(Int(table.total))", category: "Height")
+        let buildMS = (CFAbsoluteTimeGetCurrent() - tBuild) * 1000
+        AppLogger.shared.warn(String(format: "[Table] ms=%.1f rows=%d total=%d", buildMS, table.count, Int(table.total)), category: "Height")
         var fh: UInt64 = 1469598103934665603
         for v in table.heights {
             for b in String(format: "%.2f", v).utf8 { fh = (fh ^ UInt64(b)) &* 1099511628211 }
