@@ -697,7 +697,7 @@ public final class MessageListLayout: UICollectionViewLayout {
             hasRunSelfCheck = true
             HeightSelfCheck.run(
                 items: orderedItems,
-                width: collectionView?.bounds.width ?? 390,
+                width: (collectionView?.bounds.width ?? 390) - 32,   // cell 左右各 16pt padding
                 markdown: { item in
                     guard case let .assistantBlock(mid, bid) = item else { return nil }
                     return provider.markdown(messageID: mid, blockID: bid)
