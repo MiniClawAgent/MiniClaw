@@ -80,6 +80,8 @@ enum FixtureHarness {
         /// 用 `FramePacer` 采帧，然后截图。**只测不改**：不调整任何布局/滚动参数。
         var perfScroll: Bool?
         var perfSteps: Int?
+        /// [F25] 视口**上方**增长：滚到中间后，每 0.5s 往最前面那条消息的文本块追加 20 字 ×10 次。
+        var growthAbove: Bool?
         /// [F18] 静置后的测量对照：打开会话 8s 后跑 A（同块连测 10 次）/ B（整表连建两遍）。
         var bench: Bool?
         /// [F15] 流式增长：打开会话后每 0.5s 往最后一条文本块的 `content` 追加 20 字，共 10 次。
@@ -219,6 +221,7 @@ enum FixtureHarness {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { startStableSweep() }
             }
             if cfg.growth == true { startGrowth() }
+            if cfg.growthAbove == true { startGrowthAbove() }
             if cfg.bench == true {
                 // 静置 8s（没有任何滚动/增长）再测，避免测到排队时间。
                 DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { HeightSelfCheck.runBench() }
@@ -956,6 +959,27 @@ enum FixtureHarness {
             blk.content += String(repeating: "长", count: 20)
             cv.collectionViewLayout.invalidateLayout()
             AppLogger.shared.warn("[Growth] tick=\(growthTick) len=\(blk.content.count)", category: "Height")
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    /// [F25] 视口上方增长：改最前面那条消息的正文块 ⇒ 可见区域整体被往下推，用来验锚点补偿。
+    static func startGrowthAbove() {
+        growthTick = 0
+        let timer = Timer(timeInterval: 0.5, repeats: true) { t in
+            guard let cv = currentCollectionView(),
+                  let msgs = lastViewModel?.messages,
+                  let msg = msgs.prefix(12).first(where: { m in
+                      m.role != .user && m.blocks.contains { $0.kind == .text } }),
+                  let blk = msg.blocks.last(where: { $0.kind == .text }) else {
+                AppLogger.shared.warn("[Growth] skip（视口上方没有文本块）", category: "Height")
+                return
+            }
+            growthTick += 1
+            if growthTick > 10 { t.invalidate(); return }
+            blk.content += String(repeating: "长", count: 20)
+            cv.collectionViewLayout.invalidateLayout()
+            AppLogger.shared.warn("[Growth] tick=\(growthTick) len=\(blk.content.count) above=1", category: "Height")
         }
         RunLoop.main.add(timer, forMode: .common)
     }

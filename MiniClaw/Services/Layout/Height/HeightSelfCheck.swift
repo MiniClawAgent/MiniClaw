@@ -55,8 +55,31 @@ enum HeightTableAsync {
             let table = HeightTable(ids: p.ids, heights: heights)
             Task { @MainActor in
                 let p0 = CFAbsoluteTimeGetCurrent()
+                // [F25] 锚点补偿：新表让「视口上方」的行变高时，offset 不变会让可见内容整体上移。
+                // 先把增量算出来，装表 + 布局后补回 offset，屏幕位置就不跳。
+                let cv = HeightTableProbe.collectionView
+                let oldTable = HeightTableProbe.lastTable
+                let offsetBefore = cv?.contentOffset.y ?? 0
+                let rowYBefore = cv?.visibleCells.min(by: { $0.frame.minY < $1.frame.minY })?.frame.minY ?? -1
+                var aboveSum: CGFloat = 0
+                if let oldTable, oldTable.count == table.count {
+                    for i in 0..<table.count where oldTable.offsets[i] < offsetBefore {
+                        aboveSum += table.heights[i] - oldTable.heights[i]
+                    }
+                }
                 HeightTableProbe.lastTable = table
-                HeightTableProbe.collectionView?.collectionViewLayout.invalidateLayout()
+                cv?.collectionViewLayout.invalidateLayout()
+                cv?.layoutIfNeeded()
+                let canCompensate = (cv?.isDragging == false) && (cv?.isDecelerating == false)
+                if abs(aboveSum) > 0.5, canCompensate, let cv {
+                    cv.contentOffset.y += aboveSum
+                }
+                let rowYAfter = cv?.visibleCells.min(by: { $0.frame.minY < $1.frame.minY })?.frame.minY ?? -1
+                if abs(aboveSum) > 0.5 || rowYBefore >= 0 {
+                    AppLogger.shared.warn(String(format: "[Anchor] aboveSum=%.1f offsetBefore=%.1f offsetAfter=%.1f rowYBefore=%.1f rowYAfter=%.1f dRowY=%.1f drag=%d",
+                        aboveSum, offsetBefore, cv?.contentOffset.y ?? 0, rowYBefore, rowYAfter,
+                        rowYAfter - rowYBefore, canCompensate ? 0 : 1), category: "Height")
+                }
                 let publishMS = (CFAbsoluteTimeGetCurrent() - p0) * 1000
                 AppLogger.shared.warn(String(format: "[TableAsync] build=%.1f publish=%.1f rows=%d total=%d dirty=%d",
                     buildMS, publishMS, table.count, Int(table.total), dirty ? 1 : 0), category: "Height")
