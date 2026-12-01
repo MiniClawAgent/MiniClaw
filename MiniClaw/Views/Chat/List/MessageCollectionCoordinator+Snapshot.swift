@@ -95,11 +95,6 @@ extension MessageCollectionView.Coordinator {
                                               legacyH: layout.cachedHeight(at: i) ?? 0,
                                               fingerprint: fp, sessionToken: token, trigger: reason.trigger))
                         // 采样通道（只打日志，不负责填充）
-                        HeightSampler.shared.note(key: ck, identity: "\(smid.uuidString):\(sbid.uuidString)",
-                                                  width: width, attr: attr,
-                                                  legacy: layout.cachedHeight(at: i) ?? 0,
-                                                  legacySource: layout.debugHeightSource(at: i),
-                                                  isStreaming: false, trigger: reason.trigger)
                     }
                     // [H2 · J0b] 非文本行兜底：每行必须有一条记录（engine/prewarm/estimated 皆可），
                     // missing=0 要成为结构保证，而不是靠运气。这里只写常量估计，不做测量。
@@ -809,12 +804,6 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                                                    at: j)
                         // [H1 · 2026-11-28 采样·终态] 流式结束后的实测写入，是 measured_trimmed 档的唯一来源。
                         if let attr = blk.cachedAttributedString, attr.length > 0 {
-                            HeightSampler.shared.note(key: "t:\(mid.uuidString.prefix(8)):\(bid.uuidString.prefix(8))",
-                                                  identity: "\(mid.uuidString):\(bid.uuidString)",
-                                                  width: textWidth, attr: attr,
-                                                  legacy: finalH,
-                                                  legacySource: "measured_trimmed",
-                                                  isStreaming: false, trigger: "terminal")
                         }
                         // [H1 · 2026-11-28 影子] 新口径旁路：只打日志，不改布局。
                         // 旧值 = 刚写入的 finalH（legacy 口径），新值 = RowMeasurer（usedRect+inset）。
