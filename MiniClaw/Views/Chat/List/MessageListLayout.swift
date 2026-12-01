@@ -532,7 +532,8 @@ public final class MessageListLayout: UICollectionViewLayout {
             let legacyHeight = currentEntry(at: i)?.height
             // [H2 · 2026-11-28] 读切换开关（DEBUG 可切，Release 恒 false）。
             // 打开后优先读新 store；同时用 legacy 值做等价性探针，差异 >0.01pt 即打日志。
-            if HeightReadSwitch.enabled, let sk = storeKey(at: i, width: width), let rec = {
+            // [D1 · S1] 读路径唯一化：不再看开关，store 就是唯一读源（写仍是 cache + 镜像）
+            if let sk = storeKey(at: i, width: width), let rec = {
                 let ts = CACurrentMediaTime()
                 let r = RowHeightStore.shared.height(for: sk, expectedWidth: sk.widthKey)
                 storeReadMS += (CACurrentMediaTime() - ts) * 1000
