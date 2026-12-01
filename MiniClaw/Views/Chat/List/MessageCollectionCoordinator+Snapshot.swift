@@ -79,6 +79,12 @@ extension MessageCollectionView.Coordinator {
                         // 播种的实际写入口不是 `setEntry`（见下一轮待查），故回退到计算键。
                         guard let ck = Self.contentKey(for: it, messages: messages,
                                                        messageIndex: messageIndex, blockIndex: blockIndex) as String? else { continue }
+                        // [H4 · RowLen] 与 [RowY] 同 hkey：补"内容长度"，N/C/B 判据必需
+                        #if DEBUG
+                        AppLogger.shared.info(
+                            "[RowLen] hkey=\(String(ck.prefix(1))):\(MessageListLayout.fnv8(ck + "@\(Int(width))")) len=\(attr.length)",
+                            category: "Cache", subsystem: "Height")
+                        #endif
                         var params = HeightLayoutParams()
                         params.chrome = RowStyle.chrome(for: .assistantText)
                         let fp = HeightFingerprint(contentHash: HeightFingerprint.hash(ck),
@@ -1062,6 +1068,14 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                         }
                         // [H3 搬家 · W2] 判定 + 写入统一走 applyPrecalcIfAllowed（唯一入口，漏不了 guard）。
                         layout.applyPrecalcIfAllowed(height+SelfSizingCell.assistantBlockVerticalChrome, provenance: "precalc.ct", at: i)
+                        // [H4 · RowLen] 用与 [RowY] 相同的 hkey 关联，补上"内容长度"（N/C/B 判据的必需项）
+                        #if DEBUG
+                        if let a = block.cachedAttributedString, let ck = layout.contentKey(at: i) {
+                            AppLogger.shared.info(
+                                "[RowLen] hkey=\(String(ck.prefix(1))):\(MessageListLayout.fnv8(ck + "@\(Int(textWidth))")) len=\(a.length) key=\(ck.prefix(24))",
+                                category: "Cache", subsystem: "Height")
+                        }
+                        #endif
                         // [H1 · 2026-11-28 影子·播种面] 与终态打点同一套口径，扩大样本面：
                         // 进入会话即可拿到一批 (legacy precalc vs 新口径) 对比，不用等用户逐条发消息。
                         if let attr = block.cachedAttributedString, attr.length > 0 {

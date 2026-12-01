@@ -142,7 +142,7 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 不再自己算——"同源"由结构保证，而不是靠两套算法碰巧一致。
     public private(set) var lastWrittenKeys: [Int: String] = [:]
 
-    private func contentKey(at index: Int) -> String? {
+    func contentKey(at index: Int) -> String? {
         guard let item = rowItem(at: index) else { return nil }
         return contentKeyByItem[item]
     }
@@ -461,6 +461,18 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     /// [H4 RowY] 稳定短哈希（FNV-1a 32bit → 8 hex），用于跨帧识别同一行。
     /// 不用 Swift Hasher：它是进程随机种子，跨启动不可比。
+    /// 内容键的某一段（"b:<mid>:<bid>" → 1=mid, 2=bid），取不到返回 "-"
+    static func keyPart(_ k: String, _ i: Int) -> String {
+        let p = k.split(separator: ":")
+        return i < p.count ? String(p[i]) : "-"
+    }
+
+    /// 内容键第 2 段之后的剩余（w: 的第 4 段是附件数、第 3 段是字数）
+    static func keyTail(_ k: String) -> String {
+        let p = k.split(separator: ":")
+        return p.count > 2 ? p.dropFirst(2).joined(separator: ":") : "-"
+    }
+
     static func fnv8(_ s: String) -> String {
         var h: UInt64 = 0xcbf29ce484222325
         for b in s.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
@@ -619,7 +631,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                     return "mirror"
                 }()
                 AppLogger.shared.info(
-                    "[RowY] gen=\(rowYGen) frame=\(rowYPass) rows=\(itemCount) idx=\(i) hkey=\(kp):\(Self.fnv8(k + "@\(Int(width))")) y=\(Int(attrs.frame.minY)) h=\(Int(h)) src=\(srcTag)",
+                    "[RowY] gen=\(rowYGen) frame=\(rowYPass) rows=\(itemCount) idx=\(i) kind=\(kp) mid=\(Self.keyPart(k,1)) bid=\(Self.keyPart(k,2)) left=\(Self.keyTail(k)) hkey=\(kp):\(Self.fnv8(k + "@\(Int(width))")) y=\(Int(attrs.frame.minY)) h=\(Int(h)) src=\(srcTag)",
                     category: "Cache", subsystem: "Height")
             }
             #endif
