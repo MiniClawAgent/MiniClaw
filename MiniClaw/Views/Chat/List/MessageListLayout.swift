@@ -677,6 +677,9 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 见下方 [GiantRow] 探针定位。
         totalHeight = y
         // [F2] 布局改用整表：覆盖每行 y 与 height
+        #if DEBUG
+        HeightTableProbe.collectionView = collectionView   // [F19] 异步建表发布后要失效的对象
+        #endif
         if let table = HeightTableProbe.lastTable, table.count == itemAttributes.count {
             var ty: CGFloat = 0
             for i in 0..<itemAttributes.count {

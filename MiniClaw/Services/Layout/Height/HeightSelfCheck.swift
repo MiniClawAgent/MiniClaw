@@ -9,6 +9,74 @@
 #if DEBUG
 import UIKit
 
+#if DEBUG
+/// [F19] 异步建表：主线程只做快照，测量在后台串行队列；单飞 + dirty 合并。
+@MainActor
+enum HeightTableAsync {
+    private final class Payload: @unchecked Sendable {
+        let ids: [String]
+        let attrs: [NSAttributedString?]
+        let constants: [CGFloat]
+        let width: CGFloat
+        let params: HeightLayoutParams
+        init(ids: [String], attrs: [NSAttributedString?], constants: [CGFloat],
+             width: CGFloat, params: HeightLayoutParams) {
+            self.ids = ids; self.attrs = attrs; self.constants = constants
+            self.width = width; self.params = params
+        }
+    }
+
+    private static let queue = DispatchQueue(label: "com.neartop.miniclaw.heighttable", qos: .userInitiated)
+    private static var isBuilding = false
+    private static var dirty = false
+    private static var pending: Payload?
+
+    static func request(ids: [String], attrs: [NSAttributedString?], constants: [CGFloat],
+                        width: CGFloat, params: HeightLayoutParams) {
+        let p = Payload(ids: ids, attrs: attrs, constants: constants, width: width, params: params)
+        if isBuilding { dirty = true; pending = p; return }
+        start(p)
+    }
+
+    private static func start(_ p: Payload) {
+        isBuilding = true
+        let t0 = CFAbsoluteTimeGetCurrent()
+        queue.async {
+            var heights: [CGFloat] = []
+            heights.reserveCapacity(p.attrs.count)
+            for (i, a) in p.attrs.enumerated() {
+                if let a, a.length > 0 {
+                    heights.append(HeightEngine.height(for: a, width: p.width, params: p.params))
+                } else {
+                    heights.append(p.constants[i])
+                }
+            }
+            let buildMS = (CFAbsoluteTimeGetCurrent() - t0) * 1000
+            let table = HeightTable(ids: p.ids, heights: heights)
+            Task { @MainActor in
+                let p0 = CFAbsoluteTimeGetCurrent()
+                HeightTableProbe.lastTable = table
+                HeightTableProbe.collectionView?.collectionViewLayout.invalidateLayout()
+                let publishMS = (CFAbsoluteTimeGetCurrent() - p0) * 1000
+                AppLogger.shared.warn(String(format: "[TableAsync] build=%.1f publish=%.1f rows=%d total=%d dirty=%d",
+                    buildMS, publishMS, table.count, Int(table.total), dirty ? 1 : 0), category: "Height")
+                var fh: UInt64 = 1469598103934665603
+                for v in table.heights {
+                    for b in String(format: "%.2f", v).utf8 { fh = (fh ^ UInt64(b)) &* 1099511628211 }
+                }
+                AppLogger.shared.warn("[TableHash] rows=\(table.count) total=\(Int(table.total)) h=\(String(fh, radix: 16))", category: "Height")
+                AppLogger.shared.warn(String(format: "[Table] total=%d rows=%d", Int(table.total), table.count), category: "Height")
+                isBuilding = false
+                if dirty, let n = pending {
+                    dirty = false; pending = nil
+                    start(n)
+                }
+            }
+        }
+    }
+}
+#endif
+
 enum HeightSelfCheck {
 
     // MARK: - [F18] 对照实验：A 同一块连测 10 次 / B 整表连建两遍
@@ -93,7 +161,9 @@ enum HeightSelfCheck {
         var params = HeightLayoutParams()
         params.chrome = RowStyle.chrome(for: .assistantText)
 
-        for item in items {
+        // [F19] 异步建表模式下默认关闭逐块自检（它同样在主线程全量测量，会占掉帧预算）。
+        let perItemProbe = false
+        for item in items where perItemProbe {
             if measured >= maxSamples { break }
             guard let md = markdown(item) else { noMarkdown += 1; continue }
             let attr = AttributedStringFactory.build(markdown: md)
@@ -118,55 +188,29 @@ enum HeightSelfCheck {
         prepareBench(items: items, width: width, markdown: markdown)
         let statusRowH = ceil(UIFont.preferredFont(forTextStyle: .caption1).lineHeight) + 8
         AppLogger.shared.warn(String(format: "[StatusRow] h=%.1f", statusRowH), category: "Height")
-        let tBuild = CFAbsoluteTimeGetCurrent()
-        var ids: [String] = [], heights: [CGFloat] = []
-        // [F16] 逐条耗时拆分：attr 构造 vs 测量，用来定位 949ms 到底花在哪一步。
-        var slows: [(i: Int, ms: Double, attr: Double, measure: Double, md: String, kind: String)] = []
+        // [F19] 主线程只做快照：attr + 常量；测量交给后台单飞队列（不再阻塞本帧）
+        let tSnap = CFAbsoluteTimeGetCurrent()
+        var ids: [String] = []
+        var attrs: [NSAttributedString?] = []
+        var constants: [CGFloat] = []
+        ids.reserveCapacity(items.count); attrs.reserveCapacity(items.count); constants.reserveCapacity(items.count)
         for (i, item) in items.enumerated() {
-            var h: CGFloat = 0
-            var attrMS: Double = 0, measureMS: Double = 0
-            var mdHead = "-", attachKind = "-"
-            func measureMarkdown(_ md: String) -> CGFloat {
-                mdHead = String(md.replacingOccurrences(of: "\n", with: " ").prefix(24))
-                attachKind = md.contains("|---|") ? "table" : (md.contains("```") ? "code" : "-")
-                let t0 = CFAbsoluteTimeGetCurrent()
-                let attr = AttributedStringFactory.build(markdown: md)
-                attrMS = (CFAbsoluteTimeGetCurrent() - t0) * 1000
-                let t1 = CFAbsoluteTimeGetCurrent()
-                let out = HeightEngine.height(for: attr, width: width, params: params,
-                                              debug: debugLabel(item, md))
-                measureMS = (CFAbsoluteTimeGetCurrent() - t1) * 1000
-                return out
-            }
+            ids.append("\(i)")
             switch item {
             case .assistantBlock:
-                if let md = markdown(item) { h = measureMarkdown(md) } else { h = 36 }
+                if let md = markdown(item) { attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
+                else { attrs.append(nil); constants.append(36) }
             case .wholeMessage:
-                if let md = markdown(item), !md.isEmpty { h = measureMarkdown(md) } else { h = 48 }
-            case .assistantHeader: h = 28
-            case .assistantFooter: h = 23   // 终态消息的 statusRow（先用统一值，之后按是否终态分档）
-            default: h = 0
+                if let md = markdown(item), !md.isEmpty { attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
+                else { attrs.append(nil); constants.append(48) }
+            case .assistantHeader: attrs.append(nil); constants.append(28)
+            case .assistantFooter: attrs.append(nil); constants.append(23)
+            default: attrs.append(nil); constants.append(0)
             }
-            let total = attrMS + measureMS
-            if total > 5 {
-                slows.append((i, total, attrMS, measureMS, mdHead, attachKind))
-            }
-            ids.append("\(i)"); heights.append(h)
         }
-        let table = HeightTable(ids: ids, heights: heights)
-        HeightTableProbe.lastTable = table
-        let buildMS = (CFAbsoluteTimeGetCurrent() - tBuild) * 1000
-        AppLogger.shared.warn(String(format: "[Table] ms=%.1f rows=%d total=%d slow=%d",
-            buildMS, table.count, Int(table.total), slows.count), category: "Height")
-        for s in slows.sorted(by: { $0.ms > $1.ms }).prefix(5) {
-            AppLogger.shared.warn(String(format: "[SlowItem] i=%d ms=%.1f attr=%.1f measure=%.1f kind=%@ md=%@",
-                s.i, s.ms, s.attr, s.measure, s.kind, s.md), category: "Height")
-        }
-        var fh: UInt64 = 1469598103934665603
-        for v in table.heights {
-            for b in String(format: "%.2f", v).utf8 { fh = (fh ^ UInt64(b)) &* 1099511628211 }
-        }
-        AppLogger.shared.warn("[TableHash] rows=\(table.count) total=\(Int(table.total)) h=\(String(fh, radix: 16))", category: "Height")
+        let snapMS = (CFAbsoluteTimeGetCurrent() - tSnap) * 1000
+        AppLogger.shared.warn(String(format: "[TableSnap] ms=%.1f rows=%d", snapMS, ids.count), category: "Height")
+        HeightTableAsync.request(ids: ids, attrs: attrs, constants: constants, width: width, params: params)
 
         AppLogger.shared.warn("[SelfCheck] done measured=\(measured) noMarkdown=\(noMarkdown) withActual=\(withActual) maxΔ=\(String(format: "%.1f", maxDelta))",
                               category: "Height")
