@@ -55,31 +55,54 @@ enum HeightTableAsync {
             let table = HeightTable(ids: p.ids, heights: heights)
             Task { @MainActor in
                 let p0 = CFAbsoluteTimeGetCurrent()
-                // [F25] 锚点补偿：新表让「视口上方」的行变高时，offset 不变会让可见内容整体上移。
-                // 先把增量算出来，装表 + 布局后补回 offset，屏幕位置就不跳。
+                // [F26] 锚点补偿：用**行身份（key）**找锚点，补「新旧 offset 之差」，不是新 offset 的绝对值。
                 let cv = HeightTableProbe.collectionView
                 let oldTable = HeightTableProbe.lastTable
                 let offsetBefore = cv?.contentOffset.y ?? 0
-                let rowYBefore = cv?.visibleCells.min(by: { $0.frame.minY < $1.frame.minY })?.frame.minY ?? -1
-                var aboveSum: CGFloat = 0
-                if let oldTable, oldTable.count == table.count {
-                    for i in 0..<table.count where oldTable.offsets[i] < offsetBefore {
-                        aboveSum += table.heights[i] - oldTable.heights[i]
+                var anchorKey: String?
+                var oldIdx = -1
+                var screenYBefore: CGFloat = -1
+                if let cv {
+                    // 视口顶那一行：minY <= offset < maxY 的 cell
+                    let anchorCell = cv.visibleCells.first { $0.frame.minY <= offsetBefore + 1 && $0.frame.maxY > offsetBefore + 1 }
+                        ?? cv.visibleCells.min(by: { $0.frame.minY < $1.frame.minY })
+                    if let anchorCell, let ip = cv.indexPath(for: anchorCell) {
+                        oldIdx = ip.item
+                        anchorKey = oldTable.flatMap { oldIdx < $0.ids.count ? $0.ids[oldIdx] : nil }
+                        screenYBefore = anchorCell.frame.minY - offsetBefore
                     }
                 }
                 HeightTableProbe.lastTable = table
                 cv?.collectionViewLayout.invalidateLayout()
                 cv?.layoutIfNeeded()
-                let canCompensate = (cv?.isDragging == false) && (cv?.isDecelerating == false)
-                if abs(aboveSum) > 0.5, canCompensate, let cv {
-                    cv.contentOffset.y += aboveSum
+                var deltaY: CGFloat = 0
+                if let key = anchorKey, let oldTable, oldIdx >= 0, oldIdx < oldTable.count {
+                    var newIdx = table.ids.firstIndex(of: key) ?? -1
+                    if newIdx < 0 { newIdx = min(max(oldIdx, 0), table.count - 1) }
+                    deltaY = table.offsets[newIdx] - oldTable.offsets[oldIdx]
+                } else {
+                    // 找不到锚点：退回旧口径（累计上方增量）
+                    if let oldTable, oldTable.count == table.count {
+                        for i in 0..<table.count where oldTable.offsets[i] < offsetBefore {
+                            deltaY += table.heights[i] - oldTable.heights[i]
+                        }
+                    }
                 }
-                let rowYAfter = cv?.visibleCells.min(by: { $0.frame.minY < $1.frame.minY })?.frame.minY ?? -1
-                if abs(aboveSum) > 0.5 || rowYBefore >= 0 {
-                    AppLogger.shared.warn(String(format: "[Anchor] aboveSum=%.1f offsetBefore=%.1f offsetAfter=%.1f rowYBefore=%.1f rowYAfter=%.1f dRowY=%.1f drag=%d",
-                        aboveSum, offsetBefore, cv?.contentOffset.y ?? 0, rowYBefore, rowYAfter,
-                        rowYAfter - rowYBefore, canCompensate ? 0 : 1), category: "Height")
+                let canMove = (cv?.isDragging == false) && (cv?.isDecelerating == false)
+                if abs(deltaY) > 200 {
+                    AppLogger.shared.warn(String(format: "[AnchorAbort] dY=%.1f oldIdx=%d key=%@", deltaY, oldIdx,
+                        String((anchorKey ?? "-").prefix(24))), category: "Height")
+                } else if abs(deltaY) > 0.5, canMove, let cv {
+                    cv.contentOffset.y += deltaY
                 }
+                var screenYAfter: CGFloat = -1
+                if let cv, let key = anchorKey, let newIdx = table.ids.firstIndex(of: key),
+                   let cell = cv.cellForItem(at: IndexPath(item: newIdx, section: 0)) {
+                    screenYAfter = cell.frame.minY - cv.contentOffset.y
+                }
+                AppLogger.shared.warn(String(format: "[Anchor] key=%@ dRowY=%.1f dY=%.1f offB=%.1f offA=%.1f drag=%d",
+                    String((anchorKey ?? "-").prefix(16)), screenYAfter - screenYBefore, deltaY,
+                    offsetBefore, cv?.contentOffset.y ?? 0, canMove ? 0 : 1), category: "Height")
                 let publishMS = (CFAbsoluteTimeGetCurrent() - p0) * 1000
                 AppLogger.shared.warn(String(format: "[TableAsync] build=%.1f publish=%.1f rows=%d total=%d dirty=%d",
                     buildMS, publishMS, table.count, Int(table.total), dirty ? 1 : 0), category: "Height")

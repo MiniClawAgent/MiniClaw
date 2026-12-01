@@ -221,7 +221,10 @@ enum FixtureHarness {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { startStableSweep() }
             }
             if cfg.growth == true { startGrowth() }
-            if cfg.growthAbove == true { startGrowthAbove() }
+            if cfg.growthAbove == true {
+                // [F26] 等 scroll 定位循环跑完（约 3~4s）再开始，否则定位循环会和补偿抢 offset
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { startGrowthAbove() }
+            }
             if cfg.bench == true {
                 // 静置 8s（没有任何滚动/增长）再测，避免测到排队时间。
                 DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { HeightSelfCheck.runBench() }
