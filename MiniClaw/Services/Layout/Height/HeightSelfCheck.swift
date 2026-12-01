@@ -70,31 +70,48 @@ enum HeightSelfCheck {
         AppLogger.shared.warn(String(format: "[StatusRow] h=%.1f", statusRowH), category: "Height")
         let tBuild = CFAbsoluteTimeGetCurrent()
         var ids: [String] = [], heights: [CGFloat] = []
+        // [F16] 逐条耗时拆分：attr 构造 vs 测量，用来定位 949ms 到底花在哪一步。
+        var slows: [(i: Int, ms: Double, attr: Double, measure: Double, md: String, kind: String)] = []
         for (i, item) in items.enumerated() {
             var h: CGFloat = 0
+            var attrMS: Double = 0, measureMS: Double = 0
+            var mdHead = "-", attachKind = "-"
+            func measureMarkdown(_ md: String) -> CGFloat {
+                mdHead = String(md.replacingOccurrences(of: "\n", with: " ").prefix(24))
+                attachKind = md.contains("|---|") ? "table" : (md.contains("```") ? "code" : "-")
+                let t0 = CFAbsoluteTimeGetCurrent()
+                let attr = AttributedStringFactory.build(markdown: md)
+                attrMS = (CFAbsoluteTimeGetCurrent() - t0) * 1000
+                let t1 = CFAbsoluteTimeGetCurrent()
+                let out = HeightEngine.height(for: attr, width: width, params: params,
+                                              debug: debugLabel(item, md))
+                measureMS = (CFAbsoluteTimeGetCurrent() - t1) * 1000
+                return out
+            }
             switch item {
             case .assistantBlock:
-                if let md = markdown(item) {
-                    h = HeightEngine.height(for: AttributedStringFactory.build(markdown: md),
-                                            width: width, params: params,
-                                            debug: debugLabel(item, md))
-                } else { h = 36 }
+                if let md = markdown(item) { h = measureMarkdown(md) } else { h = 36 }
             case .wholeMessage:
-                if let md = markdown(item), !md.isEmpty {
-                    h = HeightEngine.height(for: AttributedStringFactory.build(markdown: md),
-                                            width: width, params: params,
-                                            debug: debugLabel(item, md))
-                } else { h = 48 }
+                if let md = markdown(item), !md.isEmpty { h = measureMarkdown(md) } else { h = 48 }
             case .assistantHeader: h = 28
             case .assistantFooter: h = 23   // 终态消息的 statusRow（先用统一值，之后按是否终态分档）
             default: h = 0
+            }
+            let total = attrMS + measureMS
+            if total > 5 {
+                slows.append((i, total, attrMS, measureMS, mdHead, attachKind))
             }
             ids.append("\(i)"); heights.append(h)
         }
         let table = HeightTable(ids: ids, heights: heights)
         HeightTableProbe.lastTable = table
         let buildMS = (CFAbsoluteTimeGetCurrent() - tBuild) * 1000
-        AppLogger.shared.warn(String(format: "[Table] ms=%.1f rows=%d total=%d", buildMS, table.count, Int(table.total)), category: "Height")
+        AppLogger.shared.warn(String(format: "[Table] ms=%.1f rows=%d total=%d slow=%d",
+            buildMS, table.count, Int(table.total), slows.count), category: "Height")
+        for s in slows.sorted(by: { $0.ms > $1.ms }).prefix(5) {
+            AppLogger.shared.warn(String(format: "[SlowItem] i=%d ms=%.1f attr=%.1f measure=%.1f kind=%@ md=%@",
+                s.i, s.ms, s.attr, s.measure, s.kind, s.md), category: "Height")
+        }
         var fh: UInt64 = 1469598103934665603
         for v in table.heights {
             for b in String(format: "%.2f", v).utf8 { fh = (fh ^ UInt64(b)) &* 1099511628211 }
