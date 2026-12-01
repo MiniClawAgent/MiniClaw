@@ -77,6 +77,11 @@ enum HeightSelfCheck {
         let table = HeightTable(ids: ids, heights: heights)
         HeightTableProbe.lastTable = table
         AppLogger.shared.warn("[Table] rows=\(table.count) total=\(Int(table.total))", category: "Height")
+        var fh: UInt64 = 1469598103934665603
+        for v in table.heights {
+            for b in String(format: "%.2f", v).utf8 { fh = (fh ^ UInt64(b)) &* 1099511628211 }
+        }
+        AppLogger.shared.warn("[TableHash] rows=\(table.count) total=\(Int(table.total)) h=\(String(fh, radix: 16))", category: "Height")
 
         AppLogger.shared.warn("[SelfCheck] done measured=\(measured) noMarkdown=\(noMarkdown) withActual=\(withActual) maxΔ=\(String(format: "%.1f", maxDelta))",
                               category: "Height")
