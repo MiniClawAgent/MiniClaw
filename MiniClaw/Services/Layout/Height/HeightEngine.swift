@@ -52,8 +52,8 @@ enum HeightEngine {
         guard textLength > 0, width > 1 else { return minConstant }
         let perLine = max(1, Int(width / 16))
         let lines = max(1, (textLength + perLine - 1) / perLine)
-        let estimate = CGFloat(lines) * 22 * 0.8
-        // 必须 ≤ minConstant：常量本身就可能高于真实值（实测短块 36 vs 引擎 32）
-        return max(8, min(estimate, minConstant * 3))
+        // 保守下界：宁可偏低（先白一点、往上长），不可偏高（先撑大、往回缩）
+        let estimate = CGFloat(lines) * 22 * 0.7
+        return max(8, floor(estimate))
     }
 }

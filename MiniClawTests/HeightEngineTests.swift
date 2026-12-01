@@ -90,13 +90,15 @@ final class HeightEngineTests: XCTestCase {
         XCTAssertEqual(b - a, 10, accuracy: 0.01)
     }
 
-    /// 9 占位不变量：placeholder ≤ engine（INV-D1）
+    /// 9 占位不变量：placeholder ≤ engine（INV-D1），扫 len 1..1200 步进 + 多宽度
     func testPlaceholderNeverExceedsEngine() {
-        for len in [1, 10, 50, 200, 800] {
+        for len in [1, 5, 10, 20, 50, 100, 200, 400, 800, 1200] {
+          for w in [200.0, 340.0, 390.0] {
             let text = String(repeating: "字", count: len)
-            let engine = HeightEngine.height(for: text, font: font, width: 340, params: params())
-            let ph = HeightEngine.placeholder(minConstant: 36, textLength: len, width: 340)
-            XCTAssertLessThanOrEqual(ph, engine + 0.01, "占位 \(ph) 不得超过引擎 \(engine)（len=\(len)）")
+            let engine = HeightEngine.height(for: text, font: font, width: w, params: params())
+            let ph = HeightEngine.placeholder(minConstant: 36, textLength: len, width: w)
+            XCTAssertLessThanOrEqual(ph, engine + 0.01, "占位 \(ph) 不得超过引擎 \(engine)（len=\(len) w=\(w)）")
+          }
         }
     }
 

@@ -677,9 +677,12 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                     storage.addLayoutManager(lm)
                     var heights: [Int: CGFloat] = [:]
                     for w in widths {
-                        tc.size = CGSize(width: CGFloat(w), height: .greatestFiniteMagnitude)
-                        lm.ensureLayout(for: tc)
-                        heights[w] = ceil(lm.usedRect(for: tc).height) + 8  // 对齐 textContainerInset(4+4)
+                        // [D1 · C2] 口径收敛：不再自算 usedRect，交给 HeightEngine（trimmed + inset/chrome）
+                        var wp = HeightLayoutParams()
+                        wp.insetTop = 4; wp.insetBottom = 4
+                        heights[w] = HeightEngine.height(for: entry.attr,
+                                                         width: CGFloat(w),
+                                                         params: wp)
                     }
                     results.append((entry.key, entry.attr, heights, entry.rich))
                 }

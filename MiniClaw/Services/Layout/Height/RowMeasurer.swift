@@ -32,16 +32,9 @@ enum RowMeasurer {
     /// 单条测量。必须在后台队列调用。
     static func measure(_ req: HeightMeasureRequest) -> HeightMeasureResult {
         let t0 = CACurrentMediaTime()
-        let stack = RowTextHost.makeStackOffMain()
-        stack.storage.setAttributedString(req.content)
-        let container = stack.container
-        container.lineFragmentPadding = req.params.lineFragmentPadding
-        container.size = CGSize(width: max(req.width, 1), height: .greatestFiniteMagnitude)
-        stack.layoutManager.ensureLayout(for: container)
-        let used = stack.layoutManager.usedRect(for: container).height
-        // 行高 = 文本高 + 内边距 + 块外壳留白（chrome 由调用方按块类型给，见 RowStyle.chrome(for:)）
-        let h = ceil(max(used, 1)) + req.params.insetTop + req.params.insetBottom + req.params.chrome
-        let lines = stack.layoutManager.numberOfGlyphs
+        // [D1 · C2] 测量口径收敛：本处不再自己走 usedRect，统一交给 HeightEngine
+        let h = HeightEngine.height(for: req.content, width: req.width, params: req.params)
+        let lines = req.content.length
         return HeightMeasureResult(key: req.key,
                                    height: h,
                                    ms: (CACurrentMediaTime() - t0) * 1000,

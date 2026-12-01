@@ -57,6 +57,9 @@ enum FixtureHarness {
         var longSession: Bool?
         /// [H1 · 2026-11-28] 混合语料（长短/代码/列表/中英混排），只用于影子采样，**不是性能基线**。
         var mixedCorpus: Bool?
+        /// [D1] 纯文本基准夹具：N 条消息，每条一段 80~150 字纯文本（唯一可测形状）
+        var textOnly: Bool?
+        var textOnlyCount: Int?
         var mixedCount: Int?
         /// 只保留指定下标的语料变体（二分块类型用：4=代码块 5/6=列表 7=表格 8=引用）
         var mixedVariants: [Int]?
@@ -162,6 +165,11 @@ enum FixtureHarness {
                 AppLogger.shared.warn("[Fixture] 长会话夹具已播种 count=\(count)", category: category)
             }
             if let v = cfg.mixedVariants { FixtureHarness.mixedVariantFilter = v }
+            if cfg.textOnly == true {
+                let n = max(20, cfg.textOnlyCount ?? 100)
+                SessionManager.shared.insertFixtureSession(buildTextOnly(count: n))
+                AppLogger.shared.warn("[Fixture] 纯文本夹具已播种 count=\(n)", category: category)
+            }
             if cfg.mixedCorpus == true {
                 let n = max(20, cfg.mixedCount ?? 100)
                 SessionManager.shared.insertFixtureSession(buildMixedCorpus(count: n))
@@ -283,6 +291,9 @@ enum FixtureHarness {
         if lower == "long" { return SessionManager.shared.session(id: longSessionID) }
         if lower == "paused" { return SessionManager.shared.session(id: pausedSessionID) }
         if lower == "mixed" { return SessionManager.shared.session(id: mixedSessionID) }
+        if lower == "text-only" || lower == "textonly" {
+            return SessionManager.shared.session(id: textOnlySessionID)
+        }
         if lower == "thinking-tools" { return SessionManager.shared.session(id: thinkingToolsSessionID) }
         if let uuid = UUID(uuidString: key) { return SessionManager.shared.session(id: uuid) }
         return nil
@@ -401,6 +412,7 @@ enum FixtureHarness {
     static var mixedVariantFilter: [Int]?
 
     static let mixedSessionID = UUID(uuidString: "F1C00000-0000-0000-0000-00000000FF02")!
+    static let textOnlySessionID = UUID(uuidString: "F1C00000-0000-0000-0000-00000000FF03")!
 
     /// 用工具名驱动块类型，确保走生产投影路径（而不是伪造 AssistantBlockKind）
     private static let matrixToolNames: [String] = [
@@ -589,6 +601,32 @@ enum FixtureHarness {
             t += 20
         }
         for m in msgs { s.messages.append(m) }
+        return s
+    }
+
+    /// [D1 · 基准夹具] N 条消息，每条一段 80~150 字纯文本。
+    /// 形状固定：b: 行数 = 消息数，其余只有 header/footer，便于统计"覆盖率/跳变"。
+    static func buildTextOnly(count: Int = 100) -> ChatSession {
+        let s = ChatSession(id: textOnlySessionID, title: "[FIXTURE] 纯文本 \(count)",
+                            modelName: "fixture", agentName: "MiniClaw", source: "fixture")
+        s.createdAt = epoch
+        s.updatedAt = epoch.addingTimeInterval(TimeInterval(count * 20))
+        ConversationRuntimeStore.shared.set(s, to: .completed, reason: "fixture.textOnly")
+        s.titleIsPlaceholder = false
+        var msgs: [ChatMessage] = []
+        var t: TimeInterval = 0
+        let base = "这一段用于测量折行与行高，长度在八十到一百五十字之间浮动。它包含中文全角标点、数字 1234567890、以及少量英文 words 混排，用来覆盖行内样式的测量路径。段末不留空行，避免把\"末行不满\"算成额外一行。"
+        for i in 0..<count {
+            let extra = String(repeating: "补充一句让它更长一点。", count: i % 4)
+            let body = "第 \(i / 2 + 1) 条：\(base)\(extra)"
+            if i % 2 == 0 {
+                msgs.append(makeMessage(s, role: .user, body, at: t, idSeed: 0x800 + i))
+            } else {
+                msgs.append(makeMessage(s, role: .assistant, body, at: t, idSeed: 0x800 + i))
+            }
+            t += 20
+        }
+        s.attachMessages(msgs)
         return s
     }
 
@@ -905,11 +943,31 @@ enum FixtureHarness {
     }
 
     /// 每 0.25s 复述一次目标 offset（吸收迟到的内容高度校正），高度连续 6 次不变即认为定型。
+    nonisolated(unsafe) private static var didRoundTrip = false
+
     private static func tick(cv: UICollectionView, tries: Int, lastHeight: CGFloat, stableTicks: Int) {
         guard tries < 60 else {
             AppLogger.shared.warn("[Fixture] 等待定型超时 tries=\(tries)，按当前状态截图", category: category)
             capture(cv)
             return
+        }
+        // [D1] 往返滚动：用 scrollToItem（锚定 item），并用"可见区间"当证据
+        if (config?.scroll ?? "").lowercased() == "roundtrip", !didRoundTrip {
+            didRoundTrip = true
+            func vis(_ tag: String) {
+                let idxs = cv.indexPathsForVisibleItems.sorted { $0.item < $1.item }.map(\.item)
+                AppLogger.shared.warn(
+                    "[Scroll] phase=\(tag) visibleFirst=\(idxs.first ?? -1) visibleLast=\(idxs.last ?? -1) total=\(cv.numberOfItems(inSection: 0)) attrReady=\(MessageListLayout.attrReadySnapshot)",
+                    category: category)
+            }
+            vis("before")
+            let last = max(0, cv.numberOfItems(inSection: 0) - 1)
+            if last > 0 { cv.scrollToItem(at: IndexPath(item: last, section: 0), at: .bottom, animated: false) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                vis("bottom")
+                cv.scrollToItem(at: IndexPath(item: 0, section: 0), at: .top, animated: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { vis("top") }
+            }
         }
         // 非前台（锁屏 / 切走 / 镜像断线）时 App 的窗口不参与合成，drawHierarchy 只能拿到黑帧。
         // 这种情况必须**等**，不能截：否则会产出一张全黑图并被当成"基线"（2026-11-23 实踩）。

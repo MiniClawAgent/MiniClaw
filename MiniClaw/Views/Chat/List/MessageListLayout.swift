@@ -189,11 +189,8 @@ public final class MessageListLayout: UICollectionViewLayout {
                                        height: height, source: .prewarm, cause: .seed,
                                        fingerprint: fpw)
         }
-        #if DEBUG
-        // [H2 · 填充通道] 键与值在**同一处**产生 ⇒ "同源"是结构事实，不靠旁路字典。
-        // 采集条件（text 块 / attr 非空 / 可测）在 enqueueIfMeasurable 内部判断，调用点保持一行。
-        enqueueForFill(at: index)
-        #endif
+        // [D1] 删除"写入时入队"：attr 此刻通常还没生成，实测空跑 380 次。
+        // 入队改为在 prepare()（attr 可用且无 store 条目时）触发。
     }
 
 
@@ -202,19 +199,42 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 由 Coordinator 注入：给定行号，返回 (attr, chrome, blockID)；不可测返回 nil。
     var fillResolver: ((Int) -> (NSAttributedString, CGFloat, String)?)?
 
+    /// [D1 · 入口②] attr 到位时按 item 入队（attr 是测量的前提，早于它的入队只会空跑）
+    func enqueueForFill(for item: MessageListItem) {
+        guard let idx = indexOfItem(item) else { return }
+        enqueueForFill(at: idx)
+    }
+
+    /// 线性查找 item 的当前行号（行数最大数百，成本可忽略）
+    private func indexOfItem(_ item: MessageListItem) -> Int? {
+        for i in 0..<itemAttributes.count where rowItem(at: i) == item { return i }
+        return nil
+    }
+
+    /// attr 是否已经可用（用于 pendingAttr 重试判断）
+    private func enqueueResolvable(_ index: Int) -> Bool {
+        guard let r = fillResolver else { return false }
+        guard let (attr, _, _) = r(index) else { return false }
+        return attr.length > 0
+    }
+
     private func enqueueForFill(at index: Int) {
         // [H4 · 诊断] 逐行记录"为什么没入队"：用于判定 engine 4/6 浮动是否由渲染时序导致
         #if DEBUG
         func noteSkip(_ why: String, _ len: Int = 0) {
+            if why == "resolver-nil" || why == "attr-empty" { resolverNilTotal += 1 }
             AppLogger.shared.info("[FillGate] idx=\(index) queued=0 reason=\(why) attrLen=\(len)",
                                   category: "Cache", subsystem: "Height")
         }
         guard let resolver = fillResolver else { noteSkip("no-resolver"); return }
         guard let rItem = rowItem(at: index) else { noteSkip("no-rowItem"); return }
         guard let (attr, chrome, blockID) = resolver(index) else {
-            noteSkip("resolver-nil", cachedHeight(at: index).map { Int($0) } ?? -1); return
+            pendingAttr.insert(index)   // 等待 attr，不算空跑
+            return
         }
-        guard attr.length > 0 else { noteSkip("attr-empty"); return }
+        attrReadyCount += 1
+        MessageListLayout.attrReadySnapshot = attrReadyCount
+        guard attr.length > 0 else { pendingAttr.insert(index); return }
         guard let cv = collectionView, cv.bounds.width > 0 else { noteSkip("no-cv"); return }
         #endif
         var params = HeightLayoutParams()
@@ -362,20 +382,9 @@ public final class MessageListLayout: UICollectionViewLayout {
             provenance: provenance,
             at: index
         )
-        // [H2 · 2026-11-28] 镜像：legacy 每次成功写入都同步进新 store，
-        // 使 H2 的"读切换"可以在同一份数据上做等价性验证（不改任何行为）。
-        if key != nil, let cv = collectionView, cv.bounds.width > 0,
-           let item = rowItem(at: index) {
-            // 镜像键必须与 prepare/填充同一生成器（定案 C），否则 prepare 查不到镜像值
-            let k = HeightKeyGen.text(for: item)
-            HeightBridge.mirror(itemKey: k, width: cv.bounds.width, height: height,
-                                // [H2 · J0 修正] 镜像写入**不得标 .engine**：.engine 的语义是
-                                // "新测量链（RowMeasurer）产出"。若把 legacy 的 measured 也标成 .engine，
-                                // J0 的 engine==items 会被镜像灌满 → 又是同义反复。
-                                // 镜像一律降一档为 .prewarm（rank 低于 ct/engine，会被填充链覆盖）。
-                                source: .prewarm,
-                                cause: .seed, contentKey: k)
-        }
+        // [D1 · 2026-12-01] 删除镜像写入（tag h4-no-mirror）。
+        // 理由：镜像用 legacy 的 untrimmed 口径，引擎用 trimmed —— 它是"先撑大再缩回"的唯一来源
+        //（实测 200 行平均每行高 35pt，总计 7083pt）。store 从此只存引擎值与指纹。
         if isTerminalWrite, let key {
             terminalAuthority[key] = height
             terminalAuthorityOrder.removeAll { $0 == key }
@@ -457,6 +466,13 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// [H2 · 2026-11-28] 上一帧 contentSize，用于只在变化时打快照。
     private var lastLoggedContentSize: CGFloat = -1
     private var rowYPass = 0   // [H4 RowY] 前 3 帧逐行记录
+    private var resolverNilTotal = 0
+    /// [D1] attr 尚未就绪的待测行（waiting ≠ rnil）
+    private var pendingAttr: Set<Int> = []
+    /// [D1] 当前有 attr 的行数（覆盖率的分母）
+    private var attrReadyCount = 0
+    /// [D1] 最近一次 attrReady（供夹具日志读取）
+    nonisolated(unsafe) static private(set) var attrReadySnapshot = 0
     private var rowYGen = 0    // [H4 RowY] 代数：每次 setOrder 重置 +1
 
     /// [H4 RowY] 稳定短哈希（FNV-1a 32bit → 8 hex），用于跨帧识别同一行。
@@ -506,6 +522,8 @@ public final class MessageListLayout: UICollectionViewLayout {
         itemAttributes.reserveCapacity(itemCount)
 
         var y: CGFloat = 0
+        var totalByKind: [String: Int] = [:]
+        var keyMissLogged = 0
         for i in 0..<itemCount {
             var usedFallback = false   // [H4 RowY] 本行是否用了常量兜底
             let ip = IndexPath(item: i,section: 0)
@@ -528,6 +546,19 @@ public final class MessageListLayout: UICollectionViewLayout {
             // 其中最离谱的是 header：它的真实高度是**常量 28**（播种分支写死 28），却被兜底成 200。
             // 这里按内容键前缀给同量级兜底 —— 需注意这只能"减轻伤害"，条目为何丢失是**独立根因**，另行定位。
             storeItems += 1
+            // [D1] 全量按行类型计数（不依赖 storeKey），用于判断"到底有多少可测行"
+            if let it0 = rowItem(at: i) {
+                let kk = HeightKeyGen.text(for: it0)
+                totalByKind[String(kk.prefix(1)), default: 0] += 1
+            }
+            if storeKey(at: i, width: width) == nil, keyMissLogged < 5 {
+                keyMissLogged += 1
+                let hasItem = rowItem(at: i) != nil
+                let ck = contentKey(at: i)
+                AppLogger.shared.warn(
+                    "[KeyMiss] idx=\(i) hasItem=\(hasItem) contentKey=\(ck?.prefix(12) ?? "-") reason=\(hasItem ? "keyGenNil" : "noRowItem")",
+                    category: "Cache", subsystem: "Height")
+            }
             let key = contentKey(at: i)
             let legacyHeight = currentEntry(at: i)?.height
             // [H2 · 2026-11-28] 读切换开关（DEBUG 可切，Release 恒 false）。
@@ -615,7 +646,17 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // 故 `"b:"`→.assistantBlock 等四例与原先逐字相同；而 `nil`（键缺失）与"未知前缀"
                 // 都返回 nil，与原先的 `default:` 落点**完全一致**（潜在耦合不变，见该枚举注释）。
                 // [H4 · D5 前置] 常量表已抽到 HeightFallback（纯函数，可单测）
-                h = HeightFallback.constant(forKey: key) ?? 0
+                // [D1 · 入队①] 没有 store 条目、且 attr 已就绪的可见行 → 入队
+                #if DEBUG
+                if let it = rowItem(at: i) {
+                    enqueueForFill(at: i)   // enqueueForFill 内部会因 attr 不可用而计入 rnil
+                }
+                #endif
+                // [D1 · C2] 占位改走 HeightEngine.placeholder（只允许偏低，INV-D1）
+                let kindConst = HeightFallback.constant(forKey: key) ?? 0
+                h = HeightEngine.placeholder(minConstant: kindConst,
+                                             textLength: key?.count ?? 0,
+                                             width: width)
             }
             attrs.frame = CGRect(x: 0,y: y,width: width,height: h)
             itemAttributes.append(attrs)
@@ -652,6 +693,10 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 见下方 [GiantRow] 探针定位。
         totalHeight = y
         #if DEBUG
+        if !pendingAttr.isEmpty {
+            let retry = pendingAttr.filter { enqueueResolvable($0) }
+            for idx in retry { pendingAttr.remove(idx); enqueueForFill(at: idx) }
+        }
         if rowYPass < 20 { rowYPass += 1 }
         // [H2] 布局快照：contentSize + 帧哈希（仅变化时打一行），用于"读切换前后布局不变"的对比。
         AppLogger.shared.info(String(format: "[StoreDiff] sum=%.1f n=%d rows=%d avg=%.2f",
@@ -666,6 +711,13 @@ public final class MessageListLayout: UICollectionViewLayout {
             lastLoggedContentSize = totalHeight
             lastLoggedFrameHash = h
             let kindStr = ["b", "h", "f", "t", "a", "o"].map { "\($0)=\(engineByKind[$0] ?? 0)" }.joined(separator: " ")
+            // [D1 · cs 对账] 证明 cs 到底等于什么：cs vs Σ行高，差值与行数同时打出
+            var sumRowsH: CGFloat = 0
+            for a in itemAttributes { sumRowsH += a.frame.height }
+            AppLogger.shared.info(
+                String(format: "[CsBreakdown] cs=%.1f sumRows=%.1f rows=%d implied=%.1f",
+                       totalHeight, sumRowsH, itemAttributes.count, totalHeight - sumRowsH),
+                category: "Cache", subsystem: "Height")
             // [S3 · 排空闸门] pending==0 时才发一帧，跨次比较才有意义（不看固定延时）
             let pend = HeightFillQueue.shared.pendingSnapshot
             if pend == 0 {
@@ -673,18 +725,29 @@ public final class MessageListLayout: UICollectionViewLayout {
 
                 AppLogger.shared.info(String(format: "[S3Frame] cs=%.1f engine=%d mirror=%d pending=0 path=%@",
                                              totalHeight, storeEngine, storeMirror,
-                                             HeightReadSwitch.enabled ? "store" : "legacy"),
+                                             "store"),
                                       category: "Cache", subsystem: "Height")
             }
+            // [D1] 累计式统计：每批完成（队列排空且有活动）就打一行，最后一行即终态
+            let q = HeightFillQueue.shared
+            if q.pendingSnapshot == 0, q.enqueued > 0 {
+                AppLogger.shared.info(
+                    "[FillStats] enq=\(q.enqueued) fill=\(q.filled) stale=\(q.staleDropped) failed=\(q.failed) overflow=\(q.overflowDropped) rnil=\(resolverNilTotal) waiting=\(pendingAttr.count) attrReady=\(attrReadyCount) pending=\(q.pendingSnapshot) totalB=\(totalByKind["b"] ?? 0) engineNow=\(storeEngine)",
+                    category: "Cache", subsystem: "Height")
+            }
+            AppLogger.shared.info(
+                "[HeightTotal] rows=\(itemAttributes.count) " +
+                ["b","h","f","t","w","a","o"].map { "\($0)=\(totalByKind[$0] ?? 0)" }.joined(separator: " "),
+                category: "Cache", subsystem: "Height")
             AppLogger.shared.info(String(format: "[HeightStore] items=%d engine=%d mirror=%d missing=%d ms=%.2f path=%@ byKind: %@",
                                          storeItems, storeEngine, storeMirror,
                                          max(0, storeItems - storeEngine - storeMirror),
-                                         storeReadMS, HeightReadSwitch.enabled ? "store" : "legacy", kindStr),
+                                         storeReadMS, "store", kindStr),
                                   category: "Cache", subsystem: "Height")
             AppLogger.shared.info(String(format: "[HeightLayout] cs=%.1f frames=%04x n=%d read=%@",
                                          totalHeight, UInt16(truncatingIfNeeded: h),
                                          itemAttributes.count,
-                                         HeightReadSwitch.enabled ? "store" : "legacy"),
+                                         "store"),
                                   category: "Cache", subsystem: "Height")
         }
         #endif

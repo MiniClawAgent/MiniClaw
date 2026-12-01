@@ -142,7 +142,12 @@ final class RowHeightStore: @unchecked Sendable {
                 keyConflicts += 1
             }
         }
-        if let old = entries[key], old.fingerprint == fingerprint, old.source > source { return }
+        // [D1] rank 简化：引擎值永远覆盖；非引擎值只能在"无条目"或"已有非引擎值"时写
+        if let old = entries[key], old.fingerprint == fingerprint {
+            let newIsEngine = (source == .engine)
+            let oldIsEngine = (old.source == .engine)
+            if !newIsEngine && oldIsEngine { return }   // 占位不得覆盖引擎
+        }
         // [H4 · 覆盖瞬间] 镜像/prewarm 被 engine 覆盖时打一行：这是"行变矮"最直接的解释
         if let old = entries[key], source == .engine, old.source != .engine,
            abs(old.committed - height) > 0.5 {
