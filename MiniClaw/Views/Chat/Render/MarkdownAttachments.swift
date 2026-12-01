@@ -1539,6 +1539,10 @@ final class TableAttachment: NSTextAttachment {
         let t0 = CACurrentMediaTime()
         let _diagCacheHit = (cachedLayout?.width == heightWidth)
         let layout = computeLayout(for: heightWidth,persist: !isOversizedProbe)
+        AppLogger.shared.warn(String(format: "[TableW] lineFrag=%.1f heightWidth=%.1f total=%.1f m=%d probe=%d rows=%d",
+            lineFrag.width, heightWidth, layout.totalHeight,
+            Thread.current.threadDictionary["MCHeightMeasure"] == nil ? 0 : 1,
+            isOversizedProbe ? 1 : 0, rows.count), category: "Height")
         let elapsed = CACurrentMediaTime()-t0
         Self.attachBoundsHotPath_record(elapsed: elapsed,cacheHit: _diagCacheHit,rows: rows.count,cols: alignments.count)
         let height = layout.totalHeight+Self.verticalMargin*2

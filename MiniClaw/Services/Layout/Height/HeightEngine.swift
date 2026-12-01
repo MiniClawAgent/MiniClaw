@@ -32,10 +32,13 @@ enum HeightEngine {
         let container = stack.container
         container.lineFragmentPadding = params.lineFragmentPadding
         container.size = CGSize(width: usableWidth, height: .greatestFiniteMagnitude)
+        // [F9] 打标：让附件层（TableAttachment 等）能区分「测量栈」与「渲染栈」的调用。
+        Thread.current.threadDictionary["MCHeightMeasure"] = true
         stack.layoutManager.ensureLayout(for: container)
         // [F7] usedRect 不计尾部空行；改按字形范围取包围盒（含最后一行）
         let glyphRange = stack.layoutManager.glyphRange(for: container)
         let used = stack.layoutManager.boundingRect(forGlyphRange: glyphRange, in: container).height
+        Thread.current.threadDictionary.removeObject(forKey: "MCHeightMeasure")
         let result = ceil(max(used, 1)) + params.insetTop + params.insetBottom + params.chrome
         #if DEBUG
         var attachSum: CGFloat = 0
