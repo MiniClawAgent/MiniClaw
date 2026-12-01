@@ -50,6 +50,9 @@ enum HeightSelfCheck {
         }
 
         // [F1] 整表：b/w 走 工厂+引擎，h/f 用常量，其余 0
+        // statusRow 基线：caption1 行高 + 上下各 4pt（HStack 无多余 padding）
+        let statusRowH = ceil(UIFont.preferredFont(forTextStyle: .caption1).lineHeight) + 8
+        AppLogger.shared.warn(String(format: "[StatusRow] h=%.1f", statusRowH), category: "Height")
         var ids: [String] = [], heights: [CGFloat] = []
         for (i, item) in items.enumerated() {
             var h: CGFloat = 0
@@ -59,13 +62,14 @@ enum HeightSelfCheck {
                     h = HeightEngine.height(for: AttributedStringFactory.build(markdown: md),
                                             width: width, params: params)
                 } else { h = 36 }
+                h += statusRowH   // 正文块下方还有一行状态（图标+完成+耗时），不是常量留白
             case .wholeMessage:
                 if let md = markdown(item), !md.isEmpty {
                     h = HeightEngine.height(for: AttributedStringFactory.build(markdown: md),
                                             width: width, params: params)
                 } else { h = 48 }
             case .assistantHeader: h = 28
-            case .assistantFooter: h = 4
+            case .assistantFooter: h = 23   // 终态消息的 statusRow（先用统一值，之后按是否终态分档）
             default: h = 0
             }
             ids.append("\(i)"); heights.append(h)
