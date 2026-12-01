@@ -84,6 +84,29 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
     /// [F11] 稳定态探针用的块 id（由 `MarkdownView` 注入），只用于日志。
     var debugBlockId: UUID?
 
+    /// [F13] `tvContentH` 的算法摊开：把参与取值的每个量都打出来（每实例一次）。
+    var tvhDumpDone = false
+    func dumpTVH(tag: String) {
+        guard !tvhDumpDone else { return }
+        tvhDumpDone = true
+        guard rawMarkdown.contains("|---|") else { return }
+        let lm = layoutManager
+        lm.ensureLayout(for: textContainer)
+        let used = lm.usedRect(for: textContainer).height
+        var nLines = 0
+        let glyphs = lm.numberOfGlyphs
+        if glyphs > 0 {
+            lm.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: glyphs)) { _, _, _, _, _ in
+                nLines += 1
+            }
+        }
+        let fits = sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height
+        let inset = textContainerInset.top + textContainerInset.bottom
+        AppLogger.shared.warn(String(format: "[TVH] blk=%@ tag=%@ contentSize=%.1f bounds=%.1f container=%.1f inset=%.1f thatFits=%.1f usedRect=%.1f nLines=%d frameH=%.1f",
+            String(debugBlockId?.uuidString.prefix(8) ?? "?"), tag, contentSize.height, bounds.height,
+            textContainer.size.height, inset, fits, used, nLines, frame.height), category: "RenderProbe")
+    }
+
     /// [F12] 表格块的行片段 dump（每个视图实例只打一次），与引擎侧 `[LineE]` 对齐。
     var lineDumpDone = false
     func dumpTableLines(tag: String) {
@@ -130,6 +153,7 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
             blk, offsetTag, tvH, cellH, cellShort ? 1 : 0, clipped ? 1 : 0, head),
             category: "RenderProbe")
         dumpTableLines(tag: String(format: "tv=%.1f", tvH))
+        dumpTVH(tag: tvH > 160 ? "bad" : "ok")
     }
     #endif
 
