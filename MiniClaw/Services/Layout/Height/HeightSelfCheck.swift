@@ -49,6 +49,30 @@ enum HeightSelfCheck {
             }
         }
 
+        // [F1] 整表：b/w 走 工厂+引擎，h/f 用常量，其余 0
+        var ids: [String] = [], heights: [CGFloat] = []
+        for (i, item) in items.enumerated() {
+            var h: CGFloat = 0
+            switch item {
+            case .assistantBlock:
+                if let md = markdown(item) {
+                    h = HeightEngine.height(for: AttributedStringFactory.build(markdown: md),
+                                            width: width, params: params)
+                } else { h = 36 }
+            case .wholeMessage:
+                if let md = markdown(item), !md.isEmpty {
+                    h = HeightEngine.height(for: AttributedStringFactory.build(markdown: md),
+                                            width: width, params: params)
+                } else { h = 48 }
+            case .assistantHeader: h = 28
+            case .assistantFooter: h = 4
+            default: h = 0
+            }
+            ids.append("\(i)"); heights.append(h)
+        }
+        let table = HeightTable(ids: ids, heights: heights)
+        AppLogger.shared.warn("[Table] rows=\(table.count) total=\(Int(table.total))", category: "Height")
+
         AppLogger.shared.warn("[SelfCheck] done measured=\(measured) noMarkdown=\(noMarkdown) withActual=\(withActual) maxΔ=\(String(format: "%.1f", maxDelta))",
                               category: "Height")
     }
