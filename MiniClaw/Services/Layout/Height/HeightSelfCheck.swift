@@ -116,6 +116,20 @@ enum HeightTableAsync {
                     }
                     if abs(above) > 0.5 { HeightTableProbe.pendingAdjustment = above }
                 }
+                // [F39] 行序/身份检查：新旧两表的 ids 是否逐位相同（不同就说明 key→index 映射错位）
+                if let oldT = oldTable {
+                    var diffIdx = -1
+                    let n = min(oldT.count, table.count)
+                    for i in 0..<n where oldT.ids[i] != table.ids[i] { diffIdx = i; break }
+                    if diffIdx == -1 && oldT.count != table.count { diffIdx = n }
+                    if HeightSelfCheck.publishCount <= 3 || diffIdx >= 0 {
+                        let of3 = oldT.ids.prefix(3).map { String($0.prefix(10)) }
+                        let nf3 = table.ids.prefix(3).map { String($0.prefix(10)) }
+                        let ol3 = oldT.ids.suffix(3).map { String($0.prefix(10)) }
+                        let nl3 = table.ids.suffix(3).map { String($0.prefix(10)) }
+                        AppLogger.shared.warn("[Order] n=\(table.count) oldN=\(oldT.count) diffIdx=\(diffIdx) sameLength=\(oldT.count == table.count) oldFirst3=\(of3) newFirst3=\(nf3) oldLast3=\(ol3) newLast3=\(nl3)", category: "Height")
+                    }
+                }
                 HeightTableProbe.lastTable = table
                 // [F36] 用带上下文的失效把补偿交给 UIKit（invalidateLayout() 不会走
                 // invalidationContext(forBoundsChange:)，实测 [Adj] 0 行）。
