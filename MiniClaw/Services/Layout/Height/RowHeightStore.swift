@@ -73,6 +73,9 @@ final class RowHeightStore: @unchecked Sendable {
             SQLiteStore.shared.saveItemHeights(batch.map { (key: $0.key.item,
                                                            width: $0.key.widthKey,
                                                            height: $0.value) })
+            // [F22-A] 落盘后立刻查库，确认写路径真的写进去了
+            let rowsInDB = SQLiteStore.shared.loadItemHeights().count
+            AppLogger.shared.warn("[TableStore] wrote=\(batch.count) rowsInDB=\(rowsInDB)", category: "Height")
         }
     }
 

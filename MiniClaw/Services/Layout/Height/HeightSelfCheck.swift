@@ -258,17 +258,27 @@ enum HeightSelfCheck {
             let widthKey = Int(width)
             // [F21] 直接查库并按宽度过滤：内存镜像按 item 去重，会留下**别的宽度**的旧值
             // （实测 w375 的旧行首帧 total=24000，比真值多 10560pt）。
+            let allRows = SQLiteStore.shared.loadItemHeights()
             var stored: [String: CGFloat] = [:]
-            for r in SQLiteStore.shared.loadItemHeights() where r.width == widthKey {
+            for r in allRows where r.width == widthKey {
                 stored[r.key] = max(stored[r.key] ?? 0, r.height)
             }
+            var hitN = 0, missN = 0
+            var missKeys: [String] = []
             for (i, k) in ids.enumerated() {
                 if let h = stored[k] {
-                    hs.append(h)
+                    hs.append(h); hitN += 1
                 } else if constants[i] > 0 {
                     hs.append(constants[i])
-                } else { complete = false; break }
+                } else {
+                    complete = false
+                    missN += 1
+                    if missKeys.count < 3 { missKeys.append(String(k.prefix(24))) }
+                    hs.append(0)
+                }
             }
+            let widths = Set(allRows.map { $0.width })
+            AppLogger.shared.warn("[TableStore] read=\(stored.count) rowsInDB=\(allRows.count) widths=\(widths.sorted()) hit=\(hitN) miss=\(missN) missKeys=\(missKeys)", category: "Height")
             if complete, hs.count == ids.count {
                 let t = HeightTable(ids: ids, heights: hs)
                 HeightTableProbe.lastTable = t
