@@ -90,9 +90,25 @@ enum HeightTableAsync {
                         }
                     }
                 }
+                // [F31] key 唯一性检查：重复键会让「按 key 查行」命中错行
+                var seenKeys = Set<String>()
+                var dupKeys: [String] = []
+                for k in table.ids where !seenKeys.insert(k).inserted { dupKeys.append(k) }
+                AppLogger.shared.warn("[KeyDup] rows=\(table.count) uniqueKeys=\(seenKeys.count) dupCount=\(dupKeys.count) sample=\(dupKeys.prefix(3).map { String($0.prefix(12)) })", category: "Height")
+                // [F32] 尺寸原子性：cvH（collectionViewContentSize）与 tableTotal 是否同步，
+                // 以及 layoutIfNeeded 前后的 maxOffset / offset —— UIKit 钳位就是在这发生的。
+                let preOff = cv?.contentOffset.y ?? -1
+                let preCvH = cv?.contentSize.height ?? -1
+                let frameH = cv?.bounds.height ?? 0
+                AppLogger.shared.warn(String(format: "[SizeAtomic] pre: cvH=%.1f total=%d maxOff=%.1f off=%.1f frameH=%.1f",
+                    preCvH, Int(table.total), preCvH - frameH, preOff, frameH), category: "Height")
                 HeightTableProbe.lastTable = table
                 cv?.collectionViewLayout.invalidateLayout()
                 cv?.layoutIfNeeded()
+                let postCvH = cv?.contentSize.height ?? -1
+                AppLogger.shared.warn(String(format: "[SizeAtomic] post: cvH=%.1f total=%d maxOff=%.1f off=%.1f dOff=%.1f",
+                    postCvH, Int(table.total), postCvH - frameH, cv?.contentOffset.y ?? -1,
+                    (cv?.contentOffset.y ?? 0) - preOff), category: "Height")
                 // [F30] 纯表算法 + 锚点必须真正可见（0 <= oldScreenY < 视口高），取最上面那一行。
                 var dY: CGFloat = 0
                 var applied: CGFloat = 0
