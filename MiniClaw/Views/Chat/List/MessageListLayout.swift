@@ -155,6 +155,7 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     /// 同步行顺序（快照变化时由 Coordinator 在 apply 之前调用）。
     public func setOrder(_ items: [MessageListItem]) {
+        rowYPass = 0; rowYGen += 1   // [H4 RowY] 换行集合 ⇒ 新的一代，重新给 3 帧额度
         heightCache.setOrder(items)
     }
 
@@ -456,6 +457,15 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// [H2 · 2026-11-28] 上一帧 contentSize，用于只在变化时打快照。
     private var lastLoggedContentSize: CGFloat = -1
     private var rowYPass = 0   // [H4 RowY] 前 3 帧逐行记录
+    private var rowYGen = 0    // [H4 RowY] 代数：每次 setOrder 重置 +1
+
+    /// [H4 RowY] 稳定短哈希（FNV-1a 32bit → 8 hex），用于跨帧识别同一行。
+    /// 不用 Swift Hasher：它是进程随机种子，跨启动不可比。
+    static func fnv8(_ s: String) -> String {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in s.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return String(format: "%08x", UInt32(truncatingIfNeeded: h))
+    }
     private var lastLoggedFrameHash: UInt64 = 0
 
     public override func prepare() {
@@ -601,7 +611,7 @@ public final class MessageListLayout: UICollectionViewLayout {
             if rowYPass < 3, let k = key, !k.isEmpty {
                 let srcTag = usedFallback ? "fallback" : "store"
                 AppLogger.shared.info(
-                    "[RowY] frame=\(rowYPass) idx=\(i) key=\(k.prefix(24)) y=\(Int(attrs.frame.minY)) h=\(Int(h)) src=\(srcTag)",
+                    "[RowY] gen=\(rowYGen) frame=\(rowYPass) rows=\(itemCount) idx=\(i) hkey=\(Self.fnv8(k + "@\(Int(width))")) y=\(Int(attrs.frame.minY)) h=\(Int(h)) src=\(srcTag)",
                     category: "Cache", subsystem: "Height")
             }
             #endif
