@@ -71,6 +71,7 @@ enum HeightSelfCheck {
             ids.append("\(i)"); heights.append(h)
         }
         let table = HeightTable(ids: ids, heights: heights)
+        HeightTableProbe.lastTable = table
         AppLogger.shared.warn("[Table] rows=\(table.count) total=\(Int(table.total))", category: "Height")
 
         AppLogger.shared.warn("[SelfCheck] done measured=\(measured) noMarkdown=\(noMarkdown) withActual=\(withActual) maxΔ=\(String(format: "%.1f", maxDelta))",

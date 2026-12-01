@@ -676,6 +676,22 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 属治标反噬，已撤回。真正的异常是 contentSize 偶发远大于内容高（1584 vs 544），
         // 见下方 [GiantRow] 探针定位。
         totalHeight = y
+        // [F2] 布局改用整表：覆盖每行 y 与 height
+        if let table = HeightTableProbe.lastTable, table.count == itemAttributes.count {
+            var ty: CGFloat = 0
+            for i in 0..<itemAttributes.count {
+                itemAttributes[i].frame.origin.y = ty
+                itemAttributes[i].frame.size.height = table.heights[i]
+                ty += table.heights[i]
+                if i + 1 < table.count { ty += 6 }
+            }
+            AppLogger.shared.warn("[F2] applied table total=\(Int(table.total)) rows=\(table.count)", category: "Height")
+            var sumH: CGFloat = 0
+            for i in 0..<itemAttributes.count { sumH += itemAttributes[i].frame.size.height }
+            let lastBottom = itemAttributes.last.map { $0.frame.maxY } ?? 0
+            totalHeight = lastBottom   // [F2] contentSize 与重排后的 y 对齐
+            AppLogger.shared.warn("[F2] sumH=\(Int(sumH)) lastMaxY=\(Int(lastBottom)) cv=\(Int(collectionView?.contentSize.height ?? -1)) frameH=\(Int(collectionView?.bounds.height ?? -1))", category: "Height")
+        }
         #if DEBUG
         if !hasRunSelfCheck, let provider = markdownProvider {
             hasRunSelfCheck = true
