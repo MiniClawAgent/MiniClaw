@@ -105,7 +105,20 @@ enum HeightTableAsync {
                     abs(preCvH - table.total) < 0.5 ? "OK" : "BAD",
                     preCvH - frameH, preOff), category: "Height")
                 HeightTableProbe.lastTable = table
-                cv?.collectionViewLayout.invalidateLayout()
+                // [F36] 用带上下文的失效把补偿交给 UIKit（invalidateLayout() 不会走
+                // invalidationContext(forBoundsChange:)，实测 [Adj] 0 行）。
+                if let cv, let layout = cv.collectionViewLayout as? MessageListLayout {
+                    let ctx = UICollectionViewLayoutInvalidationContext()
+                    if abs(HeightTableProbe.pendingAdjustment) > 0.5 {
+                        ctx.contentOffsetAdjustment = CGPoint(x: 0, y: HeightTableProbe.pendingAdjustment)
+                        AppLogger.shared.warn(String(format: "[Adj] adjustment=%.1f appliedBy=UIKit src=ctx",
+                            HeightTableProbe.pendingAdjustment), category: "Height")
+                        HeightTableProbe.pendingAdjustment = 0
+                    }
+                    layout.invalidateLayout(with: ctx)
+                } else {
+                    cv?.collectionViewLayout.invalidateLayout()
+                }
                 cv?.layoutIfNeeded()
                 let postCvH = cv?.contentSize.height ?? -1
                 AppLogger.shared.warn(String(format: "[SizeAtomic] post: cvH=%.1f total=%.1f gap=%.1f %@ maxOff=%.1f off=%.1f dOff=%.1f",
@@ -136,11 +149,19 @@ enum HeightTableAsync {
                     }
                 }
                 let canMove = (cv?.isDragging == false) && (cv?.isDecelerating == false)
+                // [F35] 主力交给 UIKit：把「视口上方行高增量」挂到下一次失效的 contentOffsetAdjustment，
+                // 不再手动写 contentOffset（手动补是二次力，方向可能相反）。
+                if let oldTable2 = oldTable, oldTable2.count == table.count {
+                    var above: CGFloat = 0
+                    for i in 0..<table.count where oldTable2.offsets[i] + oldTable2.heights[i] <= offsetBefore {
+                        above += table.heights[i] - oldTable2.heights[i]
+                    }
+                    if abs(above) > 0.5 { HeightTableProbe.pendingAdjustment = above }
+                }
                 if let k = anchorKey2 {
                     if abs(dY) > 200 {
-                        // 先判后补：这道闸在 contentOffset 改动之前
                         AppLogger.shared.warn(String(format: "[AnchorAbort] delta=%.1f key=%@", dY, String(k.prefix(24))), category: "Height")
-                    } else if abs(dY) > 0.5, canMove, let cv {
+                    } else if false, abs(dY) > 0.5, canMove, let cv {
                         cv.contentOffset.y += dY
                         applied = dY
                     }

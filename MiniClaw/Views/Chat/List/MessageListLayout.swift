@@ -4,6 +4,17 @@ import os
 ///
 ///
 public final class MessageListLayout: UICollectionViewLayout {
+
+    public override func invalidationContext(forBoundsChange newBounds: CGRect) -> UICollectionViewLayoutInvalidationContext {
+        let ctx = super.invalidationContext(forBoundsChange: newBounds)
+        let d = HeightTableProbe.pendingAdjustment
+        if abs(d) > 0.5 {
+            ctx.contentOffsetAdjustment = CGPoint(x: 0, y: d)
+            HeightTableProbe.pendingAdjustment = 0
+            AppLogger.shared.warn(String(format: "[Adj] adjustment=%.1f appliedBy=UIKit bounds=%.1f", d, newBounds.origin.y), category: "Height")
+        }
+        return ctx
+    }
     // [P3g 2026-11-23] 删除 `estimatedItemHeight = 200` 兜底常量（A11/A12 最大误差源）。
     // 未知行高度改由真实测量 + 首屏对账（P3d）提供；无条目时取 0。
 
