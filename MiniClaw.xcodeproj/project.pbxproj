@@ -330,7 +330,6 @@
 		DDFF1644F4C8F88D5EA5EE169A1CE33C /* MessageCollectionCoordinator+Bindings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 951155BF48A4C8F1A5EA9B789EF485FE /* MessageCollectionCoordinator+Bindings.swift */; };
 		DE11A77967DF785E5C39DDE04F541FB3 /* PhotosTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73572D850552F8641C143927C068765F /* PhotosTools.swift */; };
 		E017ACF277EA2C9309609F9F75C90ADE /* AnthropicProviderAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F1E2D873370A186C79DCB78F02A0EF /* AnthropicProviderAdapter.swift */; };
-		E0889E88875E04E4874056EB /* MessageHeightCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BA769112C7A23B8B63A06D7 /* MessageHeightCache.swift */; };
 		E0C91809FFA0DBEF32EC56F1DFD83FAB /* MapsTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97C70CEFE09CDD2A209F840134C645E /* MapsTools.swift */; };
 		E23BB0958BD5CC5C9E4F2C592A884F02 /* MTFontManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4B1E425C1BA41CC2D9DA8F2D83734A /* MTFontManager.swift */; };
 		E354EB30C0ED4A5898E6C23A842A5665 /* cmark.c in Sources */ = {isa = PBXBuildFile; fileRef = E6B6328F33E5DDB8CC055A570361BDFE /* cmark.c */; };
@@ -681,7 +680,6 @@
 		89D4609AF7CCA90FFCD56DAF0BFAADF2 /* PluginsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginsSettingsView.swift; sourceTree = "<group>"; };
 		8A33723C8512D649DADF721E0D6D2D4B /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		8AF4D20F02E724461BBB7B264C51604D /* PendingTaskShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingTaskShare.swift; sourceTree = "<group>"; };
-		8BA769112C7A23B8B63A06D7 /* MessageHeightCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageHeightCache.swift; sourceTree = "<group>"; };
 		8BEB7F3E06B35D1BB5EE111397F04ED1 /* OpenAIStreamDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIStreamDelegate.swift; sourceTree = "<group>"; };
 		8C2B29B8DD54C960AD54DABFFFCE515B /* MountSettingsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MountSettingsViews.swift; sourceTree = "<group>"; };
 		8C83CB7A02F0F1F7E89A32B1E09298E3 /* RetryPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetryPolicy.swift; sourceTree = "<group>"; };
@@ -1089,7 +1087,6 @@
 			children = (
 				C44BF5B99DAACEFA777B21730AD6CC92 /* AssistantBlockView.swift */,
 				790FD23564F2D3C06EFD11B90AD6CC92 /* QuestionCardView.swift */,
-				8BA769112C7A23B8B63A06D7 /* MessageHeightCache.swift */,
 				103B5F941583F9EBC5C38255D8AE8412 /* BridgedCellViews.swift */,
 				6E37CD7E732BD97A83DAD912E7CCD065 /* ChatMessageRow.swift */,
 				347407897B8CD20CC53EB20FE74A6141 /* EquatableContextMenu.swift */,
@@ -2190,7 +2187,6 @@
 				1990FC44E2EA353BB78CB48D469BAE5F /* ProviderImportHelper.swift in Sources */,
 				8F05B8B4368EE3853CFA4A087B9967DC /* ProviderModels.swift in Sources */,
 				E3D8089CE43D190D3E5BDCEE /* OpenRouterCatalog.swift in Sources */,
-				E0889E88875E04E4874056EB /* MessageHeightCache.swift in Sources */,
 				F31ACE2717E375DB0473BF9B /* ProviderModelMerge.swift in Sources */,
 				2ECF2C1AAAB6DA81CC3EACCC655B3760 /* ProviderOAuthViews.swift in Sources */,
 				2A8AF0A46A1A0220E8A797BE97149F38 /* ProviderSettingsView.swift in Sources */,

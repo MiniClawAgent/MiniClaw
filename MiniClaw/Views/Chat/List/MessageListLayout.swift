@@ -79,7 +79,7 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 高度存储（身份键）。行号只是语法糖：每次读写都先翻译成 `MessageListItem`，
     /// 因此插入/删除导致的行号位移**不会**再丢条目 —— 旧实现需要 `remapHeights` 做二次映射，
     /// 映射失败即 `continue`（= 丢一条），落到兜底常量后就是用户看到的间距异常。
-    private let heightCache = MessageHeightCache()
+    // [D · 8b] 旧高度缓存实例已删除
     /// 行身份 → 当前内容键（用于判断条目是否过期）
     private var contentKeyByItem: [MessageListItem: String] = [:]
     /// 行身份 → footer 是否贴合（间距策略）
@@ -97,24 +97,24 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 该行**已记录**的高度条目（过期也返回：过期只影响"要不要重算"，不影响"能不能用"）。
     /// [H3] 由 Height/MessageListLayout+H3.swift 使用（判定入口需要读当期条目）
     func currentEntry(at index: Int) -> HeightEntry? {
-        guard let entry = heightCache.entry(at: index) else { return nil }
-        return HeightEntry(
-            height: entry.height,
-            source: entry.source == .measured ? .measured
-                  : entry.source == .precalc ? .precalc : .estimated,
-            key: entry.contentKey,
-            provenance: entry.provenance
-        )
+        nil   // [D · 8b] 旧缓存已删除；高度由 HeightBuilder.stub 提供
     }
 
     /// 条目内容键是否已过期（= 内容变了、需要重新估算；此时旧高度仍可用）。
     /// [H3] 同上：判定入口需要判断条目是否陈旧
     func isStaleEntry(at index: Int) -> Bool {
-        heightCache.isStale(at: index, currentContentKey: contentKey(at: index))
+        true   // [D · 8b] 不判新鲜度
     }
 
     /// 行号 → 行身份（存储层唯一的行号消费者）。
-    private func rowItem(at index: Int) -> MessageListItem? { heightCache.item(at: index) }
+    /// [D · 8a] 行模型数据（原由 heightCache 一并持有）。
+    /// [TODO-F] 应迁回 Coordinator：layout 最终只持有 HeightTable，不持有 items。
+    private var orderedItems: [MessageListItem] = []
+
+    private func rowItem(at index: Int) -> MessageListItem? {
+        guard index >= 0, index < orderedItems.count else { return nil }
+        return orderedItems[index]
+    }
 
     /// [H2 · 定案 C] store 键的**唯一来源**：稳定身份 + 宽度（不含字符数，永不漂移）
     private func storeKey(at index: Int, width: CGFloat) -> HeightItemKey? {
@@ -156,7 +156,8 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 同步行顺序（快照变化时由 Coordinator 在 apply 之前调用）。
     public func setOrder(_ items: [MessageListItem]) {
         rowYPass = 0; rowYGen += 1   // [H4 RowY] 换行集合 ⇒ 新的一代，重新给 3 帧额度
-        heightCache.setOrder(items)
+        orderedItems = items
+        // [D · 8b] setOrder 已由 orderedItems 承担
     }
 
     /// [B1-4e · 2026-11-24] **行高的唯一底层写入口**。
@@ -375,13 +376,7 @@ public final class MessageListLayout: UICollectionViewLayout {
         }
         let key = contentKey(at: index)
         if let k = key { lastWrittenKeys[index] = k }
-        heightCache.set(
-            height: height,
-            source: source == .measured ? .measured : source == .precalc ? .precalc : .estimated,
-            contentKey: key,
-            provenance: provenance,
-            at: index
-        )
+        // [D · 8b] 旧缓存写入口已删除（D 阶段不再需要）
         // [D1 · 2026-12-01] 删除镜像写入（tag h4-no-mirror）。
         // 理由：镜像用 legacy 的 untrimmed 口径，引擎用 trimmed —— 它是"先撑大再缩回"的唯一来源
         //（实测 200 行平均每行高 35pt，总计 7083pt）。store 从此只存引擎值与指纹。
@@ -785,7 +780,7 @@ public final class MessageListLayout: UICollectionViewLayout {
         let elapsed = (CACurrentMediaTime()-t0)*1000
         Self.prepareCallCount &+= 1
         if elapsed >= 5 {
-            AppLogger.shared.debug("[prepare] #\(Self.prepareCallCount) \(String(format: "%.1f", elapsed))ms items=\(itemCount) totalH=\(String(format: "%.0f", totalHeight)) cacheHits=\(self.heightCache.count)", category: "ChatList.Stall")
+            AppLogger.shared.debug("[prepare] #\(Self.prepareCallCount) \(String(format: "%.1f", elapsed))ms items=\(itemCount) totalH=\(String(format: "%.0f", totalHeight)) cacheHits=\(self.orderedItems.count)", category: "ChatList.Stall")
         }
     }
     #if DEBUG
@@ -1356,7 +1351,7 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     public func invalidateHeight(at index: Int, memo: MemoPolicy = .withMemo) {
         // 只删这一行的身份条目；行号本身不再被存储，所以不存在"错位"。
-        heightCache.invalidate(at: index)
+        // [D · 8b] invalidate：无缓存可失效
         if memo == .withMemo, let key = contentKey(at: index) {
             // 连带剔除该内容键的进程级实测 memo（原 `invalidateHeight` 语义）。
             invalidateMemo(forKey: key)
@@ -1494,7 +1489,7 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 直接命中实测高度，上滑零修正零抖动（2026-09-06 方案 C）。字体
     /// 变更路径（reconfigureAllCells）保持默认 false，全量清 memo。
     public func clearHeightCache(keepingSharedMemo: Bool = false) {
-        heightCache.clear(keepingContent: keepingSharedMemo)
+        // [D · 8b] clear：无缓存
         // [2026-09-12] 内容键记忆表随条目一起清：它的语义是"上次布局真实用到的高度"，
         // 字体变更/会话切换后该口径失效（memo 的 contentKey 不含字体指纹，同理）。
         // 注：原 `lastHeightByKey.removeAll()` 已随该死机制一并删除（2026-09-13）。
@@ -1521,11 +1516,11 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 不清只会在反复旋转/分屏时单调增长。
     public func purgeIndexHeightsForWidthChange() {
         // 宽度变了：身份条目与内容键 memo 都要重算（memo 键含宽度，天然不命中）。
-        heightCache.clear(keepingContent: false)
+        // [D · 8b] clear：无缓存
         MessageCollectionView.Coordinator.clearUserBubbleMemo()
     }
 
-    public var debugCachedHeightCount: Int { heightCache.count }
+    public var debugCachedHeightCount: Int { orderedItems.count }
 }
 
 // MARK: - In-memory scroll diagnostics ring buffer
