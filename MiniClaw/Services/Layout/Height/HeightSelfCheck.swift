@@ -52,7 +52,7 @@ enum HeightTableAsync {
                 }
             }
             let buildMS = (CFAbsoluteTimeGetCurrent() - t0) * 1000
-            let table = HeightTable(ids: p.ids, heights: heights)
+            let table = HeightTable(ids: p.ids, heights: heights, spacing: 6)
             Task { @MainActor in
                 let p0 = CFAbsoluteTimeGetCurrent()
                 // [F27] 锚点补偿：锚点只许用「语义行」b:/w:，且必须新旧两表都存在；
@@ -100,14 +100,18 @@ enum HeightTableAsync {
                 let preOff = cv?.contentOffset.y ?? -1
                 let preCvH = cv?.contentSize.height ?? -1
                 let frameH = cv?.bounds.height ?? 0
-                AppLogger.shared.warn(String(format: "[SizeAtomic] pre: cvH=%.1f total=%d maxOff=%.1f off=%.1f frameH=%.1f",
-                    preCvH, Int(table.total), preCvH - frameH, preOff, frameH), category: "Height")
+                AppLogger.shared.warn(String(format: "[SizeAtomic] pre: cvH=%.1f total=%.1f gap=%.1f %@ maxOff=%.1f off=%.1f",
+                    preCvH, table.total, preCvH - table.total,
+                    abs(preCvH - table.total) < 0.5 ? "OK" : "BAD",
+                    preCvH - frameH, preOff), category: "Height")
                 HeightTableProbe.lastTable = table
                 cv?.collectionViewLayout.invalidateLayout()
                 cv?.layoutIfNeeded()
                 let postCvH = cv?.contentSize.height ?? -1
-                AppLogger.shared.warn(String(format: "[SizeAtomic] post: cvH=%.1f total=%d maxOff=%.1f off=%.1f dOff=%.1f",
-                    postCvH, Int(table.total), postCvH - frameH, cv?.contentOffset.y ?? -1,
+                AppLogger.shared.warn(String(format: "[SizeAtomic] post: cvH=%.1f total=%.1f gap=%.1f %@ maxOff=%.1f off=%.1f dOff=%.1f",
+                    postCvH, table.total, postCvH - table.total,
+                    abs(postCvH - table.total) < 0.5 ? "OK" : "BAD",
+                    postCvH - frameH, cv?.contentOffset.y ?? -1,
                     (cv?.contentOffset.y ?? 0) - preOff), category: "Height")
                 // [F30] 纯表算法 + 锚点必须真正可见（0 <= oldScreenY < 视口高），取最上面那一行。
                 var dY: CGFloat = 0
@@ -378,7 +382,7 @@ enum HeightSelfCheck {
                 "\(missKinds.sorted { $0.key < $1.key })"), category: "Height")
             complete = (ratio >= 0.9)
             if complete, hs.count == ids.count {
-                let t = HeightTable(ids: ids, heights: hs)
+                let t = HeightTable(ids: ids, heights: hs, spacing: 6)
                 HeightTableProbe.lastTable = t
                 HeightTableProbe.collectionView?.collectionViewLayout.invalidateLayout()
                 firstFrameTotal = Int(t.total)

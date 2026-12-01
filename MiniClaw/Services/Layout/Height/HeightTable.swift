@@ -24,14 +24,21 @@ struct HeightTable: Equatable {
 
     var count: Int { heights.count }
 
-    init(ids: [String], heights: [CGFloat]) {
+    /// - Parameter spacing: 行间距（与 `MessageListLayout` 的 `itemSpacing` 一致）。
+    ///   [F34] 方案 A：**total 含间距**，与 `collectionViewContentSize` 同口径，
+    ///   否则每帧恒定差 6×(rows−1)（实测 354pt），任何贴底/边界判断都会带偏。
+    let spacing: CGFloat
+
+    init(ids: [String], heights: [CGFloat], spacing: CGFloat = 0) {
         precondition(ids.count == heights.count, "ids 与 heights 必须等长")
         self.ids = ids
         self.heights = heights
+        self.spacing = spacing
         var acc: [CGFloat] = [0]
         acc.reserveCapacity(heights.count + 1)
         var y: CGFloat = 0
-        for h in heights {
+        for (i, h) in heights.enumerated() {
+            if i > 0 { y += spacing }
             y += h
             acc.append(y)
         }

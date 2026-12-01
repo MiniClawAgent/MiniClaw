@@ -221,10 +221,7 @@ enum FixtureHarness {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { startStableSweep() }
             }
             if cfg.growth == true { startGrowth() }
-            if cfg.growthAbove == true {
-                // [F26] 等 scroll 定位循环跑完（约 3~4s）再开始，否则定位循环会和补偿抢 offset
-                DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { startGrowthAbove() }
-            }
+            if cfg.growthAbove == true { startGrowthAboveWhenReady() }
             if cfg.bench == true {
                 // 静置 8s（没有任何滚动/增长）再测，避免测到排队时间。
                 DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { HeightSelfCheck.runBench() }
@@ -687,6 +684,9 @@ enum FixtureHarness {
     ///
     /// 为什么不用 `DispatchQueue.main.async` 连发：那样 120 步会在**一个 runloop 里**跑完
     /// （实测 0.10s 就到底），等于"瞬移一次"，采不到任何滚动期的帧数据。
+    /// [F34] 定位循环是否已收工 / 增长是否已开始（增长期间 tick 不许再写 offset）
+    private static var positioningDone = false
+    private static var growthActive = false
     private static var perfTimer: Timer?
 
     static func runPerfScroll(cv: UICollectionView, steps: Int) {
@@ -966,8 +966,23 @@ enum FixtureHarness {
         RunLoop.main.add(timer, forMode: .common)
     }
 
+    /// [F34] 等定位循环收工（positioningDone）+ 1.5s 稳定，再开始增长。
+    static func startGrowthAboveWhenReady(depth: Int = 0) {
+        guard depth < 40 else {
+            AppLogger.shared.warn("[Growth] 等定位收工超时，直接开始", category: "Height")
+            startGrowthAbove()
+            return
+        }
+        if positioningDone {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { startGrowthAbove() }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { startGrowthAboveWhenReady(depth: depth + 1) }
+        }
+    }
+
     /// [F25] 视口上方增长：改最前面那条消息的正文块 ⇒ 可见区域整体被往下推，用来验锚点补偿。
     static func startGrowthAbove() {
+        growthActive = true
         growthTick = 0
         let timer = Timer(timeInterval: 0.5, repeats: true) { t in
             guard let cv = currentCollectionView(),
@@ -1073,7 +1088,10 @@ enum FixtureHarness {
     nonisolated(unsafe) private static var didRoundTrip = false
 
     private static func tick(cv: UICollectionView, tries: Int, lastHeight: CGFloat, stableTicks: Int) {
+        // [F34] 增长开始后定位循环必须收工：它会把 offset 按旧内容高重算成中位（实测 3563→1782）
+        guard !growthActive else { return }
         guard tries < 60 else {
+            positioningDone = true
             AppLogger.shared.warn("[Fixture] 等待定型超时 tries=\(tries)，按当前状态截图", category: category)
             capture(cv)
             return
@@ -1120,13 +1138,18 @@ enum FixtureHarness {
             AppLogger.shared.warn("[Fixture] contentH 变化 \(fmt(lastHeight)) → \(fmt(h)) tick=\(tries)", category: category)
         }
         if stable >= 12 && tries >= 12 {
+            positioningDone = true
             AppLogger.shared.warn("[Fixture] 位置定型 offset=\(fmt(cv.contentOffset.y)) contentH=\(fmt(h)) "
                                   + "maxOff=\(fmt(maxOffset(cv))) ticks=\(tries)", category: category)
             let delay = config?.shotDelay ?? 1.0
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak cv] in
                 guard let cv else { return }
-                cv.setContentOffset(CGPoint(x: 0, y: targetOffset(cv)), animated: false)
-                cv.layoutIfNeeded()
+                // [F34] 增长已开始时，这次「截图前再落位」不许再改 offset（它会在 shotDelay 后
+                // 按当时内容高重算中位，正好落在 publish 前一刻，实测把 offset 从 3563 写成 1782）
+                if !growthActive {
+                    cv.setContentOffset(CGPoint(x: 0, y: targetOffset(cv)), animated: false)
+                    cv.layoutIfNeeded()
+                }
                 capture(cv)
             }
             return
