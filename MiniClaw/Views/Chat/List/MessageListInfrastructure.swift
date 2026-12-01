@@ -322,6 +322,7 @@ final class NoAnimationCollectionView: UICollectionView {
                 super.layoutSubviews()
                 finalOffset = self.contentOffset
             }
+            let preWrappedY = preOffset.y, postSuperY = finalOffset.y
             let delta = finalOffset.y-preOffset.y
             if delta.isFinite && finalOffset.y.isFinite && abs(delta)>0.5 {
                 // [抖动诊断 2026-09-12] 只在本分支**真的触发 offset 动画**时打（低频）。
@@ -335,6 +336,13 @@ final class NoAnimationCollectionView: UICollectionView {
                 UIView.animate(withDuration: 0.20,
                                delay: 0,
                                options: [.curveEaseOut,.beginFromCurrentState,.allowUserInteraction]) {
+                    // [F42] 看清这个闭包到底想干什么：意图 = 「流式跟随时把 offset 动画到
+                    // super.layoutSubviews() 之后 UIKit 自己算出的位置」（不是绝对 y，是跟随结果）
+                    if abs(finalOffset.y - self.contentOffset.y) > 2 {
+                        AppLogger.shared.warn(String(format: "[LSub2] tag=anim from=%.1f to=%.1f d=%.1f preWrapped=%.1f postSuper=%.1f",
+                            self.contentOffset.y, finalOffset.y, finalOffset.y - self.contentOffset.y,
+                            preWrappedY, postSuperY), category: "ScrollGrow")
+                    }
                     self.setContentOffset(finalOffset,animated: false)
                 }
             } else if finalOffset.y.isFinite && finalOffset.x.isFinite && finalOffset != contentOffset {
