@@ -38,15 +38,25 @@ enum HeightEngine {
         guard content.length > 0 else {
             return params.insetTop + params.insetBottom + params.chrome
         }
+        // [F17] 三段计时：建栈 / 排版 / 取矩形。>20ms 才打，避免刷屏。
+        let _t0 = CFAbsoluteTimeGetCurrent()
         let stack = RowTextHost.makeStackOffMain()
+        let _t1 = CFAbsoluteTimeGetCurrent()
         stack.storage.setAttributedString(content)
         let container = stack.container
         container.lineFragmentPadding = params.lineFragmentPadding
         container.size = CGSize(width: usableWidth, height: .greatestFiniteMagnitude)
         stack.layoutManager.ensureLayout(for: container)
+        let _t2 = CFAbsoluteTimeGetCurrent()
         // [F7] usedRect 不计尾部空行；改按字形范围取包围盒（含最后一行）
         let glyphRange = stack.layoutManager.glyphRange(for: container)
         let used = stack.layoutManager.boundingRect(forGlyphRange: glyphRange, in: container).height
+        let _t3 = CFAbsoluteTimeGetCurrent()
+        if (_t3 - _t0) * 1000 > 20 {
+            AppLogger.shared.warn(String(format: "[EngineT] stack=%.1f layout=%.1f rect=%.1f total=%.1f len=%d",
+                (_t1 - _t0) * 1000, (_t2 - _t1) * 1000, (_t3 - _t2) * 1000, (_t3 - _t0) * 1000, content.length),
+                category: "Height")
+        }
         #if DEBUG
         // [F12] 表格块的行片段 dump（每块只打一次）：与渲染侧 `[LineR]` 对齐，
         // 用来判断 15.3 是「行数不同」还是「某一行高度不同」。
