@@ -693,7 +693,7 @@ public final class MessageListLayout: UICollectionViewLayout {
             AppLogger.shared.warn("[F2] sumH=\(Int(sumH)) lastMaxY=\(Int(lastBottom)) cv=\(Int(collectionView?.contentSize.height ?? -1)) frameH=\(Int(collectionView?.bounds.height ?? -1))", category: "Height")
         }
         #if DEBUG
-        if !hasRunSelfCheck, let provider = markdownProvider {
+        if let provider = markdownProvider {   // [F5] 每次 prepare 重建表（数量/宽度/内容变化都跟着变，先保正确性）
             hasRunSelfCheck = true
             HeightSelfCheck.run(
                 items: orderedItems,
