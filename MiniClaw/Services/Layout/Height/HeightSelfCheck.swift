@@ -100,10 +100,22 @@ enum HeightTableAsync {
                 let preOff = cv?.contentOffset.y ?? -1
                 let preCvH = cv?.contentSize.height ?? -1
                 let frameH = cv?.bounds.height ?? 0
+                let preFirstVisible = cv?.indexPathsForVisibleItems.map { $0.item }.min() ?? -1
+                let oldTotalForLog = HeightTableProbe.lastTable?.total ?? -1
+                HeightSelfCheck.publishCount += 1
                 AppLogger.shared.warn(String(format: "[SizeAtomic] pre: cvH=%.1f total=%.1f gap=%.1f %@ maxOff=%.1f off=%.1f",
                     preCvH, table.total, preCvH - table.total,
                     abs(preCvH - table.total) < 0.5 ? "OK" : "BAD",
                     preCvH - frameH, preOff), category: "Height")
+                // [F38] above 必须在**失效之前**算好，否则 adjustment 会晚一帧生效
+                // （实测 n=3 那一拍 adj=0、n=4 才拿到 24 ⇒ 第一拍永远没人补）。
+                if let oldTable2 = oldTable, oldTable2.count == table.count {
+                    var above: CGFloat = 0
+                    for i in 0..<table.count where oldTable2.offsets[i] + oldTable2.heights[i] <= offsetBefore {
+                        above += table.heights[i] - oldTable2.heights[i]
+                    }
+                    if abs(above) > 0.5 { HeightTableProbe.pendingAdjustment = above }
+                }
                 HeightTableProbe.lastTable = table
                 // [F36] 用带上下文的失效把补偿交给 UIKit（invalidateLayout() 不会走
                 // invalidationContext(forBoundsChange:)，实测 [Adj] 0 行）。
@@ -111,6 +123,7 @@ enum HeightTableAsync {
                     let ctx = UICollectionViewLayoutInvalidationContext()
                     if abs(HeightTableProbe.pendingAdjustment) > 0.5 {
                         ctx.contentOffsetAdjustment = CGPoint(x: 0, y: HeightTableProbe.pendingAdjustment)
+                        HeightTableProbe.lastAdjustment = HeightTableProbe.pendingAdjustment
                         AppLogger.shared.warn(String(format: "[Adj] adjustment=%.1f appliedBy=UIKit src=ctx",
                             HeightTableProbe.pendingAdjustment), category: "Height")
                         HeightTableProbe.pendingAdjustment = 0
@@ -121,6 +134,14 @@ enum HeightTableAsync {
                 }
                 cv?.layoutIfNeeded()
                 let postCvH = cv?.contentSize.height ?? -1
+                let postFirstVisible = cv?.indexPathsForVisibleItems.map { $0.item }.min() ?? -1
+                let dOffNow = (cv?.contentOffset.y ?? 0) - preOff
+                if HeightSelfCheck.publishCount <= 3 || abs(dOffNow) > 200 {
+                    AppLogger.shared.warn(String(format: "[FirstTick] n=%d adj=%.1f oldTotal=%.1f newTotal=%.1f cvHBefore=%.1f cvHAfter=%.1f offBefore=%.1f offAfter=%.1f visFirstBefore=%d visFirstAfter=%d",
+                        HeightSelfCheck.publishCount, HeightTableProbe.lastAdjustment, oldTotalForLog, table.total,
+                        preCvH, cv?.contentSize.height ?? -1, preOff, cv?.contentOffset.y ?? -1,
+                        preFirstVisible, postFirstVisible), category: "Height")
+                }
                 AppLogger.shared.warn(String(format: "[SizeAtomic] post: cvH=%.1f total=%.1f gap=%.1f %@ maxOff=%.1f off=%.1f dOff=%.1f",
                     postCvH, table.total, postCvH - table.total,
                     abs(postCvH - table.total) < 0.5 ? "OK" : "BAD",
@@ -151,13 +172,6 @@ enum HeightTableAsync {
                 let canMove = (cv?.isDragging == false) && (cv?.isDecelerating == false)
                 // [F35] 主力交给 UIKit：把「视口上方行高增量」挂到下一次失效的 contentOffsetAdjustment，
                 // 不再手动写 contentOffset（手动补是二次力，方向可能相反）。
-                if let oldTable2 = oldTable, oldTable2.count == table.count {
-                    var above: CGFloat = 0
-                    for i in 0..<table.count where oldTable2.offsets[i] + oldTable2.heights[i] <= offsetBefore {
-                        above += table.heights[i] - oldTable2.heights[i]
-                    }
-                    if abs(above) > 0.5 { HeightTableProbe.pendingAdjustment = above }
-                }
                 if let k = anchorKey2 {
                     if abs(dY) > 200 {
                         AppLogger.shared.warn(String(format: "[AnchorAbort] delta=%.1f key=%@", dY, String(k.prefix(24))), category: "Height")
@@ -215,6 +229,8 @@ enum HeightSelfCheck {
     nonisolated(unsafe) private static var lastSignature: UInt64 = 0
     /// [F23] 冷启动时落盘表给出的首帧 total（-1 = 没装上）。
     nonisolated(unsafe) static var firstFrameTotal: Int = -1
+    /// [F37] 诊断用：publish 序号与本次交给 UIKit 的 adjustment。
+    nonisolated(unsafe) static var publishCount = 0
 
     /// 由 `run()` 记录最近一次的输入，供夹具在**静置后**调用 `runBench()`。
     static func prepareBench(items: [MessageListItem], width: CGFloat,
