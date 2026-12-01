@@ -299,6 +299,16 @@ final class NoAnimationCollectionView: UICollectionView {
             super.layoutSubviews()
         } else if isStreamingNow,contentOverflowsViewport,
                   !isApplyingSnapshot,!inStreamGrow {
+            // [F40] 跟随必须要求「旧布局下已经在底部」：否则用户在看历史内容时，
+            // 只要有内容变高就会把视口拉到底（实测 offset 1782 → 4015，跨 30 行）。
+            let oldMaxOff = contentSize.height - bounds.height + adjustedContentInset.bottom
+            let atBottom = contentOffset.y + bounds.height >= oldMaxOff - 1.0
+            AppLogger.shared.warn(String(format: "[Grow1] streaming=1 atBottom=%d follow=%d offBefore=%.1f oldMaxOff=%.1f",
+                atBottom ? 1 : 0, atBottom ? 1 : 0, contentOffset.y, oldMaxOff), category: "ScrollGrow")
+            guard atBottom else {
+                UIView.performWithoutAnimation { super.layoutSubviews() }
+                return
+            }
             // The smooth-streaming trick, done right:
             //
             // streaming one (the "MiniClaw" header) drift — the header↔body spacing
