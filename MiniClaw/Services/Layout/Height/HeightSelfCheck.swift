@@ -84,6 +84,8 @@ enum HeightSelfCheck {
     nonisolated(unsafe) private static var benchMarkdowns: [String] = []
     nonisolated(unsafe) private static var benchWidth: CGFloat = 0
     nonisolated(unsafe) private static var benchDone = false
+    /// [F20] 最近一次建表的内容指纹（ids + markdown + width）。
+    nonisolated(unsafe) private static var lastSignature: UInt64 = 0
 
     /// 由 `run()` 记录最近一次的输入，供夹具在**静置后**调用 `runBench()`。
     static func prepareBench(items: [MessageListItem], width: CGFloat,
@@ -188,6 +190,22 @@ enum HeightSelfCheck {
         prepareBench(items: items, width: width, markdown: markdown)
         let statusRowH = ceil(UIFont.preferredFont(forTextStyle: .caption1).lineHeight) + 8
         AppLogger.shared.warn(String(format: "[StatusRow] h=%.1f", statusRowH), category: "Height")
+        // [F20] 内容指纹：ids + markdown + width 不变就**不重建表**（否则 publish→invalidate→prepare→request 会自激）
+        var sig: UInt64 = 1469598103934665603
+        for (i, item) in items.enumerated() {
+            for b in "\(i)".utf8 { sig = (sig ^ UInt64(b)) &* 1099511628211 }
+            if let md = markdown(item) {
+                for b in md.utf8 { sig = (sig ^ UInt64(b)) &* 1099511628211 }
+            } else {
+                sig = (sig ^ 0x9E3779B97F4A7C15) &* 1099511628211
+            }
+        }
+        sig = (sig ^ UInt64(max(width, 0) * 100)) &* 1099511628211
+        if sig == lastSignature, HeightTableProbe.lastTable?.count == items.count {
+            return
+        }
+        lastSignature = sig
+
         // [F19] 主线程只做快照：attr + 常量；测量交给后台单飞队列（不再阻塞本帧）
         let tSnap = CFAbsoluteTimeGetCurrent()
         var ids: [String] = []
