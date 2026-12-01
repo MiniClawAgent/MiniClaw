@@ -353,8 +353,30 @@ final class NoAnimationCollectionView: UICollectionView {
                 setContentOffset(finalOffset,animated: false)
             }
         } else {
+            // [F43] 实测纠偏：布局前记下视口顶那一行的 key 与它的屏幕位置，
+            // 布局后量「UIKit 把它挪了多少」，再**减回去**（fix 是位移量，不是增量）。
+            let preOff = contentOffset.y
+            let tbl0 = HeightTableProbe.lastTable
+            let oi = tbl0?.index(atY: preOff) ?? -1
+            let aKey = (tbl0 != nil && oi >= 0 && oi < (tbl0?.ids.count ?? 0)) ? tbl0!.ids[oi] : nil
+            let expected = (tbl0 != nil && oi >= 0) ? (tbl0!.offsets[oi] - preOff) : 0
             UIView.performWithoutAnimation {
                 super.layoutSubviews()
+            }
+            if !inOffsetFix, let key = aKey, let tbl1 = HeightTableProbe.lastTable,
+               let ni = tbl1.ids.firstIndex(of: key) {
+                inOffsetFix = true
+                let actual = tbl1.offsets[ni] - contentOffset.y
+                let fix = actual - expected
+                if abs(fix) > 0.5 && abs(fix) <= 200 {
+                    contentOffset.y -= fix
+                    AppLogger.shared.warn(String(format: "[Fix] key=%@ fix=%.1f applied=1 off=%.1f→%.1f",
+                        String(key.prefix(14)), fix, preOff, contentOffset.y), category: "ScrollGrow")
+                } else if abs(fix) > 200 {
+                    AppLogger.shared.warn(String(format: "[Fix] key=%@ fix=%.1f applied=0 reason=tooBig off=%.1f",
+                        String(key.prefix(14)), fix, preOff), category: "ScrollGrow")
+                }
+                inOffsetFix = false
             }
         }
 
@@ -373,6 +395,8 @@ final class NoAnimationCollectionView: UICollectionView {
     }
 
     var offsetLocked: Bool = false
+    /// [F43] 纠偏写 offset 时的重入保护
+    private var inOffsetFix = false
 
     #if DEBUG
     /// [F33] 抓「谁写了 contentOffset」：任何写入都会经过这里（属性写入与 setContentOffset 都走 didSet）。
