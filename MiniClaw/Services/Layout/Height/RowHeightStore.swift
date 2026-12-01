@@ -105,6 +105,13 @@ final class RowHeightStore: @unchecked Sendable {
 
     /// [H2 · J0] 该 key 的值的**来源**（nil = 无值）。J0 只认 `.engine`（新测量链产出），
     /// mirror/ct/estimated 都不能算——否则 J0 证明的是"镜像没抄错"，不是"新链能独立供给"。
+    /// [H4] 与 MessageListLayout.fnv8 同算法，便于日志对齐
+    static func fnv8(_ s: String) -> String {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in s.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return String(format: "%08x", UInt32(truncatingIfNeeded: h))
+    }
+
     func sourceOf(key: HeightItemKey) -> RowHeightSource? {
         lock.lock(); defer { lock.unlock() }
         return entries[key]?.source
@@ -136,6 +143,15 @@ final class RowHeightStore: @unchecked Sendable {
             }
         }
         if let old = entries[key], old.fingerprint == fingerprint, old.source > source { return }
+        // [H4 · 覆盖瞬间] 镜像/prewarm 被 engine 覆盖时打一行：这是"行变矮"最直接的解释
+        if let old = entries[key], source == .engine, old.source != .engine,
+           abs(old.committed - height) > 0.5 {
+            AppLogger.shared.info(
+                String(format: "[Mirror→Engine] hkey=%@ legacy=%.1f engine=%.1f d=%+.1f from=%@",
+                       Self.fnv8(String(describing: key)),
+                       old.committed, height, height - old.committed, "\(old.source)"),
+                category: "Height", subsystem: "Height")
+        }
         entries[key] = RowHeight(committed: height, candidate: nil, source: source,
                                  cause: cause, fingerprint: fingerprint,
                                  at: Date().timeIntervalSince1970, widthKey: key.widthKey)

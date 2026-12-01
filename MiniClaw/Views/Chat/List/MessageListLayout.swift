@@ -609,7 +609,12 @@ public final class MessageListLayout: UICollectionViewLayout {
             // [H4 RowY] 前 3 帧逐行记录（观测，不改行为）
             #if DEBUG
             if rowYPass < 3, let k = key, !k.isEmpty {
-                let srcTag = usedFallback ? "fallback" : "store"
+                let srcTag: String = {
+                    if usedFallback { return "fallback" }
+                    if let kk = storeKey(at: i, width: width),
+                       RowHeightStore.shared.sourceOf(key: kk) == .engine { return "engine" }
+                    return "mirror"
+                }()
                 AppLogger.shared.info(
                     "[RowY] gen=\(rowYGen) frame=\(rowYPass) rows=\(itemCount) idx=\(i) hkey=\(Self.fnv8(k + "@\(Int(width))")) y=\(Int(attrs.frame.minY)) h=\(Int(h)) src=\(srcTag)",
                     category: "Cache", subsystem: "Height")
