@@ -80,6 +80,8 @@ enum FixtureHarness {
         /// 用 `FramePacer` 采帧，然后截图。**只测不改**：不调整任何布局/滚动参数。
         var perfScroll: Bool?
         var perfSteps: Int?
+        /// [F18] 静置后的测量对照：打开会话 8s 后跑 A（同块连测 10 次）/ B（整表连建两遍）。
+        var bench: Bool?
         /// [F15] 流式增长：打开会话后每 0.5s 往最后一条文本块的 `content` 追加 20 字，共 10 次。
         var growth: Bool?
         /// [F11] 稳定态扫描：等布局稳定后逐屏滚动，每屏静止 0.7s 做一次**只读**几何探针
@@ -217,6 +219,10 @@ enum FixtureHarness {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { startStableSweep() }
             }
             if cfg.growth == true { startGrowth() }
+            if cfg.bench == true {
+                // 静置 8s（没有任何滚动/增长）再测，避免测到排队时间。
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { HeightSelfCheck.runBench() }
+            }
             if let sec = cfg.frameWindowSec, sec > 0 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     FramePacer.shared.start(reason: "manualDrag.window")

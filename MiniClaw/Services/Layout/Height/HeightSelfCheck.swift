@@ -11,6 +11,55 @@ import UIKit
 
 enum HeightSelfCheck {
 
+    // MARK: - [F18] 对照实验：A 同一块连测 10 次 / B 整表连建两遍
+
+    nonisolated(unsafe) private static var benchMarkdowns: [String] = []
+    nonisolated(unsafe) private static var benchWidth: CGFloat = 0
+    nonisolated(unsafe) private static var benchDone = false
+
+    /// 由 `run()` 记录最近一次的输入，供夹具在**静置后**调用 `runBench()`。
+    static func prepareBench(items: [MessageListItem], width: CGFloat,
+                             markdown: (MessageListItem) -> String?) {
+        benchWidth = width
+        benchMarkdowns = items.compactMap { markdown($0) }
+    }
+
+    @MainActor
+    static func runBench() {
+        guard !benchDone, !benchMarkdowns.isEmpty else { return }
+        benchDone = true
+        var params = HeightLayoutParams()
+        params.chrome = RowStyle.chrome(for: .assistantText)
+
+        // A：挑 attr 最长的文本块，同一份 attr 连测 10 次（每次 HeightEngine 内部新建栈）
+        var target: (md: String, attr: NSAttributedString)?
+        for m in benchMarkdowns {
+            let a = AttributedStringFactory.build(markdown: m)
+            guard a.length > 300 else { continue }
+            if target == nil || a.length > target!.attr.length { target = (m, a) }
+        }
+        if let t = target {
+            AppLogger.shared.warn("[Rep] start len=\(t.attr.length) width=\(Int(benchWidth))", category: "Height")
+            for n in 1...10 {
+                let t0 = CFAbsoluteTimeGetCurrent()
+                _ = HeightEngine.height(for: t.attr, width: benchWidth, params: params)
+                AppLogger.shared.warn(String(format: "[Rep] n=%d ms=%.1f", n, (CFAbsoluteTimeGetCurrent() - t0) * 1000), category: "Height")
+            }
+        } else {
+            AppLogger.shared.warn("[Rep] 没有 >300 字的块，跳过", category: "Height")
+        }
+
+        // B：整表连建两遍（每遍都重建 attr，与真实建表一致）
+        for pass in 1...2 {
+            let t0 = CFAbsoluteTimeGetCurrent()
+            for m in benchMarkdowns where !m.isEmpty {
+                _ = HeightEngine.height(for: AttributedStringFactory.build(markdown: m),
+                                        width: benchWidth, params: params)
+            }
+            AppLogger.shared.warn(String(format: "[Pass] pass=%d total=%.1f", pass, (CFAbsoluteTimeGetCurrent() - t0) * 1000), category: "Height")
+        }
+    }
+
     /// [F10] 明细用的短标签：块短 id + 原文前 40 字（去换行），与渲染侧 `[TruncL] … md=` 对齐。
     static func debugLabel(_ item: MessageListItem, _ md: String) -> (blk: String, md: String) {
         let blk: String
@@ -66,6 +115,7 @@ enum HeightSelfCheck {
 
         // [F1] 整表：b/w 走 工厂+引擎，h/f 用常量，其余 0
         // statusRow 基线：caption1 行高 + 上下各 4pt（HStack 无多余 padding）
+        prepareBench(items: items, width: width, markdown: markdown)
         let statusRowH = ceil(UIFont.preferredFont(forTextStyle: .caption1).lineHeight) + 8
         AppLogger.shared.warn(String(format: "[StatusRow] h=%.1f", statusRowH), category: "Height")
         let tBuild = CFAbsoluteTimeGetCurrent()
