@@ -455,6 +455,7 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     /// [H2 · 2026-11-28] 上一帧 contentSize，用于只在变化时打快照。
     private var lastLoggedContentSize: CGFloat = -1
+    private var rowYPass = 0   // [H4 RowY] 前 3 帧逐行记录
     private var lastLoggedFrameHash: UInt64 = 0
 
     public override func prepare() {
@@ -484,6 +485,7 @@ public final class MessageListLayout: UICollectionViewLayout {
 
         var y: CGFloat = 0
         for i in 0..<itemCount {
+            var usedFallback = false   // [H4 RowY] 本行是否用了常量兜底
             let ip = IndexPath(item: i,section: 0)
             let attrs = UICollectionViewLayoutAttributes(forCellWith: ip)
             let h: CGFloat
@@ -573,6 +575,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // 而 memo 里该内容键的实测值就是 118 ⇒ 取它即可，无需任何常量。
                 h = memo
             } else {
+                usedFallback = true
                 // [H2 · 2026-11-28 可见兜底] 常量兜底保留，但必须计数 + 打日志（不许静默）。
                 if let sk = storeKey(at: i, width: width) { Self.probeStore(sk, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind) }
                 RowHeightStore.shared.noteFallback()
@@ -593,6 +596,15 @@ public final class MessageListLayout: UICollectionViewLayout {
             }
             attrs.frame = CGRect(x: 0,y: y,width: width,height: h)
             itemAttributes.append(attrs)
+            // [H4 RowY] 前 3 帧逐行记录（观测，不改行为）
+            #if DEBUG
+            if rowYPass < 3, let k = key, !k.isEmpty {
+                let srcTag = usedFallback ? "fallback" : "store"
+                AppLogger.shared.info(
+                    "[RowY] frame=\(rowYPass) idx=\(i) key=\(k.prefix(24)) y=\(Int(attrs.frame.minY)) h=\(Int(h)) src=\(srcTag)",
+                    category: "Cache", subsystem: "Height")
+            }
+            #endif
             y += h
             // Suppress the inter-cell spacing when the NEXT
             let isLast = (i+1 == itemCount)
@@ -609,6 +621,7 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 见下方 [GiantRow] 探针定位。
         totalHeight = y
         #if DEBUG
+        if rowYPass < 3 { rowYPass += 1 }
         // [H2] 布局快照：contentSize + 帧哈希（仅变化时打一行），用于"读切换前后布局不变"的对比。
         AppLogger.shared.info(String(format: "[StoreDiff] sum=%.1f n=%d rows=%d avg=%.2f",
                                      diffSum, diffN, storeItems, diffN > 0 ? diffSum / Double(diffN) : 0),
