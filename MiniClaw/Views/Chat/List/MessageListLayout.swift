@@ -653,7 +653,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 }
                 #endif
                 // [D1 · C2] 占位改走 HeightEngine.placeholder（只允许偏低，INV-D1）
-                let kindConst = HeightFallback.constant(forKey: key) ?? 0
+                let kindConst = HeightBuilder.stub()   // [D] HeightFallback 已删除
                 h = HeightEngine.placeholder(minConstant: kindConst,
                                              textLength: key?.count ?? 0,
                                              width: width)
