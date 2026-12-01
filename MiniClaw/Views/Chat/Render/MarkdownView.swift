@@ -1026,14 +1026,19 @@ struct MarkdownView: UIViewRepresentable {
             }
             let tailCut = visEnd < total
             let storageBehind = storageLenAfterAssign != attrLenSnap
-            let cellTooShort = cellH > 0 && cellH < contentH - 0.5
+            // [F14] 判据改用「真正需要的排版高」= usedRect + 上下 inset，不再用 `contentSize`：
+            // 后者会跟着**陈旧的 frame** 走（实测同一块 contentSize=173.3 而 thatFits=154.0）。
+            let needH = lm.usedRect(for: textView.textContainer).height
+                + textView.textContainerInset.top + textView.textContainerInset.bottom
+            let cellTooShort = cellH > 0 && cellH < needH - 0.5
             // [判据可信度 2026-09-14] 流式期"视图比内容晚一帧"是**正常**的（下一帧自然追上），
             // 故 `tailCut` 只在**终态帧**参与异常判定；流式期只认下面三个更可靠的量。
             // 教训：`tailCut` 在流式期大量为 1，却与用户看到的截断**无关**（真因是 `[StaleRender]`），
             // 不收紧它就会持续把人往几何层引（本轮为此白追了好几轮）。
             let clippedNow: Bool = {
                 guard let cell = cellRef else { return false }
-                return textView.frame.maxY > cell.contentView.bounds.height + 0.5
+                // [F14] 比「内容末端」而不是 textView.frame（frame 会停在陈旧高度上）
+                return needH > cell.contentView.bounds.height + 0.5
             }()
             // [Stage 2 · 症状 2 · 假阳修正 2026-09-17 11:38] **只在"挂进 cell"（即真的会上屏）的
             // 正文视图上判定。** 真机实证两条 `⚠BAD` 的 `cellH=-1.0`（向上找不到 `SelfSizingCell`）
@@ -1090,7 +1095,7 @@ struct MarkdownView: UIViewRepresentable {
             // 它与**紧随其后**的 `[TruncL]` 行完全重复（blk / cellH / contentH 三者都在那行里，
             // 且那行还带 `cellShort=` 标志本身）⇒ 纯冗余，删除。
             AppLogger.shared.warning(
-                "[TruncL]\(bad ? " ⚠BAD" : "") blk=\(blkSnap) storageLen=\(storageLenAfterAssign) attrLen=\(attrLenSnap) mdCnt=\(mdCntSnap) md=\(mdHeadSnap) tvContentH=\(String(format: "%.1f", contentH)) cellH=\(String(format: "%.1f", cellH)) path=\(pathSnap) streaming=\(streamSnap ? 1 : 0) glyphs=\(total) visEnd=\(visEnd) tailCut=\(tailCut ? 1 : 0) storageBehind=\(storageBehind ? 1 : 0) cellShort=\(cellTooShort ? 1 : 0) \(geomInfo)",
+                "[TruncL]\(bad ? " ⚠BAD" : "") blk=\(blkSnap) storageLen=\(storageLenAfterAssign) attrLen=\(attrLenSnap) mdCnt=\(mdCntSnap) md=\(mdHeadSnap) need=\(String(format: "%.1f", needH)) tvContentH=\(String(format: "%.1f", contentH)) cellH=\(String(format: "%.1f", cellH)) path=\(pathSnap) streaming=\(streamSnap ? 1 : 0) glyphs=\(total) visEnd=\(visEnd) tailCut=\(tailCut ? 1 : 0) storageBehind=\(storageBehind ? 1 : 0) cellShort=\(cellTooShort ? 1 : 0) \(geomInfo)",
                 category: "RenderProbe")
         }
         let storage = textView.textStorage

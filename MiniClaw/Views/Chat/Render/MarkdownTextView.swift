@@ -131,25 +131,30 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
     /// 用途：区分「首帧瞬态（下一帧会自己好）」与「稳定态真裁切」。
     func emitStableProbe(offsetTag: CGFloat) {
         var cellH: CGFloat = -1
-        var clipped = false
+        var cellRef: SelfSizingCell?
         var v: UIView? = superview
         while let cur = v {
             if let cell = cur as? SelfSizingCell {
                 cellH = cell.frame.height
-                clipped = frame.maxY > cell.contentView.bounds.height + 0.5
+                cellRef = cell
                 break
             }
             v = cur.superview
         }
-        guard cellH > 1 else { return }
-        let tvH = contentSize.height
+        guard cellH > 1, let cellRef else { return }
+        // [F14] 与 `[TruncL]` 同一口径：需要的排版高 = usedRect + inset，不看 contentSize/frame。
+        layoutManager.ensureLayout(for: textContainer)
+        let need = layoutManager.usedRect(for: textContainer).height
+            + textContainerInset.top + textContainerInset.bottom
+        let tvH = need
+        let clipped = need > cellRef.contentView.bounds.height + 0.5
         let head = String(rawMarkdown
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
             .prefix(40))
         let blk = String(debugBlockId?.uuidString.prefix(8) ?? "?")
         let cellShort = cellH < tvH - 0.5
-        AppLogger.shared.warn(String(format: "[Stable] blk=%@ off=%.0f tv=%.1f cellH=%.1f cellShort=%d clipped=%d md=%@",
+        AppLogger.shared.warn(String(format: "[Stable] blk=%@ off=%.0f need=%.1f cellH=%.1f cellShort=%d clipped=%d md=%@",
             blk, offsetTag, tvH, cellH, cellShort ? 1 : 0, clipped ? 1 : 0, head),
             category: "RenderProbe")
         dumpTableLines(tag: String(format: "tv=%.1f", tvH))
