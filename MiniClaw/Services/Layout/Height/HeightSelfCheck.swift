@@ -62,8 +62,6 @@ enum HeightTableAsync {
                 let offsetBefore = cv?.contentOffset.y ?? 0
                 var anchorKey: String?
                 var oldIdx = -1
-                var screenYBefore: CGFloat = -1
-                var usedFallback = 0
                 if let cv, let oldTable {
                     let cells = cv.visibleCells.sorted { $0.frame.minY < $1.frame.minY }
                     for cell in cells {
@@ -72,7 +70,6 @@ enum HeightTableAsync {
                         guard k.hasPrefix("b:") || k.hasPrefix("w:") else { continue }
                         if table.ids.contains(k) {
                             anchorKey = k; oldIdx = ip.item
-                            screenYBefore = cell.frame.minY - offsetBefore
                             break
                         }
                     }
@@ -83,8 +80,6 @@ enum HeightTableAsync {
                             let k = oldTable.ids[ip.item]
                             if table.ids.contains(k) {
                                 anchorKey = k; oldIdx = ip.item
-                                screenYBefore = cell.frame.minY - offsetBefore
-                                usedFallback = 1
                                 break
                             }
                         }
@@ -102,7 +97,7 @@ enum HeightTableAsync {
                 let frameH = cv?.bounds.height ?? 0
                 let preFirstVisible = cv?.indexPathsForVisibleItems.map { $0.item }.min() ?? -1
                 let oldTotalForLog = HeightTableProbe.lastTable?.total ?? -1
-                HeightSelfCheck.publishCount += 1
+                let cycle = HeightSelfCheck.beginPublishCycle()
                 AppLogger.shared.warn(String(format: "[SizeAtomic] pre: cvH=%.1f total=%.1f gap=%.1f %@ maxOff=%.1f off=%.1f",
                     preCvH, table.total, preCvH - table.total,
                     abs(preCvH - table.total) < 0.5 ? "OK" : "BAD",
@@ -122,7 +117,7 @@ enum HeightTableAsync {
                     let n = min(oldT.count, table.count)
                     for i in 0..<n where oldT.ids[i] != table.ids[i] { diffIdx = i; break }
                     if diffIdx == -1 && oldT.count != table.count { diffIdx = n }
-                    if HeightSelfCheck.publishCount <= 3 || diffIdx >= 0 {
+                    if cycle <= 3 || diffIdx >= 0 {
                         let of3 = oldT.ids.prefix(3).map { String($0.prefix(10)) }
                         let nf3 = table.ids.prefix(3).map { String($0.prefix(10)) }
                         let ol3 = oldT.ids.suffix(3).map { String($0.prefix(10)) }
@@ -150,9 +145,9 @@ enum HeightTableAsync {
                 let postCvH = cv?.contentSize.height ?? -1
                 let postFirstVisible = cv?.indexPathsForVisibleItems.map { $0.item }.min() ?? -1
                 let dOffNow = (cv?.contentOffset.y ?? 0) - preOff
-                if HeightSelfCheck.publishCount <= 3 || abs(dOffNow) > 200 {
+                if cycle <= 3 || abs(dOffNow) > 200 {
                     AppLogger.shared.warn(String(format: "[FirstTick] n=%d adj=%.1f oldTotal=%.1f newTotal=%.1f cvHBefore=%.1f cvHAfter=%.1f offBefore=%.1f offAfter=%.1f visFirstBefore=%d visFirstAfter=%d",
-                        HeightSelfCheck.publishCount, HeightTableProbe.lastAdjustment, oldTotalForLog, table.total,
+                        cycle, HeightTableProbe.lastAdjustment, oldTotalForLog, table.total,
                         preCvH, cv?.contentSize.height ?? -1, preOff, cv?.contentOffset.y ?? -1,
                         preFirstVisible, postFirstVisible), category: "Height")
                 }
@@ -161,9 +156,21 @@ enum HeightTableAsync {
                     abs(postCvH - table.total) < 0.5 ? "OK" : "BAD",
                     postCvH - frameH, cv?.contentOffset.y ?? -1,
                     (cv?.contentOffset.y ?? 0) - preOff), category: "Height")
+                // [F44] contentSize 必须与表 total 同口径（gap=0）。不同就再失效一次让 prepare 把
+                // totalHeight 重算到表上；**不直接写 contentSize**（写死会和下一拍打架）。
+                if let cv, abs(cv.contentSize.height - table.total) > 0.5 {
+                    AppLogger.shared.warn(String(format: "[SizeGap] gap=%.1f cvH=%.1f total=%.1f cycle=%d retry=1",
+                        cv.contentSize.height - table.total, cv.contentSize.height, table.total, cycle), category: "Height")
+                    cv.collectionViewLayout.invalidateLayout()
+                    cv.layoutIfNeeded()
+                    let gap2 = cv.contentSize.height - table.total
+                    if abs(gap2) > 0.5 {
+                        AppLogger.shared.warn(String(format: "[SizeGap] gap=%.1f cvH=%.1f total=%.1f cycle=%d retry=0",
+                            gap2, cv.contentSize.height, table.total, cycle), category: "Height")
+                    }
+                }
                 // [F30] 纯表算法 + 锚点必须真正可见（0 <= oldScreenY < 视口高），取最上面那一行。
                 var dY: CGFloat = 0
-                var applied: CGFloat = 0
                 var anchorKey2: String?
                 var oldSY: CGFloat = 0
                 var newSY: CGFloat = 0
@@ -184,20 +191,28 @@ enum HeightTableAsync {
                     }
                 }
                 let canMove = (cv?.isDragging == false) && (cv?.isDecelerating == false)
-                // [F35] 主力交给 UIKit：把「视口上方行高增量」挂到下一次失效的 contentOffsetAdjustment，
-                // 不再手动写 contentOffset（手动补是二次力，方向可能相反）。
+                // [F35/F44] 发布帧不写 contentOffset（手动补是二次力，方向可能相反）；
+                // 真补放在下一个 runloop 的 [Fix2] 里，且每拍至多一次。
                 if let k = anchorKey2 {
                     if abs(dY) > 200 {
                         AppLogger.shared.warn(String(format: "[AnchorAbort] delta=%.1f key=%@", dY, String(k.prefix(24))), category: "Height")
-                    } else if false, abs(dY) > 0.5, canMove, let cv {
-                        cv.contentOffset.y += dY
-                        applied = dY
                     }
                     AppLogger.shared.warn(String(format: "[Anchor] key=%@ oldScreenY=%.1f newScreenY=%.1f delta=%.1f dRowY=%.1f applied=%.1f offB=%.1f offA=%.1f drag=%d src=table",
-                        String(k.prefix(16)), oldSY, newSY, dY, (newSY - applied) - oldSY, applied,
+                        String(k.prefix(16)), oldSY, newSY, dY, newSY - oldSY, 0.0,
                         offsetBefore, cv?.contentOffset.y ?? newOffsetAfterLayout, canMove ? 0 : 1), category: "Height")
                 } else {
                     AppLogger.shared.warn("[AnchorSkip] reason=no-visible-key rows=\(table.count)", category: "Height")
+                }
+                // [F44] 发布帧到此为止：本帧没写过 contentOffset。真补留给下一个 runloop 的 [Fix2]，
+                // 每拍至多补一次；期望位置 = 旧表里该锚点行的屏幕位置（发布前它就在那儿）。
+                if let k = anchorKey, let oldT = oldTable, oldIdx >= 0, oldIdx < oldT.count,
+                   let newIdx = table.ids.firstIndex(of: k) {
+                    HeightSelfCheck.scheduleFix2(cv: cv,
+                                                 key: k,
+                                                 index: newIdx,
+                                                 expectedScreenY: oldT.offsets[oldIdx] - offsetBefore,
+                                                 offsetAtPublish: cv?.contentOffset.y ?? offsetBefore,
+                                                 cycle: cycle)
                 }
                 let publishMS = (CFAbsoluteTimeGetCurrent() - p0) * 1000
                 AppLogger.shared.warn(String(format: "[TableAsync] build=%.1f publish=%.1f rows=%d total=%d dirty=%d",
@@ -245,6 +260,70 @@ enum HeightSelfCheck {
     nonisolated(unsafe) static var firstFrameTotal: Int = -1
     /// [F37] 诊断用：publish 序号与本次交给 UIKit 的 adjustment。
     nonisolated(unsafe) static var publishCount = 0
+    /// [F44] 本拍是否已经「延后一帧」补过一次（每拍只补一次）。
+    nonisolated(unsafe) private static var correctedThisCycle = false
+
+    /// [F44] 进入新的一拍：序号 +1，并把「只补一次」的额度重置。
+    /// 由发布路径在**动任何东西之前**调用，保证 [Fix2] 的 cycle 与表严格同拍。
+    static func beginPublishCycle() -> Int {
+        publishCount += 1
+        correctedThisCycle = false
+        return publishCount
+    }
+
+    /// [F44] 延后一帧校验 + 至多补一次。
+    ///
+    /// 发布帧只做两件事：把新表挂上（layout 里重排 itemAttributes/totalHeight），
+    /// 把「视口上方行高增量」作为 contentOffsetAdjustment 交给 UIKit —— **不写 contentOffset**。
+    /// 下一个 runloop 再量：锚点 key 的期望屏幕位置 vs 实际屏幕位置，
+    /// 差 > 0.5 才补一次；|差| > 200 直接 Abort（只打日志）。
+    @MainActor
+    static func scheduleFix2(cv: UICollectionView?,
+                             key: String?,
+                             index: Int,
+                             expectedScreenY: CGFloat,
+                             offsetAtPublish: CGFloat,
+                             cycle: Int) {
+        guard let cv, let key, index >= 0 else { return }
+        DispatchQueue.main.async {
+            // 期间又发布了新表 ⇒ 本拍作废，交给新拍的校验（否则会把新表的位置再挪一次）
+            guard cycle == publishCount else {
+                AppLogger.shared.warn("[Fix2Skip] key=\(String(key.prefix(16))) cycle=\(cycle) reason=staleCycle", category: "Height")
+                return
+            }
+            guard let table = HeightTableProbe.lastTable,
+                  index < table.ids.count, table.ids[index] == key else { return }
+            // 发布后 offset 又被别人动过（用户滑动 / 别处写入）⇒ 这不是「晚一帧的钳位」，不许拉回来
+            guard abs(cv.contentOffset.y - offsetAtPublish) <= 0.5 else {
+                AppLogger.shared.warn(String(format: "[Fix2Skip] key=%@ cycle=%d reason=offsetMoved offPublish=%.1f offNow=%.1f",
+                    String(key.prefix(16)), cycle, offsetAtPublish, cv.contentOffset.y), category: "Height")
+                return
+            }
+            // 行的真实位置以布局属性为权威（cell.frame 在复用/异步更新时可能滞后一帧）
+            cv.layoutIfNeeded()
+            guard let attrs = cv.layoutAttributesForItem(at: IndexPath(item: index, section: 0)) else { return }
+            let actual = attrs.frame.minY - cv.contentOffset.y
+            let delta = actual - expectedScreenY
+            let canMove = !cv.isDragging && !cv.isDecelerating && !cv.isTracking
+            var applied: CGFloat = 0
+            var reason = "none"
+            if abs(delta) > 200 {
+                // 差太大说明不是「晚一帧的钳位」，补了会制造二次力 ⇒ 只记录
+                reason = "tooBig"
+            } else if abs(delta) > 0.5 {
+                if canMove && !correctedThisCycle {
+                    correctedThisCycle = true
+                    cv.contentOffset.y += delta
+                    applied = delta
+                    reason = "applied"
+                } else {
+                    reason = correctedThisCycle ? "alreadyCorrected" : "userScrolling"
+                }
+            }
+            AppLogger.shared.warn(String(format: "[Fix2] key=%@ expected=%.1f actual=%.1f delta=%.1f applied=%.1f cycle=%d reason=%@",
+                String(key.prefix(16)), expectedScreenY, actual, delta, applied, cycle, reason), category: "Height")
+        }
+    }
 
     /// 由 `run()` 记录最近一次的输入，供夹具在**静置后**调用 `runBench()`。
     static func prepareBench(items: [MessageListItem], width: CGFloat,
