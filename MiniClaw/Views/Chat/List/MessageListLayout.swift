@@ -429,6 +429,8 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 现在是默认开启的，两者看的是同一件事 ⇒ 旧探针整套删除，避免"两套口径各说一套"。
 
     private var totalHeight: CGFloat = 0
+    /// [F46] 自上次 prepare 以来的行高变化合计（发布表维护，补偿的账本）。
+    private(set) var heightDeltaSincePrepare: CGFloat = 0
     /// 上次上报的贴底垫高（仅用于探针去重，避免每次布局刷一条日志）
     private var lastReportedTotal: CGFloat = -1
     /// [2026-11-21 审计 P8] 上一次 [Geom] 打点时每行的高度。只为"只打变化的行"，
@@ -437,6 +439,69 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 贴底/几何专用日志（不参与诊断静默，见使用处说明）。
     private static let bottomPadLogger = AppLogger(category: "BottomPad")
 
+
+    /// [F46] 发布表的唯一入口：只更新 itemAttributes 与 heightDeltaSincePrepare，
+    /// totalHeight 在这里按最新高度重算（prepare 再算一次，保证 pre 帧 gap=0）。
+    /// 补偿只允许由 invalidation context 给出一处；锚点夹在 [minOffset, maxOffset]（宁可少补，不跳底）。
+    @discardableResult
+    func applyPublishedTable(_ table: HeightTable, old: HeightTable?) -> CGFloat {
+        guard itemAttributes.count == table.count else { return 0 }
+        let cv = collectionView
+        let offBefore = cv?.contentOffset.y ?? 0
+        // 锚点 = 视口顶所在行（旧表坐标）
+        var anchorIdx = 0
+        if let old, old.count == table.count, old.count > 0 {
+            anchorIdx = min(max(old.index(atY: offBefore), 0), old.count - 1)
+        }
+        let anchorKey = (old?.count ?? 0) == table.count ? old?.ids[anchorIdx] : nil
+        let anchorOldMinY = itemAttributes[anchorIdx].frame.minY
+        let anchorY = anchorOldMinY - offBefore
+        // 1) 更新 itemAttributes（高度）与 heightDeltaSincePrepare
+        var deltaSum: CGFloat = 0
+        for i in 0..<table.count {
+            let oldH = itemAttributes[i].frame.height
+            let newH = table.heights[i]
+            if abs(newH - oldH) > 0.001 { deltaSum += newH - oldH }
+            itemAttributes[i].frame.size.height = newH
+        }
+        heightDeltaSincePrepare += deltaSum
+        // 2) totalHeight 一律按最新高度重算
+        var y: CGFloat = 0
+        for i in 0..<itemAttributes.count {
+            itemAttributes[i].frame.origin.y = y
+            y += itemAttributes[i].frame.height
+            if i + 1 < itemAttributes.count { y += 6 }
+        }
+        totalHeight = itemAttributes.last.map { $0.frame.maxY } ?? 0
+        guard let cv else { invalidateLayout(); return 0 }
+        // 3) 补偿：照 OpenMinis 的三分支 + 锚点夹范围
+        let ctx = UICollectionViewLayoutInvalidationContext()
+        if !cv.isTracking, !cv.isDecelerating, !suppressContentOffsetAdjustment {
+            let minOffset = -cv.adjustedContentInset.top
+            let maxOffset = max(minOffset, totalHeight - cv.bounds.height + cv.adjustedContentInset.bottom)
+            // 视口内锚点的新位置：该行顶边在内容坐标里的新 y
+            let newMinY = table.offsets[anchorIdx]
+            let target = min(max(newMinY - anchorY, minOffset), maxOffset)
+            var delta = target - offBefore
+            // 视口内、非流式行：同上；流式贴底：只补到贴底线
+            if isStreamingCell(anchorIdx), isAutoScrollPinning, delta > 0 {
+                let pinLine = offBefore + cv.bounds.height - cv.adjustedContentInset.bottom
+                let glue = min(delta, max(0, totalHeight - pinLine))
+                delta = max(0, glue)
+            }
+            if abs(delta) > 0.5 { ctx.contentOffsetAdjustment = CGPoint(x: 0, y: delta) }
+            let newScreenY = newMinY - (offBefore + (abs(delta) > 0.5 ? delta : 0))
+            AppLogger.shared.warn(String(format: "[Anchor] key=%@ oldScreenY=%.1f newScreenY=%.1f delta=%.1f dRowY=%.1f applied=%.1f offB=%.1f offA=%.1f drag=%d src=ctx",
+                String((anchorKey ?? "-").prefix(16)), anchorY, newScreenY,
+                newScreenY - anchorY, newScreenY - anchorY, abs(delta) > 0.5 ? delta : 0,
+                offBefore, offBefore + (abs(delta) > 0.5 ? delta : 0), cv.isTracking ? 1 : 0), category: "Height")
+        }
+        invalidateLayout(with: ctx)
+        return deltaSum
+    }
+
+    /// 只读探针：当前维护的 totalHeight（发布前对账用，避免拿新表去比旧 cvH）。
+    var totalHeightForProbe: CGFloat { totalHeight }
 
     public override var collectionViewContentSize: CGSize {
         let width = collectionView?.bounds.width ?? 0
