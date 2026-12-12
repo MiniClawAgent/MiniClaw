@@ -542,9 +542,12 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                     // overflowH region — re-evaluate compensation so any
                     // and would leave a permanent blank gapH at the bottom.
                     applySubViewportCompensation(caller: "snapshot-shrink", forceRelax: true)
-                } else if scrollMode == .autoScrolling && maxOff>0 {
+                } else if scrollMode == .autoScrolling && maxOff>0 && !HeightTableProbe.inGrowthWindow {
                     cv.contentOffset.y = maxOff
                     // flushingNow suppresses it. The coalesced scroll (80ms) catches the
+                } else if scrollMode == .autoScrolling && maxOff>0 {
+                    // [F48] 增长窗口：贴底跟随交给 layout 的 contentOffsetAdjustment，这里让位
+                    AppLogger.shared.warn("[ManualOffset] src=snapshot.pin skip=1 maxOff=\(maxOff)", category: "Height")
                     scheduleCoalescedScroll()
                 } else {
                     applySubViewportCompensation(caller: "snapshot-subVP")

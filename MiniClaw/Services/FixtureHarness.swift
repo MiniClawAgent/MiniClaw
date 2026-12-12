@@ -950,6 +950,8 @@ enum FixtureHarness {
     /// 每 0.5s 追加 20 字，共 10 次；每次 `invalidateLayout()` 让整表重建。
     /// 判据：`[Growth]` 10 行且 len 递增；`[Table] total` 单调不减且末次 > 首次；ms 中位 ≤ 8。
     static func startGrowth() {
+        HeightTableProbe.inGrowthWindow = true
+        growthTick = 0
         let timer = Timer(timeInterval: 0.5, repeats: true) { t in
             guard let cv = currentCollectionView(),
                   let msg = lastViewModel?.messages.last,
@@ -958,7 +960,7 @@ enum FixtureHarness {
                 return
             }
             growthTick += 1
-            if growthTick > 10 { t.invalidate(); return }
+            if growthTick > 10 { HeightTableProbe.inGrowthWindow = false; t.invalidate(); return }
             blk.content += String(repeating: "长", count: 20)
             cv.collectionViewLayout.invalidateLayout()
             AppLogger.shared.warn("[Growth] tick=\(growthTick) len=\(blk.content.count)", category: "Height")
@@ -984,6 +986,7 @@ enum FixtureHarness {
 
     /// [F25] 视口上方增长：改最前面那条消息的正文块 ⇒ 可见区域整体被往下推，用来验锚点补偿。
     static func startGrowthAbove() {
+        HeightTableProbe.inGrowthWindow = true
         growthActive = true
         growthTick = 0
         let timer = Timer(timeInterval: 0.5, repeats: true) { t in
@@ -996,7 +999,7 @@ enum FixtureHarness {
                 return
             }
             growthTick += 1
-            if growthTick > 15 { t.invalidate(); return }
+            if growthTick > 15 { HeightTableProbe.inGrowthWindow = false; t.invalidate(); return }
             blk.content += String(repeating: "长", count: 20)
             cv.collectionViewLayout.invalidateLayout()
             AppLogger.shared.warn("[Growth] tick=\(growthTick) len=\(blk.content.count) above=1", category: "Height")

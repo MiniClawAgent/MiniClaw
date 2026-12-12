@@ -448,6 +448,8 @@ public final class MessageListLayout: UICollectionViewLayout {
         guard itemAttributes.count == table.count else { return 0 }
         guard let cv = collectionView else { invalidateLayout(); return 0 }
         let offBefore = cv.contentOffset.y
+        let oldTotalBefore = totalHeight
+        let wasAtBottom = offBefore + cv.bounds.height >= oldTotalBefore - 1
         // [F47-2] 锚点按 key：视口顶那一行的 id，在**新表**里按键找回来（增删行都不会补错位）
         var anchorKey: String?
         var anchorOldIdx = 0
@@ -498,6 +500,11 @@ public final class MessageListLayout: UICollectionViewLayout {
                 let pinLine = offBefore + cv.bounds.height - insetNow.bottom
                 delta = max(0, min(delta, max(0, totalHeight - pinLine)))
             }
+            // [F48] 贴底增长：内容底部贴住视口底，允许 offset 每拍 +增长量（glue）
+            if wasAtBottom, deltaSum > 0.5 {
+                let pinLine = offBefore + cv.bounds.height - insetNow.bottom
+                delta = max(0, min(deltaSum, max(0, totalHeight - pinLine)))
+            }
             applied = delta
             if abs(delta) > 0.5 { ctx.contentOffsetAdjustment = CGPoint(x: 0, y: delta) }
         }
@@ -510,9 +517,10 @@ public final class MessageListLayout: UICollectionViewLayout {
             cv.layoutIfNeeded()
             let idx = keyForLog.flatMap { table.ids.firstIndex(of: $0) } ?? anchorOldIdx
             let actual = table.offsets[min(idx, table.count - 1)] - cv.contentOffset.y
-            AppLogger.shared.warn(String(format: "[AnchorReal] key=%@ expected=%.1f actual=%.1f dRowY=%.1f offset=%.1f",
+            let bottomGap = table.total - (cv.contentOffset.y + cv.bounds.height - cv.adjustedContentInset.bottom)
+            AppLogger.shared.warn(String(format: "[AnchorReal] key=%@ expected=%.1f actual=%.1f dRowY=%.1f offset=%.1f bottomGap=%.1f",
                 String((keyForLog ?? "-").prefix(16)), anchorY, actual, actual - anchorY,
-                cv.contentOffset.y), category: "Height")
+                cv.contentOffset.y, bottomGap), category: "Height")
         }
         invalidateLayout(with: ctx)
         return deltaSum

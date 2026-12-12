@@ -9,4 +9,6 @@ enum HeightTableProbe {
     nonisolated(unsafe) static var pendingAdjustment: CGFloat = 0
     /// [F37] 最近一次真正交给 UIKit 的 adjustment（诊断用）。
     nonisolated(unsafe) static var lastAdjustment: CGFloat = 0
+    /// [F48] 增长窗口：夹具增长期间，非 layout 的手动 offset 写入一律让位并打 [ManualOffset]。
+    nonisolated(unsafe) static var inGrowthWindow = false
 }

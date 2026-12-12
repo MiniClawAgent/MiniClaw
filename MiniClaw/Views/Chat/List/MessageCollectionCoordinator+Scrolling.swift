@@ -1053,7 +1053,11 @@ extension MessageCollectionView.Coordinator {
             guard let cv = viewController?.collectionView else { return }
             let maxOff = max(0,cv.contentSize.height-cv.bounds.height+cv.adjustedContentInset.bottom)
             if cv.contentOffset.y>maxOff {
-                cv.contentOffset.y = maxOff
+                if HeightTableProbe.inGrowthWindow {
+                    AppLogger.shared.warn("[ManualOffset] src=endScrollAnim skip=1 off=\(cv.contentOffset.y) max=\(maxOff)", category: "Height")
+                } else {
+                    cv.contentOffset.y = maxOff
+                }
             }
         }
 
@@ -1099,7 +1103,13 @@ extension MessageCollectionView.Coordinator {
             // 否则呈现为「停下瞬间整屏跳一下」。真机实录 aboveΣ = −648.6pt（19 个工具胶囊
             // 各自从兜底 200pt 收缩到真实的 36/39.7pt）。
             let aboveSum = layout.applyDeferredHeights()
-            if abs(aboveSum) > 0.5 { cv.contentOffset.y = savedOffset + aboveSum }
+            if abs(aboveSum) > 0.5 {
+                if HeightTableProbe.inGrowthWindow {
+                    AppLogger.shared.warn("[ManualOffset] src=settle.deferred skip=1 sum=\(aboveSum) off=\(savedOffset)", category: "Height")
+                } else {
+                    cv.contentOffset.y = savedOffset + aboveSum
+                }
+            }
 
             layout.suppressContentOffsetAdjustment = true
             layout.invalidateLayout()
@@ -1115,7 +1125,11 @@ extension MessageCollectionView.Coordinator {
             // 这里把这批量一次性锚回，与 `aboveSum`（延后项）相加，两者互不重叠。
             let settleAbove = layout.takePendingAboveShift()
             if abs(settleAbove) > 0.5 {
-                cv.contentOffset.y = savedOffset + aboveSum + settleAbove
+                if HeightTableProbe.inGrowthWindow {
+                    AppLogger.shared.warn("[ManualOffset] src=settle.above skip=1 sum=\(settleAbove) off=\(savedOffset)", category: "Height")
+                } else {
+                    cv.contentOffset.y = savedOffset + aboveSum + settleAbove
+                }
             }
             // [2026-09-13] 把 settle 期补偿量打进日志：残留抖动不必再靠截图反推，
             // 直接看这一行是否为 0 即可判定"停手不再挪动"。
@@ -1129,7 +1143,12 @@ extension MessageCollectionView.Coordinator {
                 // [P1-4] 原先直接写回 `savedOffset`，把上面算好的 `aboveSum`/`settleAbove`
                 // 两笔锚定整体丢弃 ⇒ 视口上方的高度变化会 1:1 平移可见内容 = 松手跳一下。
                 // 浏览态同样需要锚定：只补偿"视口上方"的部分，不改变用户当前看的位置语义。
-                cv.contentOffset.y = savedOffset + aboveSum + settleAbove
+                // [F48] 增长窗口内让位给 layout 的 contentOffsetAdjustment（否则二次补偿）。
+                if HeightTableProbe.inGrowthWindow {
+                    AppLogger.shared.warn("[ManualOffset] src=settle.browse skip=1 off=\(savedOffset)", category: "Height")
+                } else {
+                    cv.contentOffset.y = savedOffset + aboveSum + settleAbove
+                }
             }
 
             vm?.setStreamingUIUpdatesSuspended(false)
@@ -1195,6 +1214,10 @@ extension MessageCollectionView.Coordinator {
             let before = cv.contentOffset.y
             guard abs(target-before) > 0.5 else {
                 AppLogger.shared.info("[AttachAnchor] 无需还原（\(reason)）offset=\(String(format: "%.1f", before))", category: "ChatList.Scroll")
+                return
+            }
+            if HeightTableProbe.inGrowthWindow {
+                AppLogger.shared.warn("[ManualOffset] src=restoreAnchor skip=1 target=\(target) off=\(before) reason=\(reason)", category: "Height")
                 return
             }
             cv.contentOffset.y = target

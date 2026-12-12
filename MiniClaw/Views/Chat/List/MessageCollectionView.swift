@@ -432,7 +432,7 @@ extension MessageCollectionView {
                 guard newH != oldH else { return }
                 let delta = newH-oldH
 
-                if self.clampAfterSessionLoad {
+                if self.clampAfterSessionLoad && !HeightTableProbe.inGrowthWindow {
                     let maxOff = max(0,newH-cv.bounds.height+cv.adjustedContentInset.bottom)
                     if maxOff>0 { cv.contentOffset.y = maxOff }
                     if Date() >= self.clampDeadline {
@@ -478,7 +478,11 @@ extension MessageCollectionView {
                             // 手指按住（tracking）时绝不写 offset：与拖动手势抢滚动位置
                             // 造成流式 cell 整块抖动。decel 保持跟随（用户已松手，贴底是预期）。
                             if !cv.isTracking {
-                                cv.contentOffset.y = max(cv.contentOffset.y,maxOff)
+                                if HeightTableProbe.inGrowthWindow {
+                                    AppLogger.shared.warn("[ManualOffset] src=kvo.pin skip=1 off=\(cv.contentOffset.y) max=\(maxOff)", category: "Height")
+                                } else {
+                                    cv.contentOffset.y = max(cv.contentOffset.y,maxOff)
+                                }
                             }
                         }
                     }
@@ -487,12 +491,20 @@ extension MessageCollectionView {
                 } else if delta<0 && self.scrollMode == .autoScrolling {
                     let maxOff = max(0,newH-cv.bounds.height+cv.adjustedContentInset.bottom)
                     if cv.contentOffset.y>maxOff && !cv.isDecelerating {
-                        cv.contentOffset.y = maxOff
+                        if HeightTableProbe.inGrowthWindow {
+                            AppLogger.shared.warn("[ManualOffset] src=kvo.clampAuto skip=1 off=\(cv.contentOffset.y) max=\(maxOff)", category: "Height")
+                        } else {
+                            cv.contentOffset.y = maxOff
+                        }
                     }
                 } else if delta<0 && self.scrollMode != .autoScrolling {
                     let maxOff = max(0,newH-cv.bounds.height+cv.adjustedContentInset.bottom)
                     if cv.contentOffset.y>maxOff && !cv.isTracking && !cv.isDecelerating {
-                        cv.contentOffset.y = maxOff
+                        if HeightTableProbe.inGrowthWindow {
+                            AppLogger.shared.warn("[ManualOffset] src=kvo.clampBrowse skip=1 off=\(cv.contentOffset.y) max=\(maxOff)", category: "Height")
+                        } else {
+                            cv.contentOffset.y = maxOff
+                        }
                     }
                 }
                 // [A 2026-08-11] 仅 autoScrolling 模式执行:用户在浏览(browse)时上滑松手,
