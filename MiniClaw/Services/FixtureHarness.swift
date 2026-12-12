@@ -982,6 +982,8 @@ enum FixtureHarness {
 
     /// [F25] 视口上方增长：改最前面那条消息的正文块 ⇒ 可见区域整体被往下推，用来验锚点补偿。
     static func startGrowthAbove() {
+        // [F47] 隔离变量：开跑前收起键盘，避免 input bar 改变列表高度污染锚点判据
+        currentCollectionView()?.window?.endEditing(true)
         growthActive = true
         growthTick = 0
         let timer = Timer(timeInterval: 0.5, repeats: true) { t in

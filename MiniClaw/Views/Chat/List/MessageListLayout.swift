@@ -442,20 +442,28 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     /// [F46] 发布表的唯一入口：只更新 itemAttributes 与 heightDeltaSincePrepare，
     /// totalHeight 在这里按最新高度重算（prepare 再算一次，保证 pre 帧 gap=0）。
-    /// 补偿只允许由 invalidation context 给出一处；锚点夹在 [minOffset, maxOffset]（宁可少补，不跳底）。
+    /// 补偿只由 invalidation context 给出一处；锚点按 **key** 对齐并夹在 [minOffset, maxOffset]。
     @discardableResult
     func applyPublishedTable(_ table: HeightTable, old: HeightTable?) -> CGFloat {
         guard itemAttributes.count == table.count else { return 0 }
-        let cv = collectionView
-        let offBefore = cv?.contentOffset.y ?? 0
-        // 锚点 = 视口顶所在行（旧表坐标）
-        var anchorIdx = 0
-        if let old, old.count == table.count, old.count > 0 {
-            anchorIdx = min(max(old.index(atY: offBefore), 0), old.count - 1)
+        guard let cv = collectionView else { invalidateLayout(); return 0 }
+        let offBefore = cv.contentOffset.y
+        // [F47-2] 锚点按 key：视口顶那一行的 id，在**新表**里按键找回来（增删行都不会补错位）
+        var anchorKey: String?
+        var anchorOldIdx = 0
+        if let old, old.count > 0 {
+            anchorOldIdx = min(max(old.index(atY: offBefore), 0), old.count - 1)
+            anchorKey = old.ids[anchorOldIdx]
         }
-        let anchorKey = (old?.count ?? 0) == table.count ? old?.ids[anchorIdx] : nil
-        let anchorOldMinY = itemAttributes[anchorIdx].frame.minY
-        let anchorY = anchorOldMinY - offBefore
+        let anchorY = itemAttributes[anchorOldIdx].frame.minY - offBefore
+        // [F47-4] adjustedContentInset 变化那一拍不做补偿（键盘/安全区变化自己会挪内容）
+        let insetNow = cv.adjustedContentInset
+        let insetChanged = insetNow != lastInset
+        if insetChanged {
+            AppLogger.shared.warn(String(format: "[Inset] top=%.1f→%.1f bottom=%.1f→%.1f adj=0 cycle=%d",
+                lastInset.top, insetNow.top, lastInset.bottom, insetNow.bottom, tableGeneration + 1), category: "Height")
+            lastInset = insetNow
+        }
         // 1) 更新 itemAttributes（高度）与 heightDeltaSincePrepare
         var deltaSum: CGFloat = 0
         for i in 0..<table.count {
@@ -473,32 +481,44 @@ public final class MessageListLayout: UICollectionViewLayout {
             if i + 1 < itemAttributes.count { y += 6 }
         }
         totalHeight = itemAttributes.last.map { $0.frame.maxY } ?? 0
-        guard let cv else { invalidateLayout(); return 0 }
-        // 3) 补偿：照 OpenMinis 的三分支 + 锚点夹范围
+        // 3) 补偿（三分支 + 锚点夹范围）
         let ctx = UICollectionViewLayoutInvalidationContext()
-        if !cv.isTracking, !cv.isDecelerating, !suppressContentOffsetAdjustment {
-            let minOffset = -cv.adjustedContentInset.top
-            let maxOffset = max(minOffset, totalHeight - cv.bounds.height + cv.adjustedContentInset.bottom)
-            // 视口内锚点的新位置：该行顶边在内容坐标里的新 y
-            let newMinY = table.offsets[anchorIdx]
+        var applied: CGFloat = 0
+        if !cv.isTracking, !cv.isDecelerating, !suppressContentOffsetAdjustment, !insetChanged {
+            let minOffset = -insetNow.top
+            let maxOffset = max(minOffset, totalHeight - cv.bounds.height + insetNow.bottom)
+            let newIdx = anchorKey.flatMap { key in table.ids.firstIndex(of: key) } ?? anchorOldIdx
+            let newMinY = table.offsets[min(newIdx, table.count - 1)]
             let target = min(max(newMinY - anchorY, minOffset), maxOffset)
             var delta = target - offBefore
-            // 视口内、非流式行：同上；流式贴底：只补到贴底线
-            if isStreamingCell(anchorIdx), isAutoScrollPinning, delta > 0 {
-                let pinLine = offBefore + cv.bounds.height - cv.adjustedContentInset.bottom
-                let glue = min(delta, max(0, totalHeight - pinLine))
-                delta = max(0, glue)
+            if isStreamingCell(newIdx), isAutoScrollPinning, delta > 0 {
+                let pinLine = offBefore + cv.bounds.height - insetNow.bottom
+                delta = max(0, min(delta, max(0, totalHeight - pinLine)))
             }
+            applied = delta
             if abs(delta) > 0.5 { ctx.contentOffsetAdjustment = CGPoint(x: 0, y: delta) }
-            let newScreenY = newMinY - (offBefore + (abs(delta) > 0.5 ? delta : 0))
-            AppLogger.shared.warn(String(format: "[Anchor] key=%@ oldScreenY=%.1f newScreenY=%.1f delta=%.1f dRowY=%.1f applied=%.1f offB=%.1f offA=%.1f drag=%d src=ctx",
-                String((anchorKey ?? "-").prefix(16)), anchorY, newScreenY,
-                newScreenY - anchorY, newScreenY - anchorY, abs(delta) > 0.5 ? delta : 0,
-                offBefore, offBefore + (abs(delta) > 0.5 ? delta : 0), cv.isTracking ? 1 : 0), category: "Height")
+        }
+        // 4) [F47-1] 布局之后再实测，不在预测里记账
+        tableGeneration += 1
+        let gen = tableGeneration
+        let keyForLog = anchorKey
+        DispatchQueue.main.async { [weak self, weak cv] in
+            guard let self, let cv, self.tableGeneration == gen else { return }
+            cv.layoutIfNeeded()
+            let idx = keyForLog.flatMap { table.ids.firstIndex(of: $0) } ?? anchorOldIdx
+            let actual = table.offsets[min(idx, table.count - 1)] - cv.contentOffset.y
+            AppLogger.shared.warn(String(format: "[AnchorReal] key=%@ expected=%.1f actual=%.1f dRowY=%.1f offset=%.1f",
+                String((keyForLog ?? "-").prefix(16)), anchorY, actual, actual - anchorY,
+                cv.contentOffset.y), category: "Height")
         }
         invalidateLayout(with: ctx)
         return deltaSum
     }
+
+    /// [F47] 发布序号（丢弃过期的实测回调）。
+    private var tableGeneration = 0
+    /// [F47-4] 上一次看到的 adjustedContentInset（变化那一拍不补偿）。
+    private var lastInset: UIEdgeInsets = .zero
 
     /// 只读探针：当前维护的 totalHeight（发布前对账用，避免拿新表去比旧 cvH）。
     var totalHeightForProbe: CGFloat { totalHeight }
