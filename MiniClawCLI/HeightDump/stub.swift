@@ -1,3 +1,4 @@
+import UIKit
 import Foundation
 final class AppLogger {
     static let shared = AppLogger()
@@ -18,3 +19,7 @@ final class FontSettings {
     var isModified: Bool { false }
 }
 enum SelfSizingCell { static let assistantBlockVerticalChrome: CGFloat = 4 }
+
+
+import UIKit
+let miniClawInlineCodeBackgroundColor = UIColor.secondarySystemBackground

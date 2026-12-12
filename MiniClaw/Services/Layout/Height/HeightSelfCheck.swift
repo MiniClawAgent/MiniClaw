@@ -154,6 +154,10 @@ enum HeightTableAsync {
                     }
                 }
                 HeightTableProbe.lastTable = table
+                if HeightSelfCheck.dumpCorpus, !HeightSelfCheck.corpusDumped, table.count == p.ids.count {
+                    HeightSelfCheck.corpusDumped = true
+                    HeightSelfCheck.writeCorpus(table: table, ids: p.ids, width: p.width)
+                }
                 if let layout {
                     layout.applyPublishedTable(table, old: oldTable)
                 } else {
@@ -209,12 +213,40 @@ enum HeightSelfCheck {
     nonisolated(unsafe) static var placeholderSkips = 0
     /// [F49] 置 1 时，patch 建表会同时做一遍整表重建并比对（验收用，默认关）
     nonisolated(unsafe) static var verifyFullTable = false
+    /// [F51] 验收：publish 时把当前表导出成 corpus.json（{id,markdown,height,kind} + params 快照）
+    nonisolated(unsafe) static var dumpCorpus = false
+    nonisolated(unsafe) private static var lastMarkdown: [String: String] = [:]
+    nonisolated(unsafe) static var corpusDumped = false
 
     /// [F44] 进入新的一拍：序号 +1，并把「只补一次」的额度重置。
     /// 由发布路径在**动任何东西之前**调用，保证 [Fix2] 的 cycle 与表严格同拍。
     static func beginPublishCycle() -> Int {
         publishCount += 1
         return publishCount
+    }
+
+    /// [F51] 把当前表导出成离线复算用的 corpus（markdown 用渲染侧同源字符串）
+    @MainActor
+    static func writeCorpus(table: HeightTable, ids: [String], width: CGFloat) {
+        var params = HeightLayoutParams()
+        params.chrome = RowStyle.chrome(for: .assistantText)
+        let rows: [[String: Any]] = ids.enumerated().map { (i, id) in
+            ["id": id, "kind": String(id.prefix(2)),
+             "markdown": lastMarkdown[id] ?? "",
+             "height": Double(table.heights[i])]
+        }
+        let snap: [String: Any] = ["width": Double(width), "insetTop": Double(params.insetTop),
+            "insetBottom": Double(params.insetBottom), "lineFragmentPadding": Double(params.lineFragmentPadding),
+            "lineSpacing": Double(params.lineSpacing), "paragraphSpacing": Double(params.paragraphSpacing),
+            "maxLines": params.maxLines, "exclusionCount": params.exclusionCount,
+            "chrome": Double(params.chrome), "fontSignature": RowStyle.fontSignature]
+        let dir = FileSystemManager.shared.miniClawRoot.appendingPathComponent("logs/fixture", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let payload: [String: Any] = ["params": snap, "rows": rows]
+        if let d = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]) {
+            try? d.write(to: dir.appendingPathComponent("height-corpus.json"), options: .atomic)
+            AppLogger.shared.warn("[CorpusDump] rows=\(rows.count) width=\(Int(width))", category: "Height")
+        }
     }
 
     /// 由 `run()` 记录最近一次的输入，供夹具在**静置后**调用 `runBench()`。
@@ -356,10 +388,10 @@ enum HeightSelfCheck {
             ids.append(rowKey(item))
             switch item {
             case .assistantBlock:
-                if let md = markdown(item) { attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
+                if let md = markdown(item) { lastMarkdown[ids[ids.count-1]] = md; attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
                 else { attrs.append(nil); constants.append(36) }
             case .wholeMessage:
-                if let md = markdown(item), !md.isEmpty { attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
+                if let md = markdown(item), !md.isEmpty { lastMarkdown[ids[ids.count-1]] = md; attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
                 else { attrs.append(nil); constants.append(48) }
             case .assistantHeader: attrs.append(nil); constants.append(28)
             case .assistantFooter: attrs.append(nil); constants.append(23)

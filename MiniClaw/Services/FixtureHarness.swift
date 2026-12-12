@@ -91,6 +91,8 @@ enum FixtureHarness {
         var stableProbe: Bool?
         /// [F49] 校验尾行 patch：同时做一遍整表重建并比对
         var fullCheck: Bool?
+        /// [F51] 导出 height-corpus.json（离线复算用）
+        var dumpCorpus: Bool?
         /// [P1] 纯帧采集窗口（秒）：启动后开 `FramePacer`，到点自动停并落日志 + 截图。
         /// 用于**人手拖动**期间采帧（夹具自己不会拖动，真手势只能人来做）。
         var frameWindowSec: Int?
@@ -150,6 +152,7 @@ enum FixtureHarness {
         guard let cfg = loadConfig() else { return }
         config = cfg
         if cfg.fullCheck == true { HeightSelfCheck.verifyFullTable = true }
+        if cfg.dumpCorpus == true { HeightSelfCheck.dumpCorpus = true }
         homeMode = (cfg.home == true)
         AppLogger.shared.warn("[Fixture] 哨兵生效 \(summary(cfg))", category: category)
         Task { @MainActor in
