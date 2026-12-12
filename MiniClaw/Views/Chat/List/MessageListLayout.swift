@@ -455,7 +455,10 @@ public final class MessageListLayout: UICollectionViewLayout {
             anchorOldIdx = min(max(old.index(atY: offBefore), 0), old.count - 1)
             anchorKey = old.ids[anchorOldIdx]
         }
-        let anchorY = itemAttributes[anchorOldIdx].frame.minY - offBefore
+        // 锚点位置用旧表的 offsets（与屏幕上真正生效的布局同源），不要用 itemAttributes —
+        // 后者在 prepare 的非表路径里会因 footer 间距抑制差 6。
+        let anchorMinY = old.map { $0.offsets[min(anchorOldIdx, $0.count - 1)] } ?? itemAttributes[anchorOldIdx].frame.minY
+        let anchorY = anchorMinY - offBefore
         // [F47-4] adjustedContentInset 变化那一拍不做补偿（键盘/安全区变化自己会挪内容）
         let insetNow = cv.adjustedContentInset
         let insetChanged = insetNow != lastInset

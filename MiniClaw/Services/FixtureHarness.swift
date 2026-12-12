@@ -974,6 +974,8 @@ enum FixtureHarness {
             return
         }
         if positioningDone {
+            // [F47] 先收键盘，再等 1.5s 让 inset 过渡走完，避免第一拍撞上键盘高度变化
+            currentCollectionView()?.window?.endEditing(true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { startGrowthAbove() }
         } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { startGrowthAboveWhenReady(depth: depth + 1) }
@@ -982,8 +984,6 @@ enum FixtureHarness {
 
     /// [F25] 视口上方增长：改最前面那条消息的正文块 ⇒ 可见区域整体被往下推，用来验锚点补偿。
     static func startGrowthAbove() {
-        // [F47] 隔离变量：开跑前收起键盘，避免 input bar 改变列表高度污染锚点判据
-        currentCollectionView()?.window?.endEditing(true)
         growthActive = true
         growthTick = 0
         let timer = Timer(timeInterval: 0.5, repeats: true) { t in
@@ -996,7 +996,7 @@ enum FixtureHarness {
                 return
             }
             growthTick += 1
-            if growthTick > 10 { t.invalidate(); return }
+            if growthTick > 15 { t.invalidate(); return }
             blk.content += String(repeating: "长", count: 20)
             cv.collectionViewLayout.invalidateLayout()
             AppLogger.shared.warn("[Growth] tick=\(growthTick) len=\(blk.content.count) above=1", category: "Height")
