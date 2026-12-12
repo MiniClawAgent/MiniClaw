@@ -89,6 +89,8 @@ enum FixtureHarness {
         /// [F11] 稳定态扫描：等布局稳定后逐屏滚动，每屏静止 0.7s 做一次**只读**几何探针
         /// （`[Stable]`），用来统计「稳定态仍被裁」的块数。
         var stableProbe: Bool?
+        /// [F49] 校验尾行 patch：同时做一遍整表重建并比对
+        var fullCheck: Bool?
         /// [P1] 纯帧采集窗口（秒）：启动后开 `FramePacer`，到点自动停并落日志 + 截图。
         /// 用于**人手拖动**期间采帧（夹具自己不会拖动，真手势只能人来做）。
         var frameWindowSec: Int?
@@ -143,8 +145,11 @@ enum FixtureHarness {
     static func bootstrap(appState: AppState) {
         guard !bootstrapped else { return }
         bootstrapped = true
+        // [F49] 冷启动标记：两次独立启动必须各有一条，验收②靠它区分进程
+        AppLogger.shared.warn("[Launch] pid=\(ProcessInfo.processInfo.processIdentifier) t=\(Int(Date().timeIntervalSince1970))", category: category)
         guard let cfg = loadConfig() else { return }
         config = cfg
+        if cfg.fullCheck == true { HeightSelfCheck.verifyFullTable = true }
         homeMode = (cfg.home == true)
         AppLogger.shared.warn("[Fixture] 哨兵生效 \(summary(cfg))", category: category)
         Task { @MainActor in

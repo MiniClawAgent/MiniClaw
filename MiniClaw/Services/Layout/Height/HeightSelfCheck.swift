@@ -19,21 +19,30 @@ enum HeightTableAsync {
         let constants: [CGFloat]
         let width: CGFloat
         let params: HeightLayoutParams
+        let hashes: [UInt64]
+        let oldHeights: [CGFloat]?
         init(ids: [String], attrs: [NSAttributedString?], constants: [CGFloat],
-             width: CGFloat, params: HeightLayoutParams) {
+             width: CGFloat, params: HeightLayoutParams, hashes: [UInt64], oldHeights: [CGFloat]?) {
             self.ids = ids; self.attrs = attrs; self.constants = constants
             self.width = width; self.params = params
+            self.hashes = hashes; self.oldHeights = oldHeights
         }
     }
 
     private static let queue = DispatchQueue(label: "com.neartop.miniclaw.heighttable", qos: .userInitiated)
     private static var isBuilding = false
+    /// [F49] 上一次建表用的逐行内容指纹（结构一致时可做尾行 patch）
+    private static var lastHashes: [UInt64] = []
     private static var dirty = false
     private static var pending: Payload?
 
     static func request(ids: [String], attrs: [NSAttributedString?], constants: [CGFloat],
-                        width: CGFloat, params: HeightLayoutParams) {
-        let p = Payload(ids: ids, attrs: attrs, constants: constants, width: width, params: params)
+                        width: CGFloat, params: HeightLayoutParams, hashes: [UInt64]) {
+        // [F49] 尾行 patch：新旧 ids 完全一致时，只需重测内容有变化的行，其余沿用上一张表
+        let old = HeightTableProbe.lastTable
+        let oldHeights = (old?.count == ids.count && old?.ids == ids) ? old?.heights : nil
+        let p = Payload(ids: ids, attrs: attrs, constants: constants, width: width, params: params,
+                        hashes: hashes, oldHeights: oldHeights)
         if isBuilding { dirty = true; pending = p; return }
         start(p)
     }
@@ -42,16 +51,35 @@ enum HeightTableAsync {
         isBuilding = true
         let t0 = CFAbsoluteTimeGetCurrent()
         queue.async {
-            var heights: [CGFloat] = []
-            heights.reserveCapacity(p.attrs.count)
+            var heights = [CGFloat](repeating: 0, count: p.attrs.count)
+            var reused = 0, measuredN = 0
+            let canPatch = (p.oldHeights != nil && p.hashes.count == p.attrs.count
+                            && lastHashes.count == p.attrs.count && p.oldHeights!.count == p.attrs.count)
             for (i, a) in p.attrs.enumerated() {
+                // [F49] 内容指纹没变的行直接沿用旧表高度（growth/流式只有尾行会变）
+                if canPatch, p.hashes[i] == lastHashes[i] {
+                    heights[i] = p.oldHeights![i]; reused += 1; continue
+                }
+                measuredN += 1
                 if let a, a.length > 0 {
-                    heights.append(HeightEngine.height(for: a, width: p.width, params: p.params))
+                    heights[i] = HeightEngine.height(for: a, width: p.width, params: p.params)
                 } else {
-                    heights.append(p.constants[i])
+                    heights[i] = p.constants[i]
                 }
             }
+            lastHashes = p.hashes
             let buildMS = (CFAbsoluteTimeGetCurrent() - t0) * 1000
+            // [F49] 校验：patch 出的表必须与整表重建逐行一致
+            if HeightSelfCheck.verifyFullTable, canPatch {
+                var full = [CGFloat](repeating: 0, count: p.attrs.count)
+                for (i, a) in p.attrs.enumerated() {
+                    if let a, a.length > 0 {
+                        full[i] = HeightEngine.height(for: a, width: p.width, params: p.params)
+                    } else { full[i] = p.constants[i] }
+                }
+                let same = full == heights
+                AppLogger.shared.warn("[TableHashFull] same=\(same ? 1 : 0) reused=\(reused) measured=\(measuredN)", category: "Height")
+            }
             let table = HeightTable(ids: p.ids, heights: heights, spacing: 6)
             Task { @MainActor in
                 let p0 = CFAbsoluteTimeGetCurrent()
@@ -132,8 +160,8 @@ enum HeightTableAsync {
                     cv?.collectionViewLayout.invalidateLayout()
                 }
                 let publishMS = (CFAbsoluteTimeGetCurrent() - p0) * 1000
-                AppLogger.shared.warn(String(format: "[TableAsync] build=%.1f publish=%.1f rows=%d total=%d dirty=%d",
-                    buildMS, publishMS, table.count, Int(table.total), dirty ? 1 : 0), category: "Height")
+                AppLogger.shared.warn(String(format: "[TableAsync] build=%.1f publish=%.1f rows=%d total=%d dirty=%d patch=%d/%d",
+                    buildMS, publishMS, table.count, Int(table.total), dirty ? 1 : 0, reused, measuredN), category: "Height")
                 var fh: UInt64 = 1469598103934665603
                 for v in table.heights {
                     for b in String(format: "%.2f", v).utf8 { fh = (fh ^ UInt64(b)) &* 1099511628211 }
@@ -179,6 +207,8 @@ enum HeightSelfCheck {
     nonisolated(unsafe) static var publishCount = 0
     /// [F45-4] 连续跳过占位表的次数（上限 5，避免 attr 永远不来时死等）。
     nonisolated(unsafe) static var placeholderSkips = 0
+    /// [F49] 置 1 时，patch 建表会同时做一遍整表重建并比对（验收用，默认关）
+    nonisolated(unsafe) static var verifyFullTable = false
 
     /// [F44] 进入新的一拍：序号 +1，并把「只补一次」的额度重置。
     /// 由发布路径在**动任何东西之前**调用，保证 [Fix2] 的 cycle 与表严格同拍。
@@ -336,6 +366,17 @@ enum HeightSelfCheck {
             default: attrs.append(nil); constants.append(0)
             }
         }
+        // [F49] 逐行内容指纹：markdown/常量 + 宽度 + attr 长度（只用来判断"这行要不要重测"）
+        var hashes: [UInt64] = []
+        hashes.reserveCapacity(ids.count)
+        for (i, item) in items.enumerated() {
+            var h: UInt64 = 1469598103934665603
+            for b in ids[i].utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
+            if let md = markdown(item) { for b in md.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 } }
+            h = (h ^ UInt64(attrs[i]?.length ?? 0)) &* 1099511628211
+            h = (h ^ UInt64(max(width, 0) * 100)) &* 1099511628211
+            hashes.append(h)
+        }
         let snapMS = (CFAbsoluteTimeGetCurrent() - tSnap) * 1000
         AppLogger.shared.warn(String(format: "[TableSnap] ms=%.1f rows=%d", snapMS, ids.count), category: "Height")
 
@@ -383,7 +424,8 @@ enum HeightSelfCheck {
                 AppLogger.shared.warn("[TableStore] hit=0（有行缺值，等后台建表）", category: "Height")
             }
         }
-        HeightTableAsync.request(ids: ids, attrs: attrs, constants: constants, width: width, params: params)
+        HeightTableAsync.request(ids: ids, attrs: attrs, constants: constants, width: width,
+                                 params: params, hashes: hashes)
 
         AppLogger.shared.warn("[SelfCheck] done measured=\(measured) noMarkdown=\(noMarkdown) withActual=\(withActual) maxΔ=\(String(format: "%.1f", maxDelta))",
                               category: "Height")
