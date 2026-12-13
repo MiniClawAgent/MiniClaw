@@ -16,7 +16,14 @@ struct MarkdownTheme {
         self.baseFontSize = baseFontSize ?? 16.5
     }
 
-    var baseFont: UIFont { .systemFont(ofSize: baseFontSize) }
+    var baseFont: UIFont {
+#if MINICLAW_HEIGHT_CLI
+        // [F56] Catalyst 上 .systemFont 解析到 SF Pro Display 变体（行片段比 iOS 高 ~0.3pt/行）；
+        // 用 SF Pro Text（与 iOS 同族，ascender/descender 逐位相同）对齐设备测量。
+        if let f = UIFont(name: "SFProText-Regular", size: baseFontSize) { return f }
+#endif
+        return .systemFont(ofSize: baseFontSize)
+    }
     var labelColor: UIColor { .label }
     var secondaryLabelColor: UIColor { .secondaryLabel }
 

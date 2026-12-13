@@ -242,7 +242,22 @@ enum HeightSelfCheck {
             "chrome": Double(params.chrome), "fontSignature": RowStyle.fontSignature]
         let dir = FileSystemManager.shared.miniClawRoot.appendingPathComponent("logs/fixture", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let payload: [String: Any] = ["params": snap, "rows": rows]
+        // [F56] 拆解两行：一行短文本、一行含表格（若存在）
+        var breaks: [[String: Any]] = []
+        let candidates = ids.enumerated().filter { !(lastMarkdown[$0.element] ?? "").isEmpty }
+        let pick = Array(candidates.prefix(1)) + Array(candidates.filter { (lastMarkdown[$0.element] ?? "").contains("|") }.prefix(1))
+        for (i, id) in pick {
+            guard let md = lastMarkdown[id] else { continue }
+            let attr = AttributedStringFactory.build(markdown: md)
+            let b = HeightEngine.breakdown(for: attr, width: width, params: params)
+            breaks.append(["id": id,
+                           "usedRaw": Double(b.usedRaw), "usedCeil": Double(b.usedCeil), "usedFloor": Double(b.usedFloor),
+                           "nLines": b.nLines, "lineHeights": b.lineHeights.map(Double.init),
+                           "fontLineHeight": Double(b.fontLineHeight), "ascender": Double(b.ascender),
+                           "descender": Double(b.descender), "leading": Double(b.leading),
+                           "final": Double(b.final), "md": String(md.prefix(40))])
+        }
+        let payload: [String: Any] = ["params": snap, "rows": rows, "breaks": breaks]
         if let d = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]) {
             try? d.write(to: dir.appendingPathComponent("height-corpus.json"), options: .atomic)
             AppLogger.shared.warn("[CorpusDump] rows=\(rows.count) width=\(Int(width))", category: "Height")

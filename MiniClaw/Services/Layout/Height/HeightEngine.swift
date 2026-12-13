@@ -95,6 +95,62 @@ enum HeightEngine {
         return result
     }
 
+
+    // MARK: - [F56] 测量拆解（CLI 与设备共用同一段实现，仅用于对账）
+    struct Breakdown {
+        let usedRaw: CGFloat
+        let usedCeil: CGFloat
+        let usedFloor: CGFloat
+        let nLines: Int
+        let lineHeights: [CGFloat]
+        let fontLineHeight: CGFloat
+        let ascender: CGFloat
+        let descender: CGFloat
+        let leading: CGFloat
+        let insetTop: CGFloat
+        let insetBottom: CGFloat
+        let chrome: CGFloat
+        let lineSpacing: CGFloat
+        let paragraphSpacing: CGFloat
+        let width: CGFloat
+        let final: CGFloat
+    }
+
+    static func breakdown(for content: NSAttributedString,
+                          width: CGFloat,
+                          params: HeightLayoutParams) -> Breakdown {
+        let usableWidth = max(width, 1)
+        let stack = RowTextHost.makeStackOffMain()
+        stack.storage.setAttributedString(content)
+        let container = stack.container
+        container.lineFragmentPadding = params.lineFragmentPadding
+        container.size = CGSize(width: usableWidth, height: .greatestFiniteMagnitude)
+        stack.layoutManager.ensureLayout(for: container)
+        let glyphRange = stack.layoutManager.glyphRange(for: container)
+        let usedRaw = stack.layoutManager.boundingRect(forGlyphRange: glyphRange, in: container).height
+        var lineHeights: [CGFloat] = []
+        var gi = 0
+        let lm = stack.layoutManager
+        var n = 0
+        while gi < lm.numberOfGlyphs, n < 200 {
+            var r = NSRange()
+            let rect = lm.lineFragmentRect(forGlyphAt: gi, effectiveRange: &r)
+            if n < 5 { lineHeights.append(rect.height) }
+            n += 1
+            gi = NSMaxRange(r)
+        }
+        var font = UIFont.systemFont(ofSize: 16.5)
+        if content.length > 0, let f = content.attribute(.font, at: 0, effectiveRange: nil) as? UIFont { font = f }
+        let final = ceil(max(usedRaw, 1)) + params.insetTop + params.insetBottom + params.chrome
+        return Breakdown(usedRaw: usedRaw, usedCeil: ceil(max(usedRaw, 1)),
+                         usedFloor: floor(max(usedRaw, 1)), nLines: n, lineHeights: lineHeights,
+                         fontLineHeight: font.lineHeight, ascender: font.ascender,
+                         descender: font.descender, leading: font.leading,
+                         insetTop: params.insetTop, insetBottom: params.insetBottom,
+                         chrome: params.chrome, lineSpacing: params.lineSpacing,
+                         paragraphSpacing: params.paragraphSpacing, width: usableWidth, final: final)
+    }
+
     /// 便捷入口：纯文本 + 字体（测试与占位估算用）。
     static func height(for text: String,
                        font: UIFont,

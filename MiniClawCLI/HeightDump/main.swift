@@ -52,6 +52,36 @@ for k in keys {
 }
 guard paramsSame else { print("PARAMS MISMATCH"); exit(3) }
 
+// [F56] 拆解对账：同一行两侧各打一条
+if let breaks = root["breaks"] as? [[String: Any]] {
+    MainActor.assumeIsolated {
+        for b in breaks {
+            guard let id = b["id"] as? String, let md = b["md"] as? String else { continue }
+            // device 侧（corpus 里已带前 40 字，用全量 markdown 从 rows 找）
+            let full = (rows.first { ($0["id"] as? String) == id }?["markdown"] as? String) ?? md
+            func d(_ k: String) -> Double { (b[k] as? NSNumber)?.doubleValue ?? -1 }
+            let lh = ((b["lineHeights"] as? [NSNumber]) ?? []).map { String(format: "%.2f", $0.doubleValue) }.joined(separator: ",")
+            print(String(format: "[HeightBreak] side=device id=%@", id))
+            print(String(format: "  usedRaw=%.2f usedCeil=%.2f usedFloor=%.2f nLines=%d lineHeights=[%@]",
+                         d("usedRaw"), d("usedCeil"), d("usedFloor"), (b["nLines"] as? NSNumber)?.intValue ?? -1, lh))
+            print(String(format: "  font.lineHeight=%.2f ascender=%.2f descender=%.2f leading=%.2f",
+                         d("fontLineHeight"), d("ascender"), d("descender"), d("leading")))
+            print(String(format: "  insetTop=%.1f insetBottom=%.1f chrome=%.1f lineSpacing=%.1f paragraphSpacing=%.1f final=%.2f",
+                         d("insetTop"), d("insetBottom"), d("chrome"), d("lineSpacing"), d("paragraphSpacing"), d("final")))
+            let attr = AttributedStringFactory.build(markdown: full)
+            let bc = HeightEngine.breakdown(for: attr, width: CGFloat(width), params: params)
+            print(String(format: "[HeightBreak] side=cli id=%@", id))
+            print(String(format: "  usedRaw=%.2f usedCeil=%.2f usedFloor=%.2f nLines=%d lineHeights=[%@]",
+                         bc.usedRaw, bc.usedCeil, bc.usedFloor, bc.nLines,
+                         bc.lineHeights.map { String(format: "%.2f", $0) }.joined(separator: ",")))
+            print(String(format: "  font.lineHeight=%.2f ascender=%.2f descender=%.2f leading=%.2f",
+                         bc.fontLineHeight, bc.ascender, bc.descender, bc.leading))
+            print(String(format: "  insetTop=%.1f insetBottom=%.1f chrome=%.1f lineSpacing=%.1f paragraphSpacing=%.1f final=%.2f",
+                         bc.insetTop, bc.insetBottom, bc.chrome, bc.lineSpacing, bc.paragraphSpacing, bc.final))
+        }
+    }
+}
+
 // math 守卫：CLI 下 MathAttachment 走占位；出现真 LaTeX 必须退出，不许静默
 func looksLikeLaTeX(_ md: String) -> Bool {
     guard let re = try? NSRegularExpression(pattern: "\\$[^$\\n]{1,200}\\$") else { return false }
