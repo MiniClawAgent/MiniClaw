@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 import Foundation
 final class AppLogger {
@@ -22,7 +23,12 @@ final class FontSettings {
     func scaledApp(_ s: CGFloat) -> CGFloat { s }
     var isModified: Bool { false }
 }
-enum SelfSizingCell { static let assistantBlockVerticalChrome: CGFloat = 4 }
+class SelfSizingCell: UICollectionViewCell {
+    static let assistantBlockVerticalChrome: CGFloat = 4
+    var committedTextHeight: CGFloat = 0
+    var committedFingerprint: Int = 0
+    var committedTextWidth: CGFloat = 0
+}
 
 
 
@@ -51,21 +57,33 @@ struct ImagePreviewView: SwiftUI.View {
 }
 
 // 交互替身（CLI 不响应手势/预览；测量不经过它们）
-final class AudioTapGesture: UITapGestureRecognizer {
-    var fileURL: URL?
-    nonisolated(unsafe) static var expandTapKey = UnsafeRawPointer(bitPattern: 0xA11D10)!
-    @objc func handleTap() {}
-}
-func resolveMiniClawFileURLForNativeText(url: URL) -> URL? { nil }
 
-extension Notification.Name { static let miniClawAttachmentSizeChanged = Notification.Name("miniClawAttachmentSizeChanged") }
-final class VideoTapGesture: UITapGestureRecognizer {
-    var fileURL: URL?
-    @objc func handleTap() {}
-}
+
+
 
 final class LoggingManager {
     static let shared = LoggingManager()
     func writeRawLine(category: String, level: String, message: String) {}
     func flush() {}
+}
+
+extension Notification.Name { static let chatInputAppendRequested = Notification.Name("chatInputAppendRequested") }
+final class GlobalAudioPlayer: ObservableObject {
+    static let shared = GlobalAudioPlayer()
+    @Published var isPlaying = false
+    @Published var activeFileURL: URL?
+    @Published var currentTime: TimeInterval = 0
+    @Published var duration: TimeInterval = 0
+    func isActive(url: URL) -> Bool { activeFileURL == url }
+    func togglePlayPause() {}
+    func play(url: URL) {}
+    func seek(to t: TimeInterval) {}
+}
+// 图源解析（纯图片，corpus 无图片块）：CLI 恒返回 nil，不返回假路径
+func resolveMiniClawFileURLForNativeText(url: URL) -> URL? { nil }
+extension Notification.Name { static let miniClawAttachmentSizeChanged = Notification.Name("miniClawAttachmentSizeChanged") }
+struct StreamingHangLogger {
+    static let shared = StreamingHangLogger()
+    init() {}
+    func recordAssignedText(messageId: UUID?, markdown: String, attrLen: Int, path: String, isStreaming: Bool) {}
 }

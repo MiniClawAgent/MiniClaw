@@ -2021,6 +2021,12 @@ final class TableCellTextView: UITextView,UITextViewDelegate {
         copyTableImageAction?()
     }
 
+#if MINICLAW_HEIGHT_CLI
+    // CLI：朗读是纯交互，测量不经过它；这里只保留选择器符号，不引入 VoiceOutput*/MessageListModel。
+    @objc func readSelectedAloud() {}
+    @objc func readAllAloud() {}
+    static func activateReadAloudState() {}
+#else
     @objc func readSelectedAloud() {
         guard selectedRange.length>0,
               let range = Range(selectedRange,in: text) else { return }
@@ -2049,6 +2055,8 @@ final class TableCellTextView: UITextView,UITextViewDelegate {
                             speed: VoiceOutputPreferences.speedMultiplier)
         }
     }
+
+#endif
 
     /// Same as MarkdownTextView.addSelectionToChatInput — posts a
     /// ChatView listens and routes to `MessageListModel.appendToInputText`.
