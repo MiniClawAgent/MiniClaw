@@ -95,6 +95,8 @@ enum FixtureHarness {
         var dumpCorpus: Bool?
         /// [F57] 设备内纯函数复算（读 height-corpus.json 再算一遍）
         var recompute: Bool?
+        /// [2026-12-13] 思考卡片开合测试：打开/关闭卡片，验证列表 offset 不变。
+        var thinkingCardTest: Bool?
         /// [P1] 纯帧采集窗口（秒）：启动后开 `FramePacer`，到点自动停并落日志 + 截图。
         /// 用于**人手拖动**期间采帧（夹具自己不会拖动，真手势只能人来做）。
         var frameWindowSec: Int?
@@ -301,6 +303,24 @@ enum FixtureHarness {
                     AppLogger.shared.warn("[Fixture] 已注入「继续」", category: category)
                 }
             }
+            if cfg.thinkingCardTest == true {
+                let cv = { HeightTableProbe.collectionView }
+                var before: CGFloat = -1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.9) {
+                    before = cv()?.contentOffset.y ?? -1
+                    NotificationCenter.default.post(name: openThinkingCardNotification, object: nil)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
+                    NotificationCenter.default.post(name: closeThinkingCardNotification, object: nil)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) {
+                    let after = cv()?.contentOffset.y ?? -1
+                    AppLogger.shared.warn(String(format: "[ThinkCard] offsetBefore=%.1f offsetAfter=%.1f delta=%.1f", before, after, after - before), category: category)
+                    if let shot = cfg.shot {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { captureWindow(reason: shot) }
+                    }
+                }
+            }
             if let text = cfg.sendText, !text.isEmpty {
                 sendTextAcked = false
                 let t0 = CFAbsoluteTimeGetCurrent()
@@ -448,6 +468,8 @@ enum FixtureHarness {
     static let presentDiagnosticsNotification = Notification.Name("fixture.presentDiagnostics")
     /// [R8] 让 ChatView 走真实 `sendMessage`（DEBUG 夹具专用）。
     static let sendTextNotification = Notification.Name("fixture.sendText")
+    static let openThinkingCardNotification = Notification.Name("fixture.openThinkingCard")
+    static let closeThinkingCardNotification = Notification.Name("fixture.closeThinkingCard")
     nonisolated(unsafe) static var sendTextAcked = false
     /// [R7 回归] 让 ChatView 触发一次真实「继续」（走 resumeGeneration）。
     static let resumeNotification = Notification.Name("fixture.resume")

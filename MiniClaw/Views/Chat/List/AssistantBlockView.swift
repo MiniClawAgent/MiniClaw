@@ -342,6 +342,14 @@ struct AssistantBlockView: View {
             .sheet(isPresented: $showThinkingCard) {
                 ThinkingCardView(content: block.content)
             }
+            #if DEBUG
+            .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.openThinkingCardNotification)) { _ in
+                showThinkingCard = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.closeThinkingCardNotification)) { _ in
+                showThinkingCard = false
+            }
+            #endif
         case .question, .shellTool, .fileReadTool, .fileWriteTool, .fileEditTool,
              .browserTool, .readImageTool, .subagentTool, .memoryTool:
             // [B3 · 2026-11-24] 工具块**不再有第二种画法**。
