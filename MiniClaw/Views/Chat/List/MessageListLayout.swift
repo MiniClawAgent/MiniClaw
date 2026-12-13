@@ -697,6 +697,17 @@ public final class MessageListLayout: UICollectionViewLayout {
         HeightTableProbe.collectionView = collectionView   // [F19] 异步建表发布后要失效的对象
         #endif
         if let table = HeightTableProbe.lastTable, table.count == itemAttributes.count {
+            // [TableKeyMismatch] 贴表必须按 key 对齐，数量相等不算“对得上”。
+            var badIdx: Int? = nil
+            var wantKey = "", gotKey = ""
+            for i in 0..<itemAttributes.count {
+                let want = contentKey(at: i) ?? HeightKeyGen.text(for: orderedItems[i])
+                if table.ids[i] != want { badIdx = i; wantKey = want; gotKey = table.ids[i]; break }
+            }
+            if let bi = badIdx {
+                AppLogger.shared.warn("[TableKeyMismatch] idx=\(bi) want=\(wantKey.prefix(40)) got=\(gotKey.prefix(40)) — 丢弃该表", category: "Height")
+                HeightSelfCheck.forceRebuild = true
+            } else {
             var ty: CGFloat = 0
             for i in 0..<itemAttributes.count {
                 itemAttributes[i].frame.origin.y = ty
@@ -704,12 +715,11 @@ public final class MessageListLayout: UICollectionViewLayout {
                 ty += table.heights[i]
                 if i + 1 < table.count { ty += 6 }
             }
-            AppLogger.shared.warn("[F2] applied table total=\(Int(table.total)) rows=\(table.count)", category: "Height")
             var sumH: CGFloat = 0
             for i in 0..<itemAttributes.count { sumH += itemAttributes[i].frame.size.height }
             let lastBottom = itemAttributes.last.map { $0.frame.maxY } ?? 0
             totalHeight = lastBottom   // [F2] contentSize 与重排后的 y 对齐
-            AppLogger.shared.warn("[F2] sumH=\(Int(sumH)) lastMaxY=\(Int(lastBottom)) cv=\(Int(collectionView?.contentSize.height ?? -1)) frameH=\(Int(collectionView?.bounds.height ?? -1))", category: "Height")
+            }
         }
         #if DEBUG
         if let provider = markdownProvider {   // [F5] 每次 prepare 重建表（数量/宽度/内容变化都跟着变，先保正确性）
@@ -727,6 +737,11 @@ public final class MessageListLayout: UICollectionViewLayout {
                 state: { item in
                     guard case let .assistantBlock(mid, bid) = item else { return nil }
                     return provider.blockState(messageID: mid, blockID: bid)
+                },
+                key: { [weak self] item in
+                    guard let self else { return HeightKeyGen.text(for: item) }
+                    if let idx = self.orderedItems.firstIndex(of: item), let k = self.contentKey(at: idx) { return k }
+                    return HeightKeyGen.text(for: item)
                 },
                 rebuild: { [weak self] in self?.collectionView?.setNeedsLayout() },
                 actual: { item in

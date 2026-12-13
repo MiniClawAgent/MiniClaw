@@ -404,6 +404,7 @@ enum HeightSelfCheck {
                     width: CGFloat,
                     markdown: (MessageListItem) -> String?,
                     state: @escaping (MessageListItem) -> (kind: String, expanded: Bool)? = { _ in nil },
+                    key: ((MessageListItem) -> String)? = nil,
                     rebuild: @escaping () -> Void = {},
                     actual: (MessageListItem) -> CGFloat?,
                     maxSamples: Int = 200) {
@@ -469,7 +470,7 @@ enum HeightSelfCheck {
         var misses: [(Int, String, String)] = []   // [TableMiss] (idx, id, kind)
         ids.reserveCapacity(items.count); attrs.reserveCapacity(items.count); constants.reserveCapacity(items.count)
         for item in items {
-            ids.append(rowKey(item))
+            ids.append(key?(item) ?? rowKey(item))
             switch item {
             case .assistantBlock:
                 let st = state(item)
