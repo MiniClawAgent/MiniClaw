@@ -18,6 +18,12 @@ import Foundation
 protocol MarkdownSource: AnyObject {
     /// 由 (messageID, blockID) 取该块的 markdown 原文；拿不到返回 nil（**不返回空串**）。
     func markdown(messageID: UUID, blockID: UUID) -> String?
+    /// 块的渲染形态（思考块需要知道收起/展开）；未知返回 nil。
+    func blockState(messageID: UUID, blockID: UUID) -> (kind: String, expanded: Bool)?
+}
+
+extension MarkdownSource {
+    func blockState(messageID: UUID, blockID: UUID) -> (kind: String, expanded: Bool)? { nil }
 }
 
 /// 闭包适配器：让已有字典/模型即时满足协议，不必为此新建类型或改所有权。

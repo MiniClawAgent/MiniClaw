@@ -407,6 +407,7 @@ enum HeightSelfCheck {
     static func run(items: [MessageListItem],
                     width: CGFloat,
                     markdown: (MessageListItem) -> String?,
+                    state: @escaping (MessageListItem) -> (kind: String, expanded: Bool)? = { _ in nil },
                     actual: (MessageListItem) -> CGFloat?,
                     maxSamples: Int = 200) {
         guard width > 1 else {
@@ -461,28 +462,44 @@ enum HeightSelfCheck {
         if sig == lastSignature, HeightTableProbe.lastTable?.count == items.count {
             return
         }
-        lastSignature = sig
 
         // [F19] 主线程只做快照：attr + 常量；测量交给后台单飞队列（不再阻塞本帧）
         let tSnap = CFAbsoluteTimeGetCurrent()
         var ids: [String] = []
         var attrs: [NSAttributedString?] = []
         var constants: [CGFloat] = []
+        var misses: [(Int, String, String)] = []   // [TableMiss] (idx, id, kind)
         ids.reserveCapacity(items.count); attrs.reserveCapacity(items.count); constants.reserveCapacity(items.count)
         for item in items {
             ids.append(rowKey(item))
             switch item {
             case .assistantBlock:
-                if let md = markdown(item) { lastMarkdown[ids[ids.count-1]] = md; attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
-                else { attrs.append(nil); constants.append(36) }
+                let st = state(item)
+                if st?.kind == "thinking", st?.expanded == false {
+                    // 收起 = 胶囊（屏上 40pt，含上下间距）；不参与文本测量、不算 miss
+                    attrs.append(nil); constants.append(40)
+                } else if let md = markdown(item) {
+                    lastMarkdown[ids[ids.count-1]] = md
+                    attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0)
+                } else { attrs.append(nil); constants.append(36); misses.append((ids.count-1, ids[ids.count-1], "b:")) }
             case .wholeMessage:
                 if let md = markdown(item), !md.isEmpty { lastMarkdown[ids[ids.count-1]] = md; attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
-                else { attrs.append(nil); constants.append(48) }
+                else { attrs.append(nil); constants.append(48); misses.append((ids.count-1, ids[ids.count-1], "w:")) }
             case .assistantHeader: attrs.append(nil); constants.append(28)
             case .assistantFooter: attrs.append(nil); constants.append(23)
             default: attrs.append(nil); constants.append(0)
             }
         }
+        // [TableMiss] 有内容行拿不到 markdown：不许用 36/48 当最终高度发布，整表暂不发布。
+        if !misses.isEmpty {
+            for m in misses.prefix(5) {
+                AppLogger.shared.warn("[TableMiss] idx=\(m.0) kind=\(m.2) id=\(m.1.prefix(24)) reason=markdown-nil", category: "Height")
+            }
+            AppLogger.shared.warn("[TableMiss] total=\(misses.count) → 暂不发布，保持上一张表", category: "Height")
+            return
+        }
+        lastSignature = sig
+
         // [F49] 逐行内容指纹：markdown/常量 + 宽度 + attr 长度（只用来判断"这行要不要重测"）
         var hashes: [UInt64] = []
         hashes.reserveCapacity(ids.count)

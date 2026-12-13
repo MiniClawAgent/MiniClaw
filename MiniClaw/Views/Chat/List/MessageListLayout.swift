@@ -710,6 +710,10 @@ public final class MessageListLayout: UICollectionViewLayout {
                     guard case let .assistantBlock(mid, bid) = item else { return nil }
                     return provider.markdown(messageID: mid, blockID: bid)
                 },
+                state: { item in
+                    guard case let .assistantBlock(mid, bid) = item else { return nil }
+                    return provider.blockState(messageID: mid, blockID: bid)
+                },
                 actual: { item in
                     guard let idx = orderedItems.firstIndex(of: item),
                           let attrs = collectionView?.layoutAttributesForItem(at: IndexPath(item: idx, section: 0))

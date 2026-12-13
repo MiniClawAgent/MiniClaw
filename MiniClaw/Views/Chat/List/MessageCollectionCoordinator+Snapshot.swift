@@ -1673,8 +1673,13 @@ extension MessageCollectionView.Coordinator {
 
 @MainActor
 extension MessageCollectionView.Coordinator: MarkdownSource {
+    func blockState(messageID: UUID, blockID: UUID) -> (kind: String, expanded: Bool)? {
+        guard let blk = blockIndex[blockID] else { return nil }
+        return (blk.kind == .thinking ? "thinking" : "text", blk.isThinkingExpanded)
+    }
+
     func markdown(messageID: UUID, blockID: UUID) -> String? {
-        guard let blk = blockIndex[blockID], blk.kind == .text else { return nil }
+        guard let blk = blockIndex[blockID], blk.kind == .text || blk.kind == .thinking else { return nil }
         let trimmed = blk.content.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : blk.content
     }
