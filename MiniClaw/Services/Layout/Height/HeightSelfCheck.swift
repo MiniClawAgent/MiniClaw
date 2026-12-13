@@ -469,6 +469,7 @@ enum HeightSelfCheck {
         var constants: [CGFloat] = []
         var misses: [(Int, String, String)] = []   // [TableMiss] (idx, id, kind)
         var constKeys: Set<String> = []
+        var folded: Set<String> = []
         ids.reserveCapacity(items.count); attrs.reserveCapacity(items.count); constants.reserveCapacity(items.count)
         for (i, item) in items.enumerated() {
             ids.append(keys?.indices.contains(i) == true ? keys![i] : rowKey(item))
@@ -477,13 +478,13 @@ enum HeightSelfCheck {
                 let st = state(item)
                 if st?.kind == "thinking", st?.expanded == false {
                     // 收起 = 胶囊（屏上 40pt，含上下间距）；不参与文本测量、不算 miss
-                    attrs.append(nil); constants.append(40)
+                    attrs.append(nil); constants.append(40); folded.insert(ids[ids.count-1])
                 } else if st?.kind == "other" {
                     // 工具/附件等无 markdown 的块：优先用 cell 回写值，否则常量
                     let k = ids[ids.count-1]
                     attrs.append(nil)
                     constants.append(HeightTableProbe.cellHeights[k] ?? 36)
-                    constKeys.insert(k)
+                    constKeys.insert(k); folded.insert(k)
                 } else if let md = markdown(item) {
                     lastMarkdown[ids[ids.count-1]] = md
                     attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0)
@@ -516,6 +517,7 @@ enum HeightSelfCheck {
             return
         }
         HeightTableProbe.constantKeys = constKeys
+        HeightTableProbe.foldedKeys = folded
         if missPending {
             AppLogger.shared.warn("[TableMissResolved] misses=0 afterTicks=\(missTick)", category: "Height")
             missTick = 0; missPending = false

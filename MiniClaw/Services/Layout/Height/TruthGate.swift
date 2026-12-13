@@ -29,10 +29,18 @@ enum TruthGate {
         let kind = String(key.prefix(2))
 
         var renderH = cell.bounds.height
+        let keyStr = HeightTableProbe.lastTable.flatMap { indexPath.item < $0.count ? $0.ids[indexPath.item] : nil }
+        let folded = keyStr.map { HeightTableProbe.foldedKeys.contains($0) } ?? false
+        // [TableDrift] 表本身错：attributes 与表值不一致（willDisplay 时二者本应相等）。
+        if let t = HeightTableProbe.lastTable, indexPath.item < t.count,
+           abs(attrs.frame.height - t.heights[indexPath.item]) > 0.5 {
+            AppLogger.shared.warn(String(format: "[TableDrift] idx=%d attrH=%.1f tableH=%.1f key=%@",
+                indexPath.item, attrs.frame.height, t.heights[indexPath.item], String((keyStr ?? "-").prefix(24))), category: "Height")
+        }
         let attrH = attrs.frame.height
         var needH: CGFloat = -1
         var allocH: CGFloat = -1
-        if let tv = firstTextView(in: cell), tv.bounds.width > 1 {
+        if !folded, let tv = firstTextView(in: cell), tv.bounds.width > 1 {
             let need = tv.sizeThatFits(CGSize(width: tv.bounds.width, height: .greatestFiniteMagnitude)).height
             let alloc = tv.bounds.height
             needH = need; allocH = alloc

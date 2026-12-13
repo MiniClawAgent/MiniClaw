@@ -25,4 +25,6 @@ enum HeightTableProbe {
     nonisolated(unsafe) static var cellHeights: [String: CGFloat] = [:]
     /// 上一次建表里“用常量兜底”的行 key（这些行允许 cell 回写实测）。
     nonisolated(unsafe) static var constantKeys: Set<String> = []
+    /// 收起/折叠行（thinking 胶囊、tool 卡）：闸门只看 cell 高度，不按文本 need 要求高度。
+    nonisolated(unsafe) static var foldedKeys: Set<String> = []
 }
