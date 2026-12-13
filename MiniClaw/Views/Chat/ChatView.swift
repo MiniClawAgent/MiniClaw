@@ -1003,7 +1003,10 @@ struct ChatView: View {
         }
         // [R8] 夹具自动发送：走真实 sendMessage（用于触发真实 run / 失败链路）。
         .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.sendTextNotification)) { note in
-            if let text = note.object as? String { sendMessage(text) }
+            if let text = note.object as? String, !FixtureHarness.sendTextAcked {
+                FixtureHarness.sendTextAcked = true     // 先占位再发，避免重试窗口内重复发送
+                sendMessage(text)
+            }
         }
         // [R7 回归] 夹具自动「继续」：走真实 resumeGeneration。
         .onReceive(NotificationCenter.default.publisher(for: FixtureHarness.resumeNotification)) { _ in

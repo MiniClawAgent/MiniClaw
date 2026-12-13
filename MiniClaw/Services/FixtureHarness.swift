@@ -302,7 +302,18 @@ enum FixtureHarness {
                 }
             }
             if let text = cfg.sendText, !text.isEmpty {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                sendTextAcked = false
+                let t0 = CFAbsoluteTimeGetCurrent()
+                @MainActor
+                func attemptSend(_ n: Int) {
+                    if sendTextAcked {
+                        AppLogger.shared.warn("[Fixture] sendReady ms=\(Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)) text=\(text.prefix(20))", category: category)
+                        return
+                    }
+                    if n >= 40 {
+                        AppLogger.shared.warn("[Fixture] sendNotReady ms=\(Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)) — ChatView 未挂载", category: category)
+                        return
+                    }
                     if cfg.failRun == true {
                         FaultInjection.pendingRunFailure = cfg.failRunText ?? "（注入）网络中断"
                     }
@@ -312,8 +323,9 @@ enum FixtureHarness {
                             NotificationCenter.default.post(name: stopRunNotification, object: nil)
                         }
                     }
-                    AppLogger.shared.warn("[Fixture] 已注入发送：\(text.prefix(20)) failRun=\(cfg.failRun == true)", category: category)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { attemptSend(n + 1) }
                 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { attemptSend(0) }
             }
             // [C1] 诊断页夹具：先让会话跑起来产生样本，再弹页并截窗口。
             if cfg.diagnostics == true {
@@ -436,6 +448,7 @@ enum FixtureHarness {
     static let presentDiagnosticsNotification = Notification.Name("fixture.presentDiagnostics")
     /// [R8] 让 ChatView 走真实 `sendMessage`（DEBUG 夹具专用）。
     static let sendTextNotification = Notification.Name("fixture.sendText")
+    nonisolated(unsafe) static var sendTextAcked = false
     /// [R7 回归] 让 ChatView 触发一次真实「继续」（走 resumeGeneration）。
     static let resumeNotification = Notification.Name("fixture.resume")
     /// [R8] 让 ChatView 触发一次「停止」（验证 stopped ≠ error）。
