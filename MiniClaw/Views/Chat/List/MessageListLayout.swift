@@ -215,51 +215,6 @@ public final class MessageListLayout: UICollectionViewLayout {
     }
 
 
-    // MARK: - [H2] 填充入队（在写入点就地捕获，键与值同源）
-
-    /// 由 Coordinator 注入：给定行号，返回 (attr, chrome, blockID)；不可测返回 nil。
-    var fillResolver: ((Int) -> (NSAttributedString, CGFloat, String)?)?
-
-    /// [D1 · 入口②] attr 到位时按 item 入队（attr 是测量的前提，早于它的入队只会空跑）
-    func enqueueForFill(for item: MessageListItem) {
-        guard let idx = indexOfItem(item) else { return }
-        enqueueForFill(at: idx)
-    }
-
-    /// 线性查找 item 的当前行号（行数最大数百，成本可忽略）
-    private func indexOfItem(_ item: MessageListItem) -> Int? {
-        for i in 0..<itemAttributes.count where rowItem(at: i) == item { return i }
-        return nil
-    }
-
-    /// attr 是否已经可用（用于 pendingAttr 重试判断）
-    private func enqueueResolvable(_ index: Int) -> Bool {
-        guard let r = fillResolver else { return false }
-        guard let (attr, _, _) = r(index) else { return false }
-        return attr.length > 0
-    }
-
-    private func enqueueForFill(at index: Int) {
-        // [H4 · 诊断] 逐行记录"为什么没入队"：用于判定 engine 4/6 浮动是否由渲染时序导致
-        #if DEBUG
-        func noteSkip(_ why: String, _ len: Int = 0) {
-            if why == "resolver-nil" || why == "attr-empty" { resolverNilTotal += 1 }
-            AppLogger.shared.info("[FillGate] idx=\(index) queued=0 reason=\(why) attrLen=\(len)",
-                                  category: "Cache", subsystem: "Height")
-        }
-        guard let resolver = fillResolver else { noteSkip("no-resolver"); return }
-        guard let rItem = rowItem(at: index) else { noteSkip("no-rowItem"); return }
-        guard let (attr, chrome, blockID) = resolver(index) else {
-            pendingAttr.insert(index)   // 等待 attr，不算空跑
-            return
-        }
-        attrReadyCount += 1
-        MessageListLayout.attrReadySnapshot = attrReadyCount
-        guard attr.length > 0 else { pendingAttr.insert(index); return }
-        guard let cv = collectionView, cv.bounds.width > 0 else { noteSkip("no-cv"); return }
-        #endif
-    }
-
     public var deferSelfSizing: Bool = false
 
     /// [P3b · 2026-11-26 终态权威（按内容键粘住）]
@@ -549,13 +504,6 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// [H2 · 2026-11-28] 上一帧 contentSize，用于只在变化时打快照。
     private var lastLoggedContentSize: CGFloat = -1
     private var rowYPass = 0   // [H4 RowY] 前 3 帧逐行记录
-    private var resolverNilTotal = 0
-    /// [D1] attr 尚未就绪的待测行（waiting ≠ rnil）
-    private var pendingAttr: Set<Int> = []
-    /// [D1] 当前有 attr 的行数（覆盖率的分母）
-    private var attrReadyCount = 0
-    /// [D1] 最近一次 attrReady（供夹具日志读取）
-    nonisolated(unsafe) static private(set) var attrReadySnapshot = 0
     private var rowYGen = 0    // [H4 RowY] 代数：每次 setOrder 重置 +1
 
     /// [H4 RowY] 稳定短哈希（FNV-1a 32bit → 8 hex），用于跨帧识别同一行。
@@ -729,12 +677,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // 故 `"b:"`→.assistantBlock 等四例与原先逐字相同；而 `nil`（键缺失）与"未知前缀"
                 // 都返回 nil，与原先的 `default:` 落点**完全一致**（潜在耦合不变，见该枚举注释）。
                 // [D] 常量表已删除，占位常量统一走 HeightBuilderCore.constant(forID:)（纯函数，可单测）
-                // [D1 · 入队①] 没有 store 条目、且 attr 已就绪的可见行 → 入队
-                #if DEBUG
-                if let it = rowItem(at: i) {
-                    enqueueForFill(at: i)   // enqueueForFill 内部会因 attr 不可用而计入 rnil
-                }
-                #endif
                 // [D1 · C2] 占位改走 HeightEngine.placeholder（只允许偏低，INV-D1）
                 // [F59-3] 原 D 阶段桩 HeightBuilder.stub() 恒 44（工具块/附件的通用兜底，非头部/尾部/用户气泡）；
                 // 现改用真实常量来源：h:28 / f:4 / w:48 / 其它 44。
@@ -815,11 +757,6 @@ public final class MessageListLayout: UICollectionViewLayout {
             )
         }
         #endif
-        #if DEBUG
-        if !pendingAttr.isEmpty {
-            let retry = pendingAttr.filter { enqueueResolvable($0) }
-            for idx in retry { pendingAttr.remove(idx); enqueueForFill(at: idx) }
-        }
         if rowYPass < 20 { rowYPass += 1 }
         // [H2] 布局快照：contentSize + 帧哈希（仅变化时打一行），用于"读切换前后布局不变"的对比。
         AppLogger.shared.info(String(format: "[StoreDiff] sum=%.1f n=%d rows=%d avg=%.2f",
@@ -856,7 +793,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                                          "store"),
                                   category: "Cache", subsystem: "Height")
         }
-        #endif
 
         // [C2 · 2026-11-24] 此处原有 RewriteP0 观测块（帧和/底部间隙/逐行采样）与影子对账。
         // 它们靠 `.p0-on` 哨兵开启；§10 的 RenderHealth 现在默认开启且看同一件事 ⇒ 整套删除。

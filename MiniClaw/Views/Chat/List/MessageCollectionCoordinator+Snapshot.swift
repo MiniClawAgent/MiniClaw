@@ -40,19 +40,7 @@ extension MessageCollectionView.Coordinator {
         func seedHeights(_ scope: SeedScope, rows: [MessageListItem],
                          messages: [RenderMessage], width: CGFloat, reason: SeedReason) {
             // [H2.5 诊断] 播种是否真的跑了、写了多少行
-            #if DEBUG
             AppLogger.shared.info("[SeedScope] begin scope=\(scope) rows=\(rows.count)", category: "Cache", subsystem: "Height")
-            // [H2] 填充解析器：写入点调用，返回该行可测的 (attr, chrome, blockID)
-            var bi: [UUID: AssistantBlock] = [:]
-            for m in messages { for b in m.blocks { bi[b.id] = b } }
-            viewController?.messageListLayout?.fillResolver = { idx in
-                guard idx >= 0, idx < rows.count,
-                      case .assistantBlock(_, let bid) = rows[idx],
-                      let blk = bi[bid], blk.kind == .text,
-                      let a = blk.cachedAttributedString, a.length > 0 else { return nil }
-                return (a, RowStyle.chrome(for: .assistantText), bid.uuidString)
-            }
-            #endif
             // [H1 · 2026-11-28 采样] 一批播种**结束后**再采：此时 cachedHeight 已是本批写入值，
             // 才是"新口径 vs 当前值"的真实偏差。测量在后台串行队列，主线程只做拷贝。
             defer {
@@ -62,30 +50,8 @@ extension MessageCollectionView.Coordinator {
                     var blockIndex: [UUID: AssistantBlock] = [:]
                     for m in messages { for b in m.blocks { blockIndex[b.id] = b } }
                     self.blockIndex = blockIndex
-                    var bCount = 0, bAttr = 0, bNoAttr = 0
-                    for it in rows {
-                        if case .assistantBlock = it { bCount += 1 }
-                        guard case .assistantBlock(_, let sbid) = it,
-                              let blk = blockIndex[sbid], blk.kind == .text else { continue }
-                        guard let attr = blk.cachedAttributedString, attr.length > 0 else { bNoAttr += 1; continue }
-                        bAttr += 1
-                        // 注：layout 的 contentKey 在 defer 时刻可能尚未填充（实测 blocks=0），
-                        // 故仍用计算键；两者格式是否一致是 J0 待查项（engine 4/10 疑由此）。
-                        // ⚠️ lastWrittenKeys 在 defer 时刻为空（实测 blocks=0）：
-                        // 播种的实际写入口不是 `setEntry`（见下一轮待查），故回退到计算键。
-                        guard let ck = Self.contentKey(for: it, messages: messages,
-                                                       messageIndex: messageIndex, blockIndex: blockIndex) as String? else { continue }
-                        // [H4 · RowLen] 与 [RowY] 同 hkey：补"内容长度"，N/C/B 判据必需
-                        #if DEBUG
-                        AppLogger.shared.info(
-                            "[RowLen] hkey=\(String(ck.prefix(1))):\(MessageListLayout.fnv8(ck + "@\(Int(width))")) len=\(attr.length)",
-                            category: "Cache", subsystem: "Height")
-                        #endif
-                        // 采样通道（只打日志，不负责填充）
-                    }
                     // [H2 · J0b] 非文本行兜底：每行必须有一条记录（engine/prewarm/estimated 皆可），
                     // missing=0 要成为结构保证，而不是靠运气。这里只写常量估计，不做测量。
-                    var estimatedRows = 0
                     for it in rows {
                         let k = HeightKeyGen.key(it, width: width)
                         guard RowHeightStore.shared.sourceOf(key: k) == nil else { continue }
@@ -100,10 +66,7 @@ extension MessageCollectionView.Coordinator {
                         let fpw = HeightKeyGen.fingerprint(item: it, width: width, params: mp, attachment: "-")
                         RowHeightStore.shared.seed(key: k, height: est, source: .estimated,
                                                    cause: .seed, fingerprint: fpw)
-                        estimatedRows += 1
                     }
-AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) noAttr=\(bNoAttr) estimated=\(estimatedRows) scope=\(scope) reason=\(reason.rawValue)",
-                                          category: "Cache", subsystem: "Height")
                 }
             }
         }

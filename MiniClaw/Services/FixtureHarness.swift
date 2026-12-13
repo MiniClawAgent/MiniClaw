@@ -1120,7 +1120,7 @@ enum FixtureHarness {
             func vis(_ tag: String) {
                 let idxs = cv.indexPathsForVisibleItems.sorted { $0.item < $1.item }.map(\.item)
                 AppLogger.shared.warn(
-                    "[Scroll] phase=\(tag) visibleFirst=\(idxs.first ?? -1) visibleLast=\(idxs.last ?? -1) total=\(cv.numberOfItems(inSection: 0)) attrReady=\(MessageListLayout.attrReadySnapshot)",
+                    "[Scroll] phase=\(tag) visibleFirst=\(idxs.first ?? -1) visibleLast=\(idxs.last ?? -1) total=\(cv.numberOfItems(inSection: 0))",
                     category: category)
             }
             vis("before")
