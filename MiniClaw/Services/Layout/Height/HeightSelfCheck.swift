@@ -297,6 +297,7 @@ enum HeightSelfCheck {
         var measured = 0, bad = 0, skipped = 0
         var deltas: [Double] = []
         var details: [[String: Any]] = []
+        var samples: [[String: Any]] = []
         for r in rows {
             guard let id = r["id"] as? String, let md = r["markdown"] as? String,
                   let expect = (r["height"] as? NSNumber)?.doubleValue else { continue }
@@ -305,6 +306,9 @@ enum HeightSelfCheck {
             let h = HeightEngine.height(for: attr, width: width, params: params)
             let d = Double(h) - expect
             measured += 1; deltas.append(d)
+            if samples.count < 3 {
+                samples.append(["id": id, "corpus": expect, "recompute": Double(h), "delta": d])
+            }
             if abs(d) > 0.5 {
                 bad += 1
                 details.append(["id": id, "markdown": String(md.prefix(40)),
@@ -316,6 +320,11 @@ enum HeightSelfCheck {
         let mn = deltas.first ?? 0, mx = deltas.last ?? 0
         AppLogger.shared.warn(String(format: "[Recompute] rows=%d measured=%d skippedConstant=%d bad=%d minΔ=%.2f medianΔ=%.2f maxΔ=%.2f",
             rows.count, measured, skipped, bad, mn, med, mx), category: "Height")
+        for s in samples {
+            AppLogger.shared.warn(String(format: "[Recompute] id=%@ corpus=%.1f recompute=%.1f Δ=%.2f",
+                s["id"] as? String ?? "-", (s["corpus"] as? Double) ?? 0,
+                (s["recompute"] as? Double) ?? 0, (s["delta"] as? Double) ?? 0), category: "Height")
+        }
         for d in details.prefix(5) {
             AppLogger.shared.warn("[Recompute] FAIL id=\(d["id"]!) md=\(d["markdown"]!) corpus=\(d["corpus"]!) recompute=\(d["recompute"]!)", category: "Height")
         }
