@@ -345,6 +345,7 @@ final class TableCellLabel: UILabel,UIGestureRecognizerDelegate,UIContextMenuInt
 // MARK: - MiniClawToast
 
 /// Lightweight, self-dismissing toast for one-shot action
+#if !MINICLAW_HEIGHT_CLI
 func resolveMiniClawFileURLForNativeText(url: URL) -> URL? {
     guard url.scheme == "miniclaw" else { return nil }
     guard let host = url.host else {
@@ -423,6 +424,7 @@ func resolveMiniClawFileURLForNativeText(url: URL) -> URL? {
     imgLogger.warning("[MiniClawImage][Resolve] NOT FOUND in active session / global dirs url=\(url.absoluteString) host=\(host) subPaths=\(subPaths) (cross-session scan disabled for isolation)")
     return nil
 }
+#endif
 
 extension Array where Element == InlineNode {
     var plainText: String {

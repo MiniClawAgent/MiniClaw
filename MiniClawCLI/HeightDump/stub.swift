@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import Foundation
 final class AppLogger {
@@ -28,6 +29,22 @@ enum SelfSizingCell { static let assistantBlockVerticalChrome: CGFloat = 4 }
 final class NoAnimationCollectionView: UICollectionView {}
 
 // 图源解析替身（CLI 不解析图片，仅为编译）
-enum MiniClawURLPathDecoding { static func subPathCandidates(for url: URL) -> [String] { [] } }
-enum MessageListModel { static var activeSessionId: String? { nil } }
-struct MiniClawResource { init?(rawValue: String, sessionID: UUID?) {} }
+
+// 数学块替身：CLI 不渲染数学（corpus 无数学块，见判决文档）；返回 nil ⇒ 走占位高度，与无图分支一致
+struct SwiftMathRenderResult { let image: UIImage?; let size: CGSize }
+@MainActor final class MathRenderScheduler {
+    static let shared = MathRenderScheduler()
+    func enqueue(_ attachment: Any) {}
+}
+enum SwiftMathRenderer {
+    static func render(latex: String, displayMode: Bool, fontSize: CGFloat) -> SwiftMathRenderResult? { nil }
+    static func renderFallback(latex: String, displayMode: Bool, fontSize: CGFloat) -> SwiftMathRenderResult? { nil }
+}
+func miniClawMediaCacheKey(for source: String) -> String { "" }
+
+// 预览/通知替身（CLI 不打开预览）
+extension Notification.Name { static let miniClawOpenURLRequested = Notification.Name("miniClawOpenURLRequested") }
+struct ImagePreviewView: SwiftUI.View {
+    init(image: UIImage) {}
+    var body: some SwiftUI.View { SwiftUI.EmptyView() }
+}
