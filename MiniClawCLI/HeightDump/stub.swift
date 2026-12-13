@@ -87,3 +87,13 @@ struct StreamingHangLogger {
     init() {}
     func recordAssignedText(messageId: UUID?, markdown: String, attrLen: Int, path: String, isStreaming: Bool) {}
 }
+// 交互替身（纯手势，不参与测量）
+final class AudioTapGesture: UITapGestureRecognizer {
+    var fileURL: URL?
+    nonisolated(unsafe) static var expandTapKey = UnsafeRawPointer(bitPattern: 0xA11D10)!
+    @objc func handleTap() {}
+}
+final class VideoTapGesture: UITapGestureRecognizer {
+    var fileURL: URL?
+    @objc func handleTap() {}
+}

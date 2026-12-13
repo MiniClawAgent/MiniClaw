@@ -37,26 +37,46 @@ func fmt(_ v: Any?) -> String {
     return "\(v ?? "nil")"
 }
 let keys = ["width","insetTop","insetBottom","lineFragmentPadding","lineSpacing","paragraphSpacing","maxLines","exclusionCount","chrome","fontSignature"]
+func equal(_ a: Any?, _ b: Any?) -> Bool {
+    if let x = a as? NSNumber, let y = b as? NSNumber { return abs(x.doubleValue - y.doubleValue) < 0.0001 }
+    return fmt(a) == fmt(b)
+}
 var paramsSame = true
 print("[Params] side=device")
 for k in keys { print("  \(k)=\(fmt(snap[k]))") }
 print("[Params] side=cli")
 for k in keys {
     let a = fmt(snap[k]), b = fmt(mine[k])
-    if a != b { paramsSame = false }
+    if !equal(snap[k], mine[k]) { paramsSame = false }
     print("  \(k)=\(b)\(a == b ? "" : "  != device(\(a))")")
 }
 guard paramsSame else { print("PARAMS MISMATCH"); exit(3) }
 
+// math 守卫：CLI 下 MathAttachment 走占位；出现真 LaTeX 必须退出，不许静默
+func looksLikeLaTeX(_ md: String) -> Bool {
+    guard let re = try? NSRegularExpression(pattern: "\\$[^$\\n]{1,200}\\$") else { return false }
+    let ns = md as NSString
+    for m in re.matches(in: md, range: NSRange(location: 0, length: ns.length)) {
+        let seg = ns.substring(with: m.range)
+        if seg.contains("\\") || seg.contains("^") || seg.contains("_") || seg.contains("{") { return true }
+    }
+    return false
+}
 var outs: [(String, Double)] = []
-var bad = 0; var maxAbs = 0.0; var sumAbs = 0.0
+var bad = 0; var maxAbs = 0.0; var sumAbs = 0.0; var skipped = 0; var deltas: [Double] = []
 MainActor.assumeIsolated {
     for r in rows {
         guard let id = r["id"] as? String, let md = r["markdown"] as? String,
               let expect = r["height"] as? Double else { continue }
+        // 只比引擎测量的文本行；h/f/w 是布局常量行（不经 HeightEngine），单独计数
+        if md.isEmpty { skipped += 1; continue }
+        if looksLikeLaTeX(md) {
+            print("MATH-IN-CLI id=\(id) md=\(String(md.prefix(40)))")
+            exit(4)
+        }
         let attr = AttributedStringFactory.build(markdown: md)
         let h = Double(HeightEngine.height(for: attr, width: CGFloat(width), params: params))
-        let d = abs(h - expect); maxAbs = max(maxAbs, d); sumAbs += d
+        let d = abs(h - expect); maxAbs = max(maxAbs, d); sumAbs += d; deltas.append(h - expect)
         if d > 0.5 {
             bad += 1
             let head = String(md.prefix(40)).replacingOccurrences(of: "\n", with: "⏎")
@@ -65,7 +85,11 @@ MainActor.assumeIsolated {
         outs.append((id, h))
     }
 }
-print(String(format: "rows=%d bad=%d maxAbs=%.2f meanAbs=%.3f paramsSame=%d", rows.count, bad, maxAbs, sumAbs/Double(max(rows.count,1)), paramsSame ? 1 : 0))
+deltas.sort()
+let med = deltas.isEmpty ? 0 : deltas[deltas.count/2]
+let mn = deltas.first ?? 0, mx = deltas.last ?? 0
+print(String(format: "rows=%d measured=%d skippedConstant=%d bad=%d min=%.2f median=%.2f max=%.2f paramsSame=%d",
+             rows.count, deltas.count, skipped, bad, mn, med, mx, paramsSame ? 1 : 0))
 if let d = try? JSONSerialization.data(withJSONObject: outs.map { ["id": $0.0, "height": $0.1] }, options: [.prettyPrinted]) {
     try? d.write(to: URL(fileURLWithPath: "height-out.json"))
 }
