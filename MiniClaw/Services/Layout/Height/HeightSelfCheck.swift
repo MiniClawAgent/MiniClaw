@@ -484,7 +484,7 @@ enum HeightSelfCheck {
             case .wholeMessage:
                 if let md = markdown(item), !md.isEmpty { lastMarkdown[ids[ids.count-1]] = md; attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
                 else { attrs.append(nil); constants.append(48); misses.append((ids.count-1, ids[ids.count-1], "w:")) }
-            case .assistantHeader: attrs.append(nil); constants.append(28)
+            case .assistantHeader: attrs.append(nil); constants.append(26)
             case .assistantFooter: attrs.append(nil); constants.append(23)
             default: attrs.append(nil); constants.append(0)
             }

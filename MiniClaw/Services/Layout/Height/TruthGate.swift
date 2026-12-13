@@ -16,14 +16,18 @@ enum TruthGate {
     /// 在 cell 配置并完成一次布局后调用。
     /// renderH = cell 实际高度 + 内部文本视图“还需要但没拿到”的高度。
     static func check(cell: UICollectionViewCell, indexPath: IndexPath) {
-        guard let table = HeightTableProbe.lastTable,
-              indexPath.item >= 0, indexPath.item < table.count else { return }
+        // 以「布局实际使用的 attributes」为表侧真值：cell 是按它摆放的。
+        // 发布表 lastTable 只作 pubH 参考（今天发现它与 itemAttributes 可能不同源）。
+        guard let cv = cell.superview as? UICollectionView ?? cell.enclosingCollectionView(),
+              let attrs = cv.layoutAttributesForItem(at: indexPath) else { return }
         total += 1
-        let tableH = table.heights[indexPath.item]
-        let key = table.ids[indexPath.item]
+        let tableH = attrs.frame.height
+        let key = (HeightTableProbe.lastTable.flatMap { indexPath.item < $0.count ? $0.ids[indexPath.item] : nil }) ?? String(describing: indexPath.item)
+        let pubH = HeightTableProbe.lastTable.flatMap { indexPath.item < $0.count ? $0.heights[indexPath.item] : nil } ?? -1
         let kind = String(key.prefix(2))
 
         var renderH = cell.bounds.height
+        let attrH = attrs.frame.height
         var needH: CGFloat = -1
         var allocH: CGFloat = -1
         if let tv = firstTextView(in: cell), tv.bounds.width > 1 {
@@ -35,8 +39,8 @@ enum TruthGate {
         let delta = renderH - tableH
         if abs(delta) > 0.5 {
             bad += 1
-            AppLogger.shared.warn(String(format: "[TruthGate] idx=%d key=%@ kind=%@ tableH=%.1f renderH=%.1f Δ=%.1f need=%.1f alloc=%.1f",
-                indexPath.item, String(key.prefix(24)), kind, tableH, renderH, delta, needH, allocH),
+            AppLogger.shared.warn(String(format: "[TruthGate] idx=%d key=%@ kind=%@ tableH=%.1f renderH=%.1f Δ=%.1f frameH=%.1f attrH=%.1f pubH=%.1f need=%.1f alloc=%.1f",
+                indexPath.item, String(key.prefix(24)), kind, tableH, renderH, delta, cell.bounds.height, attrH, pubH, needH, allocH),
                 category: "Height")
         }
         if total % 20 == 0 || abs(delta) > 0.5 {
@@ -48,6 +52,18 @@ enum TruthGate {
         if let tv = view as? MarkdownTextView { return tv }
         for sub in view.subviews {
             if let hit = firstTextView(in: sub) { return hit }
+        }
+        return nil
+    }
+}
+#endif
+#if DEBUG
+private extension UIView {
+    func enclosingCollectionView() -> UICollectionView? {
+        var v: UIView? = superview
+        while let cur = v {
+            if let cv = cur as? UICollectionView { return cv }
+            v = cur.superview
         }
         return nil
     }

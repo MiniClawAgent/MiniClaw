@@ -1692,6 +1692,9 @@ extension MessageCollectionView.Coordinator: MarkdownSource {
     func markdown(messageID: UUID, blockID: UUID) -> String? {
         guard let blk = blockIndex[blockID], blk.kind == .text || blk.kind == .thinking else { return nil }
         let trimmed = blk.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : blk.content
+        if !trimmed.isEmpty { return blk.content }
+        // 渲染用的是 cachedAttributedString；表侧必须同源，否则“表 36 / 屏 200”。
+        let cached = blk.cachedAttributedString?.string.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return cached.isEmpty ? nil : cached
     }
 }
