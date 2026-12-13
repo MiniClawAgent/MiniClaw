@@ -108,7 +108,7 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 该行**已记录**的高度条目（过期也返回：过期只影响"要不要重算"，不影响"能不能用"）。
     /// [H3] 由 Height/MessageListLayout+H3.swift 使用（判定入口需要读当期条目）
     func currentEntry(at index: Int) -> HeightEntry? {
-        nil   // [D · 8b] 旧缓存已删除；高度由 HeightBuilder.stub 提供
+        nil   // [D · 8b] 旧缓存已删除；高度由 HeightTableAsync/HeightEngine 提供
     }
 
     /// 条目内容键是否已过期（= 内容变了、需要重新估算；此时旧高度仍可用）。
@@ -728,7 +728,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // `ContentKeyKind.of(key)`。等价性：`of` 只做 `String(key.prefix(2))` 再查 rawValue，
                 // 故 `"b:"`→.assistantBlock 等四例与原先逐字相同；而 `nil`（键缺失）与"未知前缀"
                 // 都返回 nil，与原先的 `default:` 落点**完全一致**（潜在耦合不变，见该枚举注释）。
-                // [D] 常量表已删除，占位统一走 HeightBuilder.stub（纯函数，可单测）
+                // [D] 常量表已删除，占位常量统一走 HeightBuilderCore.constant(forID:)（纯函数，可单测）
                 // [D1 · 入队①] 没有 store 条目、且 attr 已就绪的可见行 → 入队
                 #if DEBUG
                 if let it = rowItem(at: i) {
@@ -736,7 +736,9 @@ public final class MessageListLayout: UICollectionViewLayout {
                 }
                 #endif
                 // [D1 · C2] 占位改走 HeightEngine.placeholder（只允许偏低，INV-D1）
-                let kindConst = HeightBuilder.stub()   // [D] HeightFallback 已删除
+                // [F59-3] 原 D 阶段桩 HeightBuilder.stub() 恒 44（工具块/附件的通用兜底，非头部/尾部/用户气泡）；
+                // 现改用真实常量来源：h:28 / f:4 / w:48 / 其它 44。
+                let kindConst = HeightBuilderCore.constant(forID: key ?? "")
                 h = HeightEngine.placeholder(minConstant: kindConst,
                                              textLength: key?.count ?? 0,
                                              width: width)

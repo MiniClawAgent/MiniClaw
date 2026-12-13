@@ -796,23 +796,6 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                         // [H1 · 2026-11-28 采样·终态] 流式结束后的实测写入，是 measured_trimmed 档的唯一来源。
                         if let attr = blk.cachedAttributedString, attr.length > 0 {
                         }
-                        // [H1 · 2026-11-28 影子] 新口径旁路：只打日志，不改布局。
-                        // 旧值 = 刚写入的 finalH（legacy 口径），新值 = RowMeasurer（usedRect+inset）。
-                        if let attr = blk.cachedAttributedString {
-                            let key = HeightItemKey(item: "b:\(mid.uuidString):\(bid.uuidString)",
-                                                    widthKey: Int(textWidth.rounded()))
-                            let fp = HeightFingerprint(contentHash: HeightFingerprint.hash(blk.content),
-                                                       layoutSignature: HeightLayoutParams().signature,
-                                                       attachmentShape: "\(msg.attachments.count)")
-                            let reqs = [HeightMeasureRequest(key: key, content: attr, width: textWidth,
-                                                             params: HeightLayoutParams())]
-                            RowMeasurer.measureBatch(reqs) { results in
-                                guard let r = results.first else { return }
-                                HeightDiagnostics.shared.recordShadow(
-                                    key: key, fingerprint: fp,
-                                    old: finalH, new: r.height, isStreaming: false, ms: r.ms)
-                            }
-                        }
                         AppLogger.shared.info(
                             "[Reseed] TAIL-HIT blk=\(bid.uuidString.prefix(8)) cached=\(Int(uH)) measured=\(remeasured.map { String(Int($0)) } ?? "nil") final=\(Int(finalH)) old=\(Int(oldH)) idx=\(j)",
                             category: "ChatList.Heights")
@@ -1054,24 +1037,6 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
                                 category: "Cache", subsystem: "Height")
                         }
                         #endif
-                        // [H1 · 2026-11-28 影子·播种面] 与终态打点同一套口径，扩大样本面：
-                        // 进入会话即可拿到一批 (legacy precalc vs 新口径) 对比，不用等用户逐条发消息。
-                        if let attr = block.cachedAttributedString, attr.length > 0 {
-                            let legacyH = height + SelfSizingCell.assistantBlockVerticalChrome
-                            let skey = HeightItemKey(item: contentKey,
-                                                     widthKey: Int(textWidth.rounded()))
-                            let sfp = HeightFingerprint(contentHash: HeightFingerprint.hash(block.content),
-                                                        layoutSignature: HeightLayoutParams().signature,
-                                                        attachmentShape: "\(msg.attachments.count)")
-                            RowMeasurer.measureBatch([HeightMeasureRequest(key: skey, content: attr,
-                                                                           width: textWidth,
-                                                                           params: HeightLayoutParams())]) { results in
-                                guard let r = results.first else { return }
-                                HeightDiagnostics.shared.recordShadow(key: skey, fingerprint: sfp,
-                                                                      old: legacyH, new: r.height,
-                                                                      isStreaming: false, ms: r.ms)
-                            }
-                        }
                         #if DEBUG
                         if !isReseed,ScrollMetricsRecorder.shared.isEnabled {
                             let c = block.content
