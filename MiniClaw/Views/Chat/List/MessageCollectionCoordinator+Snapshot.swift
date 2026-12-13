@@ -53,6 +53,9 @@ extension MessageCollectionView.Coordinator {
                     HeightKeyGen.blockStateProvider = { [weak self] mid, bid in
                         self?.blockState(messageID: mid, blockID: bid)
                     }
+                    if blockIndex.count > 0 {
+                        layout.requestTableRebuild(reason: "blocks-ready")
+                    }
                     // [H2 · J0b] 非文本行兜底：每行必须有一条记录（engine/prewarm/estimated 皆可），
                     // missing=0 要成为结构保证，而不是靠运气。这里只写常量估计，不做测量。
                     for it in rows {

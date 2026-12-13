@@ -395,6 +395,7 @@ enum HeightSelfCheck {
         return (blk, String(oneLine.prefix(40)))
     }
 
+    nonisolated(unsafe) static var forceRebuild = false
     nonisolated(unsafe) static var missTick = 0
     nonisolated(unsafe) static var missPending = false
 
@@ -455,9 +456,10 @@ enum HeightSelfCheck {
             }
         }
         sig = (sig ^ UInt64(max(width, 0) * 100)) &* 1099511628211
-        if sig == lastSignature, HeightTableProbe.lastTable?.count == items.count {
+        if sig == lastSignature, HeightTableProbe.lastTable?.count == items.count, !forceRebuild {
             return
         }
+        forceRebuild = false
 
         // [F19] 主线程只做快照：attr + 常量；测量交给后台单飞队列（不再阻塞本帧）
         let tSnap = CFAbsoluteTimeGetCurrent()
@@ -485,7 +487,7 @@ enum HeightSelfCheck {
                 if let md = markdown(item), !md.isEmpty { lastMarkdown[ids[ids.count-1]] = md; attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
                 else { attrs.append(nil); constants.append(48); misses.append((ids.count-1, ids[ids.count-1], "w:")) }
             case .assistantHeader: attrs.append(nil); constants.append(26)
-            case .assistantFooter: attrs.append(nil); constants.append(23)
+            case .assistantFooter: attrs.append(nil); constants.append(30)
             default: attrs.append(nil); constants.append(0)
             }
         }

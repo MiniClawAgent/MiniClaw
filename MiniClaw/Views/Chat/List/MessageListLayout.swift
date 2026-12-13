@@ -214,6 +214,17 @@ public final class MessageListLayout: UICollectionViewLayout {
     }
 
 
+    /// 内容/块就绪或 cell 溢出时，强制下一次 prepare 重建表。
+    private static var lastRebuildAt: CFAbsoluteTime = 0
+    func requestTableRebuild(reason: String) {
+        let now = CFAbsoluteTimeGetCurrent()
+        guard now - Self.lastRebuildAt > 0.5 else { return }
+        Self.lastRebuildAt = now
+        HeightSelfCheck.forceRebuild = true
+        AppLogger.shared.warn("[TableRebuild] why=\(reason)", category: "Height")
+        invalidateLayout()
+    }
+
     public var deferSelfSizing: Bool = false
 
     /// [P3b · 2026-11-26 终态权威（按内容键粘住）]

@@ -146,6 +146,8 @@ enum FixtureHarness {
     /// 为什么不读真实配置：重装 App 会丢配置，基线就会假红——2026-11-24 实测踩到。
     static let fixedModelName = "Deepseek V4.1 Flash 1017"
 
+    nonisolated(unsafe) private static var openRetry = 0
+
     static func bootstrap(appState: AppState) {
         guard !bootstrapped else { return }
         bootstrapped = true
@@ -222,11 +224,30 @@ enum FixtureHarness {
                 }
                 return
             }
-            guard let key = cfg.open, let session = resolveSession(key) else {
-                AppLogger.shared.warn("[Fixture] 未打开会话 open=\(cfg.open ?? "-")", category: category)
+            guard let key = cfg.open else { return }
+            if let session = resolveSession(key) {
+                appState.selectedSession = session
+            } else {
+                // 真实会话由 SessionManager 异步载入：轮询最多 2s，成功后补截屏。
+                @MainActor
+                func tryOpen(_ remaining: Int) {
+                    if let s = resolveSession(key) {
+                        appState.selectedSession = s
+                        if let shot = cfg.shot {
+                            let delay = cfg.shotDelay ?? 1.0
+                            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                                captureWindow(reason: shot)
+                            }
+                        }
+                    } else if remaining > 0 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { tryOpen(remaining - 1) }
+                    } else {
+                        AppLogger.shared.warn("[Fixture] 未打开会话 open=\(key)", category: category)
+                    }
+                }
+                tryOpen(20)
                 return
             }
-            appState.selectedSession = session
             if cfg.fakeStream == true {
                 FakeStreamProbe.run()
             }
@@ -293,7 +314,7 @@ enum FixtureHarness {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { captureWindow(reason: "subagent") }
                 }
             }
-            AppLogger.shared.warn("[Fixture] 已打开 sid=\(session.id.uuidString) title=\(session.title) msgs=\(session.messages.count)",
+            AppLogger.shared.warn("[Fixture] 已打开 sid=\(appState.selectedSession?.id.uuidString ?? "-") title=\(appState.selectedSession?.title ?? "-") msgs=\(appState.selectedSession?.messages.count ?? 0)",
                                   category: category)
         }
     }

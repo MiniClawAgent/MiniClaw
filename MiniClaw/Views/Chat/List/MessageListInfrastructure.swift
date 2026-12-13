@@ -1046,6 +1046,15 @@ class SelfSizingCell: UICollectionViewCell {
         // 本式增量恒定 ⇒ 必然收敛。守卫 `contentKey != nil` 防复用态用旧内容实测虚抬。
         let engineMinCell = engineFloor
         let flooredFit = engineMinCell > 0 ? max(clampedFit, engineMinCell) : clampedFit
+        #if DEBUG
+        if flooredFit > layoutAttributes.size.height + 0.5 {
+            AppLogger.shared.warn(String(format: "[Overflow] idx=%d tableH=%.1f wantH=%.1f key=%@",
+                idx, layoutAttributes.size.height, flooredFit, contentKey ?? "nil"), category: "Height")
+            _ = commitHeight(layoutAttributes.size.height, into: attrs)
+            lastCalcH = nil
+            return attrs
+        }
+        #endif
         if flooredFit > clampedFit + 0.5 {
             Self.sizingLogger.info("[PLAF] HOST-FLOOR idx=\(idx) host=\(String(format: "%.1f", clampedFit))→\(String(format: "%.1f", flooredFit)) textH=\(String(format: "%.1f", engineTextHeight)) key=\(contentKey ?? "nil") — 宿主实测低于引擎实测，按同源下限抬高")
         }
