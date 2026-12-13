@@ -347,7 +347,12 @@ enum FixtureHarness {
             return SessionManager.shared.session(id: textOnlySessionID)
         }
         if lower == "thinking-tools" { return SessionManager.shared.session(id: thinkingToolsSessionID) }
-        if let uuid = UUID(uuidString: key) { return SessionManager.shared.session(id: uuid) }
+        if let uuid = UUID(uuidString: key) {
+            if let s = SessionManager.shared.session(id: uuid) { return s }
+            // 真实会话可能尚未载入内存：显式触发一次加载再查（不靠“等它自己载入”）。
+            SessionManager.shared.load()
+            return SessionManager.shared.session(id: uuid)
+        }
         return nil
     }
 

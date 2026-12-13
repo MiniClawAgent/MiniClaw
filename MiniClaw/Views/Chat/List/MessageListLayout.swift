@@ -376,7 +376,6 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// [P3 · 终态首屏必对账] 已对过账的 b: 行内容键。
     /// 语义：每个内容键**允许一次**屏上实测回写；之后重新冻结，避免滚动期反复测量。
     /// 清空时机：宽度变化 / clearHeightCache / 字体切换。
-    private var reconciledKeys: Set<String> = []
 
         // [C2 · 2026-11-24] 此处原有 `#if DEBUG` 的 RewriteP0 观测块（I1 帧和 / I4 底部间隙 /
         // 逐行 plan 采样）。它只在 `.p0-on` 哨兵或环境变量下输出，而 §10 的诊断（RenderHealth）
@@ -702,7 +701,14 @@ public final class MessageListLayout: UICollectionViewLayout {
             var wantKey = "", gotKey = ""
             for i in 0..<itemAttributes.count {
                 let want = contentKey(at: i) ?? HeightKeyGen.text(for: orderedItems[i])
-                if table.ids[i] != want { badIdx = i; wantKey = want; gotKey = table.ids[i]; break }
+                // 键可能带后缀（:字符数/f13.0 等）；身份段（kind:uuid[:uuid]）必须完全一致。
+                func ident(_ k: String) -> String {
+                    let parts = k.split(separator: ":")
+                    var out: [String] = parts.first.map(String.init).map { [$0] } ?? []
+                    for p in parts.dropFirst() where p.count == 36 { out.append(String(p)) }
+                    return out.joined(separator: ":")
+                }
+                if ident(table.ids[i]) != ident(want) { badIdx = i; wantKey = want; gotKey = table.ids[i]; break }
             }
             if let bi = badIdx {
                 AppLogger.shared.warn("[TableKeyMismatch] idx=\(bi) want=\(wantKey.prefix(40)) got=\(gotKey.prefix(40)) — 丢弃该表", category: "Height")
@@ -738,10 +744,8 @@ public final class MessageListLayout: UICollectionViewLayout {
                     guard case let .assistantBlock(mid, bid) = item else { return nil }
                     return provider.blockState(messageID: mid, blockID: bid)
                 },
-                key: { [weak self] item in
-                    guard let self else { return HeightKeyGen.text(for: item) }
-                    if let idx = self.orderedItems.firstIndex(of: item), let k = self.contentKey(at: idx) { return k }
-                    return HeightKeyGen.text(for: item)
+                keys: (0..<orderedItems.count).map { i in
+                    contentKey(at: i) ?? HeightKeyGen.text(for: orderedItems[i])
                 },
                 rebuild: { [weak self] in self?.collectionView?.setNeedsLayout() },
                 actual: { item in
@@ -966,20 +970,18 @@ public final class MessageListLayout: UICollectionViewLayout {
         withOriginalAttributes originalAttributes: UICollectionViewLayoutAttributes
     ) -> Bool {
         let index = preferredAttributes.indexPath.item
+        // [单一权威] 非流式行的高度一律由表决定：拒绝 cell 的 preferred 高度。
+        // cell 的实测只作为「举报」：与表值差 >1 时打 [CellMeasure] 并触发一次去抖重建。
         if Self.plannedHeightsOnlyEnabled, !isStreamingCell(index),
-           let key = contentKey(at: index), key.hasPrefix("b:") {
-            // [2026-11-22 空白修复] 终态块默认恒等（不采信 cell 自适应），但**大幅偏差**必须放行：
-            // 折叠/展开思考、图片异步加载完成等「终态内容尺寸真实变化」会带来 >20pt 的差值，
-            // 若继续拦截，旧高度就成为永久空白（真机实证：思考折叠后影像上方残留 ~90pt）。
-            // 小差值（≤20pt）仍拦截，避免滚动/复用时的高度抖动回潮。
-            // [P3] 首屏必对账：该内容键从未对过账 ⇒ 放行一次，让实测写回布局。
-            if !reconciledKeys.contains(key) { return true }
-            let delta = abs(preferredAttributes.size.height - originalAttributes.size.height)
-            // [P3f 2026-11-23] 20pt 门收紧为 1pt：P3d 之后 delta 已是**真实测量差**，
-            // 保留 20pt 会让 1–20pt 的真实尺寸变化（折叠/图片/公式）永远不纠正。
-            if delta <= 1 {
-                return false
+           let key = contentKey(at: index),
+           let table = HeightTableProbe.lastTable, index < table.count {
+            let cellH = preferredAttributes.size.height
+            let tableH = table.heights[index]
+            if abs(cellH - tableH) > 1 {
+                AppLogger.shared.warn("[CellMeasure] key=\(key.prefix(24)) h=\(String(format: "%.1f", cellH)) table=\(String(format: "%.1f", tableH))", category: "Height")
+                requestTableRebuild(reason: "cell-measure")
             }
+            return false
         }
         let prefH = preferredAttributes.size.height
         let origH = originalAttributes.size.height
@@ -1153,10 +1155,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                 prov: planProv,
                 gen: RenderHealth.shared.currentGeneration,
                 cache: (planProv.contains("unifiedCache") || planProv.contains("memo")) ? "hit" : "miss")
-        }
-        if measuredEntryOK, let firedKey = contentKey(at: index) {
-            // [P3] 标记已对账：同一内容键不再重复测量（滚动期保持冻结）。
-            reconciledKeys.insert(firedKey)
         }
         // [阶段 3] 学习实测 item 高度（流式条目不记：内容仍在增长）。
         if measuredEntryOK, !isStreamingCell(index),
