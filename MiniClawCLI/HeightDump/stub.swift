@@ -2,6 +2,8 @@ import UIKit
 import Foundation
 final class AppLogger {
     static let shared = AppLogger()
+    init() {}
+    init(category: String) {}
     func warn(_ m: String, category: String = "") {}
     func info(_ m: String, category: String = "") {}
     func debug(_ m: String, category: String = "") {}
@@ -21,5 +23,6 @@ final class FontSettings {
 enum SelfSizingCell { static let assistantBlockVerticalChrome: CGFloat = 4 }
 
 
-import UIKit
-let miniClawInlineCodeBackgroundColor = UIColor.secondarySystemBackground
+
+// CLI 编译替身：仅用于类型解析，不参与测量
+final class NoAnimationCollectionView: UICollectionView {}
