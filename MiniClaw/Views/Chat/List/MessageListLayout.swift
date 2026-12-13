@@ -918,7 +918,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // “常量行” = 建表时没有 markdown、只能靠常量/回写值的那一类（tool/附件/头尾）。
                 // Release 也要判定：常量行标记随表带出（HeightSelfCheck 仅 DEBUG 建表时写入）。
                 let isConst = HeightTableProbe.constantKeys.contains(table.ids[index])
-                if isConst, cellH > 4 {
+                if isConst, tableH > 1, cellH > 4 {
                     HeightTableProbe.cellHeights[table.ids[index]] = cellH
                     requestTableRebuild(reason: "cell-measure")
                 }

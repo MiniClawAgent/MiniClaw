@@ -480,10 +480,11 @@ enum HeightSelfCheck {
                     // [2026-12-13] 思考行 = 固定高度指示器（屏上 44pt），内容不进高度。
                     attrs.append(nil); constants.append(44); folded.insert(ids[ids.count-1])
                 } else if st?.kind == "other" {
-                    // 工具/附件等无 markdown 的块：优先用 cell 回写值，否则常量
+                    // 工具块在列表里渲染 EmptyView（折叠成思考后面的圆点）⇒ 行高必须是 0，
+                    // 否则就是“指示器下方一条 36pt 空白”。
                     let k = ids[ids.count-1]
                     attrs.append(nil)
-                    constants.append(HeightTableProbe.cellHeights[k] ?? 36)
+                    constants.append(0)
                     constKeys.insert(k); folded.insert(k)
                 } else if let md = markdown(item) {
                     lastMarkdown[ids[ids.count-1]] = md
