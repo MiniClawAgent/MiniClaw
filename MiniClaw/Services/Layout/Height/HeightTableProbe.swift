@@ -31,4 +31,6 @@ enum HeightTableProbe {
     nonisolated(unsafe) static var attrWrite: [Int: (h: CGFloat, src: String, gen: Int)] = [:]
     /// 表代数：每次 publish/apply 自增，用来判定 attributes 是不是旧表遗留。
     nonisolated(unsafe) static var tableGen = 0
+    /// 最近一次表代数变化的时间（插入期宽容窗口用）。
+    nonisolated(unsafe) static var tableGenAt: CFAbsoluteTime = 0
 }

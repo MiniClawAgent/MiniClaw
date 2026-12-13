@@ -11,6 +11,7 @@ import UIKit
 @MainActor
 enum TruthGate {
     private(set) static var total = 0
+    nonisolated(unsafe) private static var driftTransientLogged = 0
     private(set) static var bad = 0
 
     /// 在 cell 配置并完成一次布局后调用。
@@ -45,9 +46,12 @@ enum TruthGate {
             let w = HeightTableProbe.attrWrite[indexPath.item]
             if let w, w.gen < HeightTableProbe.tableGen {
                 // 属性是上一代表的副本（UICollectionView 缓存），不是第三只手；请求下一次布局刷新。
-                AppLogger.shared.warn(String(format: "[AttrStale] idx=%d attrH=%.1f tableH=%.1f attrGen=%d tableGen=%d src=%@",
-                    indexPath.item, attrs.frame.height, t.heights[indexPath.item], w.gen, HeightTableProbe.tableGen, w.src), category: "Height")
                 cv.setNeedsLayout()
+            } else if CFAbsoluteTimeGetCurrent() - HeightTableProbe.tableGenAt < 0.30 {
+                if driftTransientLogged < 3 {
+                    driftTransientLogged += 1
+                    AppLogger.shared.warn(String(format: "[DriftTransient] idx=%d attrH=%.1f tableH=%.1f gen=%d — 插入期宽容(300ms)", indexPath.item, attrs.frame.height, t.heights[indexPath.item], HeightTableProbe.tableGen), category: "Height")
+                }
             } else {
                 AppLogger.shared.warn(String(format: "[TableDrift] idx=%d attrH=%.1f tableH=%.1f gen=%d key=%@ [AttrWho] src=%@ h=%.1f",
                     indexPath.item, attrs.frame.height, t.heights[indexPath.item], HeightTableProbe.tableGen,
@@ -57,7 +61,9 @@ enum TruthGate {
         let attrH = attrs.frame.height
         var needH: CGFloat = -1
         var allocH: CGFloat = -1
+        var tvW: CGFloat = -1
         if !folded, let tv = firstTextView(in: cell), tv.bounds.width > 1 {
+            tvW = tv.bounds.width
             let need = tv.sizeThatFits(CGSize(width: tv.bounds.width, height: .greatestFiniteMagnitude)).height
             let alloc = tv.bounds.height
             needH = need; allocH = alloc
@@ -67,8 +73,8 @@ enum TruthGate {
         if abs(delta) > 0.5 {
             bad += 1
             let mdLen = HeightSelfCheck.lastMarkdown[keyStr ?? ""]?.count ?? -1
-            AppLogger.shared.warn(String(format: "[TruthGate] idx=%d key=%@ kind=%@ tableH=%.1f renderH=%.1f Δ=%.1f frameH=%.1f attrH=%.1f pubH=%.1f need=%.1f alloc=%.1f mdLen=%d folded=%d",
-                indexPath.item, String(key.prefix(24)), kind, tableH, renderH, delta, cell.bounds.height, attrH, pubH, needH, allocH, mdLen, folded ? 1 : 0),
+            AppLogger.shared.warn(String(format: "[TruthGate] idx=%d key=%@ kind=%@ tableH=%.1f renderH=%.1f Δ=%.1f frameH=%.1f attrH=%.1f pubH=%.1f need=%.1f alloc=%.1f mdLen=%d folded=%d tvW=%.1f",
+                indexPath.item, String(key.prefix(24)), kind, tableH, renderH, delta, cell.bounds.height, attrH, pubH, needH, allocH, mdLen, folded ? 1 : 0, tvW),
                 category: "Height")
         }
         if total % 20 == 0 || abs(delta) > 0.5 {

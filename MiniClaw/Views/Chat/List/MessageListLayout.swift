@@ -430,14 +430,10 @@ public final class MessageListLayout: UICollectionViewLayout {
             if abs(newH - oldH) > 0.001 { deltaSum += newH - oldH }
             itemAttributes[i].frame.size.height = newH
             HeightTableProbe.attrWrite[i] = (newH, "publish", HeightTableProbe.tableGen)
-            #if DEBUG
-            if abs(newH - oldH) > 0.5 {
-                AppLogger.shared.warn(String(format: "[AttrWrite] where=table i=%d h=%.1f gen=%d", i, newH, HeightTableProbe.tableGen), category: "Height")
-            }
-            #endif
         }
         heightDeltaSincePrepare += deltaSum
         HeightTableProbe.tableGen += 1
+        HeightTableProbe.tableGenAt = CFAbsoluteTimeGetCurrent()
         #if DEBUG
         DispatchQueue.main.async { [weak self] in
             guard let self, let cv = self.collectionView else { return }
@@ -736,11 +732,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                 let oldH = itemAttributes[i].frame.height
                 itemAttributes[i].frame.size.height = table.heights[i]
                 HeightTableProbe.attrWrite[i] = (table.heights[i], "prepare", HeightTableProbe.tableGen)
-                #if DEBUG
-                if abs(table.heights[i] - oldH) > 0.5 {
-                    AppLogger.shared.warn(String(format: "[AttrWrite] where=prepare i=%d h=%.1f gen=%d", i, table.heights[i], HeightTableProbe.tableGen), category: "Height")
-                }
-                #endif
                 ty += table.heights[i]
                 if i + 1 < table.count { ty += 6 }
             }
@@ -821,80 +812,6 @@ public final class MessageListLayout: UICollectionViewLayout {
             AppLogger.shared.debug("[prepare] #\(Self.prepareCallCount) \(String(format: "%.1f", elapsed))ms items=\(itemCount) totalH=\(String(format: "%.0f", totalHeight)) cacheHits=\(self.orderedItems.count)", category: "ChatList.Stall")
         }
     }
-    #if DEBUG
-    /// [治本·步1] 不变式「播种 ≤ 真值」的违约聚合（只观测）。
-    /// key = 种子值（四舍五入到整数），value = (次数, 最坏 pref, 一条 src 样本)。
-    /// **按生产者聚合**（不是按种子值）：这样"改哪一份实现"才有答案。
-    /// 值 = (次数, 最坏真值, 该生产者产出的种子值集合, 来源标签)。
-    private static var seedViolations: [String: (n: Int,worstPref: CGFloat,seeds: Set<Int>,src: String)] = [:]
-    private static var seedViolationLastLogAt: CFAbsoluteTime = 0
-    private static var seedViolationTotal = 0
-    /// [第三刀前置] 固定形状行的成型构成对照（只观测）。
-    private static var fixedRowSamples: [String: (orig: CGFloat,pref: CGFloat,entryH: CGFloat,producer: String)] = [:]
-    private static var fixedRowLastLogAt: CFAbsoluteTime = 0
-    /// [2026-09-17] 追加 `entryH` = **条目里实际写入的值**。动机：M24 首轮机显示 footer
-    /// `播种18.0 / PLAF成型16.3`，而 `estimateItemHeight` 的 `.assistantFooter` 分支**返回的是 4**
-    /// ⇒ 帧（`origH`）与条目（`e.height`）**不是同一个来源**。不打出 `entryH` 就无法判断
-    /// "18 是谁写的"，也就无法确定该改哪一行（否则又是一次按标签改错地方）。
-    static func noteFixedRowBreakdown(kind: String,orig: CGFloat,pref: CGFloat,
-                                      entryH: CGFloat,producer: String) {
-        fixedRowSamples[kind] = (orig,pref,entryH,producer)
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now-fixedRowLastLogAt >= 5.0 else { return }
-        fixedRowLastLogAt = now
-        let captionH = UIFont.preferredFont(forTextStyle: .caption1).lineHeight
-        let bodyH = UIFont.preferredFont(forTextStyle: .body).lineHeight
-        let captionScaled = FontSettings.shared.scaledMessage(captionH)
-        let body = fixedRowSamples.sorted { $0.key < $1.key }.map { k,v in
-            "\(k) 帧\(String(format: "%.1f", v.orig)) / 条目\(String(format: "%.1f", v.entryH)) / PLAF成型\(String(format: "%.1f", v.pref)) src=\(v.producer)"
-        }.joined(separator: " | ")
-        AppLogger.shared.warn("[Stage0][M24] 固定形状行成型对照 ‖ caption行高=\(String(format: "%.2f", captionH)) 缩放后=\(String(format: "%.2f", captionScaled)) caption+2=\(String(format: "%.2f", captionScaled+2)) body行高=\(String(format: "%.2f", bodyH)) ‖ \(body) — 用来判「推导式该由哪几项构成」，避免把 16.3 写成新的字面量", category: "ChatList.CellMetrics")
-    }
-    /// [判据修正 2] `pref ≈ 0`（PLAF 返回 0 高度）的计数：与"播种偏高""测量偏矮"是**三个**缺陷。
-    private static var zeroPrefTotal = 0
-    private static var zeroPrefByProducer: [String: Int] = [:]
-    private static var zeroPrefLastLogAt: CFAbsoluteTime = 0
-    static func noteZeroPreferredHeight(producer: String,orig: CGFloat) {
-        zeroPrefTotal &+= 1
-        zeroPrefByProducer[producer,default: 0] &+= 1
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now-zeroPrefLastLogAt >= 5.0 else { return }
-        zeroPrefLastLogAt = now
-        let body = zeroPrefByProducer.sorted { $0.value > $1.value }.prefix(6)
-            .map { "\($0.key) n=\($0.value)" }.joined(separator: " | ")
-        AppLogger.shared.warn("[Stage0][M23] ⚠️ PLAF 返回 0 高度（会先塌成 0 再长回）：共\(zeroPrefTotal)次 ‖ \(body) — 与「播种偏高」「测量偏矮」分开记账", category: "ChatList.CellMetrics")
-    }
-    /// [判据修正] "声明了固定高度的类型被测量压低"的计数（与"播种偏高"是**两个**缺陷）。
-    private static var authoredUnderTotal = 0
-    private static var authoredUnderWorst: [String: CGFloat] = [:]
-    private static var authoredUnderLastLogAt: CFAbsoluteTime = 0
-    static func noteAuthoredUnderMeasurement(producer: String,declared: CGFloat,measured: CGFloat) {
-        authoredUnderTotal &+= 1
-        let gap = declared-measured
-        if gap > (authoredUnderWorst[producer] ?? 0) { authoredUnderWorst[producer] = gap }
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now-authoredUnderLastLogAt >= 5.0 else { return }
-        authoredUnderLastLogAt = now
-        let body = authoredUnderWorst.sorted { $0.value > $1.value }.prefix(6)
-            .map { "\($0.key) 最坏低\(String(format: "%.1f", $0.value))pt" }.joined(separator: " | ")
-        AppLogger.shared.warn("[Stage0][M22] ⚠️ **测量低于类型声明高度**（会裁切固定高度视图）：共\(authoredUnderTotal)次 ‖ \(body) — 与「播种偏高」是两个缺陷，分开记账", category: "ChatList.CellMetrics")
-    }
-    static func noteSeedViolation(seed: CGFloat,entryH: CGFloat,pref: CGFloat,producer: String) {
-        var v = seedViolations[producer] ?? (0,pref,[],producer)
-        v.n &+= 1
-        if pref < v.worstPref { v.worstPref = pref }
-        v.seeds.insert(Int(seed.rounded()))
-        seedViolations[producer] = v
-        seedViolationTotal &+= 1
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now-seedViolationLastLogAt >= 5.0 else { return }
-        seedViolationLastLogAt = now
-        let body = seedViolations.sorted { $0.value.n > $1.value.n }.prefix(8).map { k,v in
-            "\(k) 帧种子\(v.seeds.sorted())→最坏真值\(String(format: "%.1f", v.worstPref)) n=\(v.n)"
-        }.joined(separator: " | ")
-        AppLogger.shared.warn("[Stage0][M21] ⚠️ 播种高于真值的违约：共\(seedViolationTotal)次（**按生产者**） ‖ \(body)", category: "ChatList.CellMetrics")
-    }
-    #endif
 
     private static var prepareCallCount: Int = 0
 
@@ -979,13 +896,6 @@ public final class MessageListLayout: UICollectionViewLayout {
 
 
 
-    #if DEBUG
-    /// [Stage 0 · M10] 拖动期收缩绕过闸门的计数（见 `shouldInvalidateLayout` 内的说明）。
-    /// 只读观测状态，不参与任何判定。
-    private static var gateBypassKeyStaleCount = 0
-    private static var gateBypassNoEntryCount = 0
-    private static var gateBypassLastLogAt: CFAbsoluteTime = 0
-    #endif
 
 
     public override func shouldInvalidateLayout(
@@ -996,14 +906,13 @@ public final class MessageListLayout: UICollectionViewLayout {
         // [单一权威] 非流式行的高度一律由表决定：拒绝 cell 的 preferred 高度。
         // cell 的实测只作为「举报」：与表值差 >1 时打 [CellMeasure] 并触发一次去抖重建。
         if Self.plannedHeightsOnlyEnabled, !isStreamingCell(index),
-           let key = contentKey(at: index),
            let table = HeightTableProbe.lastTable, index < table.count {
+            let key = contentKey(at: index) ?? table.ids[index]
             let cellH = preferredAttributes.size.height
             let tableH = table.heights[index]
             if abs(cellH - tableH) > 1 {
                 // “常量行” = 建表时没有 markdown、只能靠常量/回写值的那一类（tool/附件/头尾）。
                 let isConst = HeightSelfCheck.lastMarkdown[table.ids[index]] == nil
-                AppLogger.shared.warn("[CellMeasure] key=\(key.prefix(24)) h=\(String(format: "%.1f", cellH)) table=\(String(format: "%.1f", tableH)) const=\(isConst ? 1 : 0)", category: "Height")
                 if isConst, cellH > 4 {
                     HeightTableProbe.cellHeights[table.ids[index]] = cellH
                     requestTableRebuild(reason: "cell-measure")
@@ -1014,53 +923,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         let prefH = preferredAttributes.size.height
         let origH = originalAttributes.size.height
 
-        #if DEBUG
-        // [治本·第三刀前置 2026-09-17] **固定形状行（header `h:` / footer `f:`）的成型构成对照**。
-        //
-        // 为什么必须先测：M21 的首名是 `种子[18,28]→真值16.3`（footer 给 18 / header 给 28）。
-        // "把 18/28 改成 16" 就是 S5 反例库 #1 那条补丁；正确做法是**从视图自己用的度量推导**。
-        // 但推导式里"哪几项真实参与了成型"尚未判清：`Text("replying").font(.caption)` +
-        // `.padding(.top,2)` 的算术给 ≈18，而实测真值是 16.3 ⇒ **推出来的值仍高于真值**。
-        // 到底是 caption 的实际行高不同、还是 padding 未计入、抑或成型另有来源 —— 需要三条并排才判得清。
-        // 本探针把三者放在同一行：实测成型高 / caption 行高 / caption+2 推算值（外加种子，便于对照）。
-        if let key = contentKey(at: index),key.hasPrefix("h:") || key.hasPrefix("f:"),
-           let e = currentEntry(at: index),e.source != .measured,origH > 1 {
-            Self.noteFixedRowBreakdown(kind: key.hasPrefix("h:") ? "h(header)" : "f(footer)",
-                                       orig: origH,pref: prefH,entryH: e.height,
-                                       producer: e.provenance ?? e.source.rawValue)
-        }
-        // [治本·步1 2026-09-17] **不变式「播种 ≤ 真值」的违约观测**（只观测）。
-        //
-        // 为什么需要它：流式期空白的机制是「帧偏高 ∧ 收缩被延后」。而"偏高"有两种可能：
-        //   ① **播种偏高**（帧来自错误的估算）⇒ 该改播种；
-        //   ② **测量偏矮**（`pref` 本身不对）⇒ 改播种就是错的方向，越改越糟。
-        // 二者在旧日志里**无法区分**（`[DeferShrink]` 只有 orig/pref）。所以先把它们分开：
-        // 按**种子值**（= `origH`，每个 kind 的种子值不同 ⇒ 可反推族）聚合，并同时记录
-        // `pref`，从而一眼看出"是种子大了"还是"测量小了"。
-        //
-        // ⚠️ 已发生的教训：我一开始判定"胶囊播种 36 偏高、真值 26"，
-        // 而原胶囊视图里写的是 `.frame(height: 36)` ⇒ **36 才是权威值，26 是测量偏矮**
-        //（该胶囊已在 B3 按 §11-2 删除；这条教训仍成立，故保留原文语境）。
-        // 若照原方案把种子改成 26，就是主动把种子压到视图声明高度之下（S5 反例库 #1 的补丁）。
-        // 这枚探针就是为了让"谁对"先有数据、再动手。
-        if let e = currentEntry(at: index),e.source != .measured,origH > 1,
-           prefH < origH-0.5 {
-            let producer = e.provenance ?? "unknown(\(e.source.rawValue))"
-            if prefH <= 1 {
-                // [判据修正 2026-09-17 第二次] `pref ≈ 0` = **PLAF 返回了 0 高度**，那是**另一个缺陷**
-                //（cell 尚未承载内容就被问成型高度，或成型测量真的返回 0），不是"播种偏高"。
-                // 首轮机它占了 32/43 = 74% 的账面，把真 offender 挤到了看不见 —— 故必须单列。
-                Self.noteZeroPreferredHeight(producer: producer,orig: origH)
-            } else if producer.hasPrefix("authored#") {
-                // [判据修正 2026-09-17] 对"高度由视图声明"的类型，`pref` **不是真值** ——
-                // 真值就是声明值本身。此时 `pref < orig` 反映的是**测量偏矮**（会把胶囊裁掉），
-                // 是**另一个缺陷**，必须单列，不能混进"播种偏高"的账里（否则读数是假的）。
-                Self.noteAuthoredUnderMeasurement(producer: producer,declared: origH,measured: prefH)
-            } else {
-                Self.noteSeedViolation(seed: origH,entryH: e.height,pref: prefH,producer: producer)
-            }
-        }
-        #endif
 
         if deferSelfSizing {
             // [2026-09-12 抖动根因·闸门语义修正] 原先只把 `source == .measured` 视为「已缓存」，
@@ -1071,36 +933,6 @@ public final class MessageListLayout: UICollectionViewLayout {
             // 判据改为「**任何已有条目**都算已缓存」：延后机制的目的就是「手势期间不改几何」，
             // 与条目来源无关；解冻后由 `applyDeferredHeights` 原子应用并做 offset 锚定。
             let hasCached = currentEntry(at: index) != nil
-            #if DEBUG
-            // [Stage 0 · M10] **收缩闸门「有效性 vs 保护性」错位探测**（只观测，不改变任何返回值）。
-            //
-            // 机制：`currentEntry(at:)` 是**有效性**判据（条目键 == 当前内容键），却被 `hasCached`
-            // 当作**保护性**判据用。而 `setContentKey(_:at:)` 只写 `contentKeyByIndex`、
-            // **不同步** `currentEntry(at: index).key`；它的两个调用点之一是
-            // `MessageCollectionView.swift:444`（`configureCell` 路径）。于是：
-            //   拖动 → 新 cell 进视口 / 流式块内容变化 → configureCell → setContentKey(新键)
-            //   → heightEntries[i] 仍是旧键 → currentEntry 返回 nil → hasCached=false
-            //   → 本闸门整块被跳过 → 返回 mustInvalidate → **拖动期真实收缩**（正是它要防的事）。
-            // 上方 :395-401 的注释显示该闸门曾因同类事故被加宽过一次（`.measured`-only → 任何条目），
-            // 但那次加宽**救不了 `currentEntry` 自己返回 nil 的情形** ⇒ 修正不完整。
-            //
-            // `keyStale` = 有条目但键过期（闸门本该保护却跳过）；
-            // `noEntry`  = 连条目都没有（`prepare()` 不写条目，只有 4 个 setEntry 写入口）。
-            if !hasCached, prefH < origH - 0.5 {
-                if currentEntry(at: index) != nil {
-                    Self.gateBypassKeyStaleCount &+= 1
-                } else {
-                    Self.gateBypassNoEntryCount &+= 1
-                }
-                let nowTs = CFAbsoluteTimeGetCurrent()
-                if nowTs - Self.gateBypassLastLogAt >= 1.0 {
-                    Self.gateBypassLastLogAt = nowTs
-                    AppLogger.shared.warning(
-                        "[Stage0][M10] 拖动期收缩绕过闸门 keyStale=\(Self.gateBypassKeyStaleCount) noEntry=\(Self.gateBypassNoEntryCount) idx=\(index) orig=\(String(format: "%.1f", origH))→pref=\(String(format: "%.1f", prefH)) delta=\(String(format: "%+.1f", prefH-origH)) key=\(contentKey(at: index) ?? "nil") entryKey=\(currentEntry(at: index)?.key ?? "nil") — hasCached=false 致 deferSelfSizing 保护被跳过",
-                        category: "ChatList.CellMetrics")
-                }
-            }
-            #endif
             if hasCached {
                 if prefH <= origH+0.5 {
                     if abs(prefH-origH)>0.5 {
@@ -1561,201 +1393,6 @@ public final class MessageListLayout: UICollectionViewLayout {
 
 // MARK: - In-memory scroll diagnostics ring buffer
 
-#if DEBUG
-/// scroll — per-frame contentOffset/contentSize sample (a=offset, b=csHeight)
-/// measure — every SelfSizingCell self-size (a=est, b=fit)
-/// inv — every invalidationContext height correction (a=old, b=new)
-/// flush — each deferred height applied at settle (a=old, b=new)
-/// settle — settle anchor shift (a=screenDelta)
-/// prepare — full layout re-flow (a=itemCount, b=totalHeight)
-/// [并发] 内部状态（环形缓冲 + head/count）全部由 `lock`（NSLock）保护，`isEnabled` 是纯 Bool
-/// 热路径读（最坏情况漏记/多记一条，对诊断无影响）⇒ 用 `@unchecked Sendable` 标注。
-/// 此前因为工程从未定义 `DEBUG`，这个类型从未参与编译，故 Swift 6 的并发检查也从未跑到它。
-final class ScrollMetricsRecorder: @unchecked Sendable {
-    static let shared = ScrollMetricsRecorder()
-
-    private(set) var isEnabled = false
-
-    func setEnabled(_ on: Bool) {
-        lock.lock()
-        isEnabled = on
-        if !on { head = 0; count = 0 }
-        lock.unlock()
-    }
-
-    struct Event {
-        let t: Double // CACurrentMediaTime
-        let kind: String
-        let idx: Int
-        let a: Double
-        let b: Double
-        let key: String // content key prefix ("b:", "w:", "f:", "h:") or ""
-        let src: String // estimate source (pre/est/cache/def) or phase tag
-        let pos: String // above/inside/below viewport, or scroll phase
-        let offset: Double // contentOffset.y at event time
-        let note: String
-        let tag: String // stable content-hash cell identity — survives
-    }
-
-    private var buf: [Event?]
-    private var head = 0 // next write slot
-    private var count = 0
-    private let capacity = 20000
-    private let lock = NSLock()
-
-    private init() {
-        buf = Array(repeating: nil,count: capacity)
-    }
-
-    /// [2026-09-12] 一次性哨兵检查标志。
-    ///
-    /// 为什么放在 `record` 里：先前把它挂在「场景相位变化」与「进入会话（attach）」两处，
-    /// 真机两次都**一条日志都没有** —— 相位回调对初始值不触发，而 `attach` 已不是活路径。
-    /// 改挂在这里：**只要发生任何一次记录尝试，就必然检查一次**，且不依赖任何生命周期钩子。
-    /// `isEnabled` 为 false 时 record 每帧都会走到这里，所以必须用标志位保证只做一次文件 stat。
-    private var sentinelChecked = false
-
-    /// [2026-09-13 P0 降噪] 把「一次性哨兵检查」抽成方法：既供本类 `record`，
-    /// 也供**不走 record 的热路径探针**（`traceSet`/`tracePLAF`）复用同一个开关。
-    /// 若各写一份，那些探针会永远等不到开关（`refreshFromSentinel` 原本只在 `record` 里跑）。
-    /// 仍然只做**一次**文件 stat（`sentinelChecked` 标志），此后热路径只剩一次 Bool 读。
-    func ensureEnabledChecked() {
-        if !sentinelChecked {
-            sentinelChecked = true
-            refreshFromSentinel()
-        }
-    }
-
-    func record(kind: String,idx: Int = -1,a: Double = 0,b: Double = 0,
-                key: String = "", src: String = "", pos: String = "",
-                offset: Double = 0, note: String = "", tag: String = "") {
-        ensureEnabledChecked()
-        guard isEnabled else { return }
-        let e = Event(t: CACurrentMediaTime(),kind: kind,idx: idx,a: a,b: b,
-                      key: key,src: src,pos: pos,offset: offset,note: note,tag: tag)
-        lock.lock()
-        buf[head] = e
-        head = (head+1)%capacity
-        if count<capacity { count += 1 }
-        lock.unlock()
-    }
-
-    func snapshot(clear: Bool) -> [[String: Any]] {
-        lock.lock()
-        var events: [Event] = []
-        events.reserveCapacity(count)
-        let start = (head-count+capacity)%capacity
-        for i in 0..<count {
-            if let e = buf[(start+i)%capacity] { events.append(e) }
-        }
-        if clear {
-            buf = Array(repeating: nil,count: capacity)
-            head = 0
-            count = 0
-        }
-        lock.unlock()
-        return events.map { e in
-            [
-                "t": (e.t*1000).rounded()/1000,
-                "kind": e.kind, "idx": e.idx,
-                "a": (e.a*10).rounded()/10, "b": (e.b*10).rounded()/10,
-                "key": e.key, "src": e.src, "pos": e.pos,
-                "offset": (e.offset*10).rounded()/10, "note": e.note,
-                "tag": e.tag,
-            ]
-        }
-    }
-    /// [2026-09-12 出口] 把环内事件整体落盘为 JSON —— 让「滑一次 → 取全量」取代
-    /// 「加探针 → 装机 → 人肉 grep 日志」。落盘位置与 AppLogger 同目录
-    /// （`<miniClawRoot>/logs/scroll-metrics.json`），文件名固定、每次覆盖。
-    ///
-    /// 只读：`snapshot(clear: false)` 不清环，故可反复落盘。
-    @discardableResult
-    func dumpToFile() -> URL? {
-        let events = snapshot(clear: false)
-        guard !events.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: events, options: [.prettyPrinted])
-        else { return nil }
-        let dir = FileSystemManager.shared.miniClawRoot.appendingPathComponent("logs", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("scroll-metrics.json")
-        let wrote = (try? data.write(to: url, options: .atomic)) != nil
-        // [2026-09-12] 落盘之外**同时把分析结论写进主日志**：真机 `devicectl copy from` 对这份
-        // JSON 会报 `Failed to retrieve the file node`（同一目录的主日志却能正常拉取），
-        // 若结论只留在文件里就等于拿不到。分析器是纯函数，这里直接跑，把 kind 直方图与发现项打进日志。
-        var byKind: [String: Int] = [:]
-        for e in events { byKind[(e["kind"] as? String) ?? "?", default: 0] += 1 }
-        let hist = byKind.sorted { $0.value > $1.value }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
-        AppLogger.shared.info("[ScrollMetrics] dump n=\(events.count) wrote=\(wrote ? 1 : 0) \(hist)",
-                              category: "ChatList.CellMetrics")
-        let findings = ScrollMetricsAnalyzer.analyze(events: events)
-        AppLogger.shared.info("[ScrollMetrics] findings=\(findings.count) kinds=\(Set(findings.map(\.kind)).sorted().joined(separator: ","))",
-                              category: "ChatList.CellMetrics")
-        for f in findings.prefix(24) {
-            AppLogger.shared.info("[ScrollMetrics] \(f.kind): \(f.detail)", category: "ChatList.CellMetrics")
-        }
-        return wrote ? url : nil
-    }
-
-    /// [2026-09-12 开关] 容器内存在 `logs/.scroll-metrics-on` 时启用录制，文件消失即停。
-    ///
-    /// 用**哨兵文件**而不是 UI 或启动参数：真机上 `devicectl copy to` 即可开关，
-    /// 不需要为它加任何界面；哨兵不存在时录制保持关闭，热路径只剩 `guard isEnabled`
-    /// 一次 Bool 读（与改动前一致，故不影响性能与现有行为）。
-    /// 哨兵最长有效期（秒）。见 `refreshFromSentinel` 的「可关闭化」说明。
-    /// [降噪 2026-09-17] **72h → 2h**：真机实测这个开关被遗留了 25 小时（`age=25h` < 72h ⇒
-    /// 一直"合法地"开着），期间 `[PLAF]`/`[PLAF-SET]` 按 cell×pass 打点，单轮 1864 行（占日志 30%）。
-    /// 72h 的调试开关**等于没有过期机制**。诊断窗按"一次会话"计，2h 足够；要更久就重新放一次哨兵
-    /// （`copy to` 会刷新 mtime，语义即"再续 2 小时"）。
-    static let sentinelTTL: TimeInterval = 2 * 3600
-
-    /// [2026-09-14 可关闭化] 实测发现 **`devicectl` 没有删除文件的能力**（只有 `copy to` / `copy from`）
-    /// —— 于是"存在即开启"的判据意味着**一旦放上去就关不掉**，只能靠重装 App。
-    /// 而它 gate 的 `[PLAF]`/`[PLAF-SET]`/`[JITTER]` 是高度热路径探针（实测占单日日志 1.1k 行），
-    /// 忘掉一次就把日志长期放大 —— 与"减少日志"直接冲突。故补两条关闭途径：
-    ///   ① **内容写 `off`**：`devicectl copy to` 覆盖同一路径即可关（不需要删除）；
-    ///   ② **自动过期**（`sentinelTTL`，默认 72h）：重新 `copy to` 一次即刷新有效期。
-    /// 日志里新增 `why=` 字段说明本次为何开/关，避免"到底哪条判据生效"再次要靠猜。
-    func refreshFromSentinel() {
-        let sentinel = FileSystemManager.shared.miniClawRoot
-            .appendingPathComponent("logs", isDirectory: true)
-            .appendingPathComponent(".scroll-metrics-on")
-        let fm = FileManager.default
-        var on = fm.fileExists(atPath: sentinel.path)
-        var why = on ? "present" : "absent"
-        if on {
-            let mtime = (try? fm.attributesOfItem(atPath: sentinel.path))?[.modificationDate] as? Date
-            let age = Date().timeIntervalSince(mtime ?? .distantPast)
-            let cmd = ((try? String(contentsOf: sentinel,encoding: .utf8)) ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if cmd == "off" {
-                on = false
-                why = "content=off"
-            } else if age > Self.sentinelTTL {
-                on = false
-                why = "EXPIRED age=\(Int(age/3600))h>\(Int(Self.sentinelTTL/3600))h"
-            } else {
-                why = "age=\(Int(age/3600))h\(cmd.isEmpty ? "" : " content=\(cmd)")"
-            }
-        }
-        // [2026-09-12] 每次调用都留证据（相位变化很少，一次会话几行）。原先只在状态变化时打，
-        // 于是「文件没找到」与「函数没被调用」两种情况都表现为**没有任何日志**，无法区分 ——
-        // 这正是上次导出拿不到数据却查不出原因的地方。这里把 on / isEnabled / 判定理由 /
-        // 解析出的路径全部打出，一眼可对照文件到底该放哪。
-        // [降噪修正 2026-09-17] 原先本行在 `setEnabled` **之前**打印 ⇒ 真机出现
-        // `哨兵 on=1 isEnabled=0` 这种自相矛盾的行（读的是**赋值前**的旧值）。
-        // 改为先应用再打印，且**只在状态真的变化时**才打（本行不需要每次调用都留证据：
-        // `ensureEnabledChecked` 保证每进程只跑一次，而"没跑"与"没找到"已由本行的存在本身区分）。
-        if on != isEnabled {
-            setEnabled(on)
-            AppLogger.shared.info(
-                "[ScrollMetrics] 哨兵 on=\(on ? 1 : 0) → isEnabled=\(isEnabled ? 1 : 0) why=\(why) root=\(FileSystemManager.shared.miniClawRoot.path)",
-                category: "ChatList.CellMetrics")
-        }
-    }
-}
-
-#endif
 
 /// 滚动抖动分析器：**纯函数**，输入 = `ScrollMetricsRecorder` 落盘的 JSON 事件数组，
 /// 输出 = 发现项。让「抖」从肉眼判断变成可断言的结果 —— 取一次导出即可回归。
