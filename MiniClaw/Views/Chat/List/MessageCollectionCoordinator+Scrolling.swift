@@ -1277,3 +1277,14 @@ extension MessageCollectionView.Coordinator {
 // 证据：唯一入口 `runStage0HarnessOnce()` 全库零调用（`git grep -n runStage0HarnessOnce` 只命中
 // 定义处；调用点在 2026-09-17 已注释掉）。它替代不了真实拖动（不置 isTracking/isDragging），
 // 留着只会在有人手动调用时把用户视口滚走。
+
+
+#if DEBUG
+extension MessageCollectionView.Coordinator {
+    /// [TruthGate] willDisplay 时 cell 已配置完成、frame 由布局确定：唯一可比的时刻。
+    @objc(collectionView:willDisplayCell:forItemAtIndexPath:)
+    public func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        TruthGate.check(cell: cell, indexPath: indexPath)
+    }
+}
+#endif

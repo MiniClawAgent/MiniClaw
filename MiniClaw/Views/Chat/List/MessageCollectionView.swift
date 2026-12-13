@@ -680,13 +680,7 @@ extension MessageCollectionView {
                 layout.applyIfAllowed(est, source: .estimated, provenance: "est.estimateItemHeight(滚动路径)",at: indexPath.item)
             }
         
-            #if DEBUG
-            // [TruthGate] configure 时 cell.frame 仍是复用前的旧值；等下一 runloop 布局落地后再量。
-            DispatchQueue.main.async { [weak cell] in
-                guard let cell, cell.window != nil else { return }
-                TruthGate.check(cell: cell, indexPath: indexPath)
-            }
-            #endif
+
 }
 
         var bridgeSheetSubs: [UUID: AnyCancellable] = [:]

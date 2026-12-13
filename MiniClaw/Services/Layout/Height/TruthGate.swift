@@ -18,10 +18,10 @@ enum TruthGate {
     static func check(cell: UICollectionViewCell, indexPath: IndexPath) {
         // 以「布局实际使用的 attributes」为表侧真值：cell 是按它摆放的。
         // 发布表 lastTable 只作 pubH 参考（今天发现它与 itemAttributes 可能不同源）。
-        guard let cv = cell.enclosingCollectionView(),
-              let liveIP = cv.indexPath(for: cell),
-              let attrs = cv.layoutAttributesForItem(at: liveIP) else { return }
-        let indexPath = liveIP
+        guard let cv = cell.enclosingCollectionView() ?? HeightTableProbe.collectionView,
+              let attrs = cv.layoutAttributesForItem(at: indexPath) else {
+            return
+        }
         total += 1
         let tableH = attrs.frame.height
         let key = (HeightTableProbe.lastTable.flatMap { indexPath.item < $0.count ? $0.ids[indexPath.item] : nil }) ?? String(describing: indexPath.item)
