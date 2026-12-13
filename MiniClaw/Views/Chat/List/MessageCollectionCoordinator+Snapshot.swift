@@ -79,12 +79,7 @@ extension MessageCollectionView.Coordinator {
 
         func applySnapshot(messages rawMessages: [RenderMessage], caller: String = "?") {
             // [H2.5 诊断] 播种入口是否被执行、被哪个守卫挡掉
-            #if DEBUG
-            #endif
             guard let vm,!vm.isLoadingSession else {
-                #if DEBUG
-                AppLogger.shared.info("[Snapshot] exit-at=L83", category: "Cache", subsystem: "Height")
-                #endif
                 return
             }
 
@@ -105,9 +100,6 @@ extension MessageCollectionView.Coordinator {
                         guard let cv = self.viewController?.collectionView,
                               let layout = cv.collectionViewLayout as? MessageListLayout else {
                             alog.warning("[AttachmentSize] infra missing")
-                            #if DEBUG
-                            AppLogger.shared.info("[Snapshot] exit-at=L103", category: "Cache", subsystem: "Height")
-                            #endif
                             return
                         }
                         // [2026-09-13 「带图片回复上滑跳位」修复·诊断] 本 handler 是**唯一**会对
@@ -207,25 +199,16 @@ extension MessageCollectionView.Coordinator {
                         let tlog = AppLogger(category: "ChatList.Collapse")
                         guard let self else {
                             tlog.warning("[Collapse] sink fired but self gone")
-                            #if DEBUG
-                            AppLogger.shared.info("[Snapshot] exit-at=L202", category: "Cache", subsystem: "Height")
-                            #endif
                             return
                         }
                         guard let blockId = notification.object as? UUID else {
                             tlog.warning("[Collapse] notif object not UUID: \(String(describing: notification.object))")
-                            #if DEBUG
-                            AppLogger.shared.info("[Snapshot] exit-at=L206", category: "Cache", subsystem: "Height")
-                            #endif
                             return
                         }
                         guard let cv = self.viewController?.collectionView,
                               let layout = cv.collectionViewLayout as? MessageListLayout,
                               let snapshot = self.dataSource?.snapshot() else {
                             tlog.warning("[Collapse] block=\(blockId.uuidString.prefix(8)) infra missing: cv=\(self.viewController?.collectionView != nil) ds=\(self.dataSource != nil)")
-                            #if DEBUG
-                            AppLogger.shared.info("[Snapshot] exit-at=L212", category: "Cache", subsystem: "Height")
-                            #endif
                             return
                         }
                         // The layout-side
@@ -516,11 +499,6 @@ extension MessageCollectionView.Coordinator {
                     }
                 }
                 syncScrollFlags()
-                #if DEBUG
-                // [T1 验证基建] 夹具：进入会话后按哨兵把视口**精确**停在 top/mid/bottom 并落盘截图。
-                // 无 `logs/.fixture` 哨兵时是空操作（见 `FixtureHarness.noteSnapshotApplied`）。
-                FixtureHarness.noteSnapshotApplied(cv: cv, vm: vm)
-                #endif
                 // [T-perf 2026-09-08 渲染架构专项] 首帧稳定后后台预测量：把全部
                 // 文本块的精确高度预先写入统一缓存——滑动到任何位置（含消息边界）
                 // 时 PLAF 直接命中缓存，消除「首次进入视口 hosting 实测 60-144ms/
@@ -993,23 +971,6 @@ extension MessageCollectionView.Coordinator {
                         // [H3 搬家 · W2] 判定 + 写入统一走 applyPrecalcIfAllowed（唯一入口，漏不了 guard）。
                         layout.applyPrecalcIfAllowed(height+SelfSizingCell.assistantBlockVerticalChrome, provenance: "precalc.ct", at: i)
                         // [H4 · RowLen] 用与 [RowY] 相同的 hkey 关联，补上"内容长度"（N/C/B 判据的必需项）
-                        #if DEBUG
-                        if let a = block.cachedAttributedString, let ck = layout.contentKey(at: i) {
-                            AppLogger.shared.info(
-                                "[RowLen] hkey=\(String(ck.prefix(1))):\(MessageListLayout.fnv8(ck + "@\(Int(textWidth))")) len=\(a.length) key=\(ck.prefix(24))",
-                                category: "Cache", subsystem: "Height")
-                        }
-                        #endif
-                        #if DEBUG
-                        if !isReseed,ScrollMetricsRecorder.shared.isEnabled {
-                            let c = block.content
-                            let feats = "code=\(c.contains("```") ? 1 : 0)|tbl=\(c.contains("|") ? 1 : 0)|list=\(c.range(of: #"(?m)^\s*[-*+] "#, options: .regularExpression) != nil ? 1 : 0)|head=\(c.range(of: #"(?m)^#{1,6} "#, options: .regularExpression) != nil ? 1 : 0)|icode=\(c.contains("`") ? 1 : 0)|bold=\(c.contains("**") ? 1 : 0)|nl=\(c.filter { $0 == "\n" }.count)|n=\(c.count)"
-                            ScrollMetricsRecorder.shared.record(
-                                kind: "seed", idx: i, a: height+4,
-                                key: contentKey, src: "tv", note: feats,
-                                tag: Self.stableCellTag(for: item,messages: messages,messageIndex: messageIndex))
-                        }
-                        #endif
                     } else if block.content.isEmpty {
                         layout.applyIfAllowed(0, source: .estimated, provenance: "est.literal0",at: i)
                     } else {
@@ -1047,17 +1008,6 @@ extension MessageCollectionView.Coordinator {
                                                          allowRender: false)
                     if let h {
                         layout.applyIfAllowed(h, source: .precalc, provenance: "precalc.userBubble",at: i)
-                        #if DEBUG
-                        if !isReseed,ScrollMetricsRecorder.shared.isEnabled {
-                            let c = msg.content
-                            let cjk = c.unicodeScalars.contains { $0.value >= 0x4E00 && $0.value <= 0x9FFF }
-                            let feats = "cjk=\(cjk ? 1 : 0)|nl=\(c.filter { $0 == "\n" }.count)|n=\(c.count)|att=\(msg.attachments.count)|inAtt=\(msg.inputAttachments.count)|tag=\(c.contains("<user-attached-files>") ? 1 : 0)"
-                            ScrollMetricsRecorder.shared.record(
-                                kind: "seed", idx: i, a: h,
-                                key: contentKey, src: "bubble", note: feats,
-                                tag: Self.stableCellTag(for: item,messages: messages,messageIndex: messageIndex))
-                        }
-                        #endif
                     } else {
                         layout.applyIfAllowed(
                             Self.estimateItemHeight(item,messages: messages,width: cvWidth),
@@ -1350,35 +1300,6 @@ extension MessageCollectionView.Coordinator {
         }
 
         /// Stable per-content key for the
-        #if DEBUG
-        /// Stable content-hash identity for a cell.
-        static func stableCellTag(for item: MessageListItem,messages: [RenderMessage],messageIndex: [UUID: Int]) -> String {
-            func digest(_ s: String) -> String {
-                var h: UInt32 = 5381
-                for b in s.prefix(96).utf8 { h = (h &* 33) &+ UInt32(b) }
-                return String(h,radix: 36)
-            }
-            func msg(_ id: UUID) -> RenderMessage? {
-                guard let i = messageIndex[id],i<messages.count else { return nil }
-                return messages[i]
-            }
-            switch item {
-            case .wholeMessage(let id):
-                let c = msg(id)?.content ?? ""
-                return "w#\(digest(c))#\(c.count)"
-            case .assistantHeader(let id):
-                let c = msg(id)?.blocks.first?.content ?? ""
-                return "h#\(digest(c))"
-            case .assistantFooter(let id):
-                let c = msg(id)?.blocks.first?.content ?? ""
-                return "f#\(digest(c))"
-            case .assistantBlock(let mid,let bid):
-                guard let b = msg(mid)?.blocks.first(where: { $0.id == bid }) else { return "b#?" }
-                let c = b.content
-                return "b#\(digest(c))#\(c.count)#\(b.kind)"
-            }
-        }
-        #endif
 
         /// [Stage 1 · R6] **内容键的唯一语义入口**。
         ///

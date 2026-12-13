@@ -141,13 +141,6 @@ extension MessageCollectionView.Coordinator {
             let curTurn = userIds.firstIndex(of: currentAnchor) ?? -1
             let tgtTurn = userIds.firstIndex(of: target) ?? -1
             AppLogger.shared.info("[Scroll][prevUserTurn][CALL] curTurn=\(curTurn) targetTurn=\(tgtTurn)/\(userIds.count) topMsgIdx=\(topMsgIdx) currentAnchor=\(currentAnchor.uuidString.prefix(8)) target=\(target.uuidString.prefix(8)) ip=\(ip.section).\(ip.item) \(Self.nbDump(cv))", category: "ChatList.Scroll")
-            #if DEBUG
-            let nbNow = isNearBottom()
-            ScrollMetricsRecorder.shared.record(kind: "prevUserTurn", idx: tgtTurn,
-                a: Double(curTurn),b: Double(userIds.count),
-                pos: "call buttonsVisible=\(!msgs.isEmpty && !nbNow)",
-                offset: Double(cv.contentOffset.y),note: Self.nbDump(cv))
-            #endif
             cv.scrollToItem(at: ip,at: .top,animated: animated)
             // - the immediate main.async catches the common case;
             // - the delayed one covers UIKit's animated scrollToItem, whose
@@ -157,12 +150,6 @@ extension MessageCollectionView.Coordinator {
                 guard let self else { return }
                 let cv2 = self.viewController?.collectionView
                 let nbFlag = self.isNearBottom()
-                #if DEBUG
-                ScrollMetricsRecorder.shared.record(kind: "prevUserTurn",
-                    a: nbFlag ? 1 : 0,b: (self.vm?.isNearBottom == true) ? 1 : 0,
-                    pos: "sync-immediate", offset: Double(cv2?.contentOffset.y ?? -9999),
-                    note: Self.nbDump(cv2))
-                #endif
                 _ = nbFlag
                 self.syncScrollFlags()
             }
@@ -171,12 +158,6 @@ extension MessageCollectionView.Coordinator {
                     guard let self else { return }
                     let cv2 = self.viewController?.collectionView
                     let nbFlag = self.isNearBottom()
-                    #if DEBUG
-                    ScrollMetricsRecorder.shared.record(kind: "prevUserTurn",
-                        a: nbFlag ? 1 : 0,b: (self.vm?.isNearBottom == true) ? 1 : 0,
-                        pos: "sync-0.4s", offset: Double(cv2?.contentOffset.y ?? -9999),
-                        note: Self.nbDump(cv2))
-                    #endif
                     _ = nbFlag
                     self.syncScrollFlags()
                 }
@@ -848,12 +829,6 @@ extension MessageCollectionView.Coordinator {
         ) {
             // [Decel] Fires the instant the finger lifts and UIKit has
             decelTargetOffset = targetContentOffset.pointee.y
-            #if DEBUG
-            // [降噪 2026-09-17] 热路径探针统一由 ScrollMetricsRecorder 哨兵开关控制（默认关、2h 过期、内容写 off 可手动关）
-            if ScrollMetricsRecorder.shared.isEnabled {
-                AppLogger.shared.info("[Decel][willEndDragging] vy=\(String(format: "%.0f", velocity.y))pt/s offset=\(String(format: "%.0f", scrollView.contentOffset.y)) → target=\(String(format: "%.0f", decelTargetOffset)) projDist=\(String(format: "%.0f", decelTargetOffset - scrollView.contentOffset.y)) cs=\(String(format: "%.0f", scrollView.contentSize.height))", category: "ChatList.Decel")
-            }
-            #endif
         }
 
         public func scrollViewDidEndDragging(_ scrollView: UIScrollView,willDecelerate decelerate: Bool) {
@@ -1014,29 +989,9 @@ extension MessageCollectionView.Coordinator {
             // [Decel] Detect dropped frames during the deceleration phase
             // (cheap: early-returns unless decelerating + frame gapH exceeded).
             logDecelFrameIfSlow(scrollView)
-            #if DEBUG
-            blankHoleProbeIfNeeded(scrollView)
-            #endif
-            #if DEBUG
-            // Per-frame offset/contentSize sample —
-            ScrollMetricsRecorder.shared.record(
-                kind: "scroll", a: scrollView.contentOffset.y,
-                b: scrollView.contentSize.height,
-                pos: scrollView.isDecelerating ? "decel" : (scrollView.isTracking ? "drag" : "idle"),
-                offset: scrollView.contentOffset.y)
-            #endif
             if let vm {
                 let nbFlag = isNearBottom()
                 if vm.isNearBottom != nbFlag {
-                    #if DEBUG
-                    // !isNearBottom). Only fires on change, so it stays offY the
-                    let turn = currentViewportUserTurn()
-                    ScrollMetricsRecorder.shared.record(kind: "nbChange",
-                        idx: turn.index,a: nbFlag ? 1 : 0,b: Double(turn.total),
-                        pos: "buttonsVisible=\(!vm.messages.isEmpty && !nbFlag)",
-                        offset: Double(scrollView.contentOffset.y),
-                        note: Self.nbDump(viewController?.collectionView))
-                    #endif
                     vm.isNearBottom = nbFlag
                 }
                 let atTop = isAtContentTop()
@@ -1279,12 +1234,3 @@ extension MessageCollectionView.Coordinator {
 // 留着只会在有人手动调用时把用户视口滚走。
 
 
-#if DEBUG
-extension MessageCollectionView.Coordinator {
-    /// [TruthGate] willDisplay 时 cell 已配置完成、frame 由布局确定：唯一可比的时刻。
-    @objc(collectionView:willDisplayCell:forItemAtIndexPath:)
-    public func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
-        TruthGate.check(cell: cell, indexPath: indexPath)
-    }
-}
-#endif

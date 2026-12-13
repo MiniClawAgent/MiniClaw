@@ -374,30 +374,6 @@ final class NoAnimationCollectionView: UICollectionView {
 
     var offsetLocked: Bool = false
 
-    #if DEBUG
-    /// [F33] 抓「谁写了 contentOffset」：任何写入都会经过这里（属性写入与 setContentOffset 都走 didSet）。
-    /// 只在位移 >2pt 时打，避免刷屏。
-    override var contentOffset: CGPoint {
-        didSet {
-            let from = oldValue.y, to = contentOffset.y
-            guard abs(to - from) > 2, to.isFinite, from.isFinite else { return }
-            var caller = "?"
-            for line in Thread.callStackSymbols.dropFirst(1) {
-                // 跳过我们自己的 setter/didSet，取第一个真正的业务帧
-                if line.contains("contentOffsetSo7CGPointVvsTo") || line.contains("setContentOffset") { continue }
-                guard line.contains("MiniClaw") else { continue }
-                var fn = line.split(separator: " ").dropFirst(3).joined(separator: " ")
-                if let r = fn.range(of: "MiniClaw") { fn = String(fn[r.lowerBound...]) }
-                caller = String(fn.prefix(64))
-                break
-            }
-            let cvH = contentSize.height
-            let maxOff = cvH - bounds.height
-            AppLogger.shared.warn(String(format: "[OffSet] src=%@ from=%.1f to=%.1f cvH=%.1f maxOff=%.1f total=%d",
-                caller, from, to, cvH, maxOff, Int(HeightTableProbe.lastTable?.total ?? -1)), category: "Height")
-        }
-    }
-    #endif
 
     override func setContentOffset(_ contentOffset: CGPoint,animated: Bool) {
         if offsetLocked {
@@ -625,13 +601,6 @@ class SelfSizingCell: UICollectionViewCell {
     /// 用于定位「cell 提交高度恒为 1703.0 而实测 1711.3 → 尾部半行被裁」。
     /// 只读、不写任何状态，不可能引发循环；定位完成后删除。
     private func tracePLAF(_ branch: String,_ h: CGFloat,_ w: CGFloat,_ reqW: CGFloat? = nil) {
-        #if DEBUG
-        // [2026-09-13 P0 降噪] 同 `traceSet`：挂到 `logs/.scroll-metrics-on` 哨兵。
-        // 本函数在 PLAF 的每个分支上各打一行，属最热路径之一；默认静默，
-        // 需要细查时放哨兵即可恢复全量（含 `[JITTER]` 专报）。
-        ScrollMetricsRecorder.shared.ensureEnabledChecked()
-        guard ScrollMetricsRecorder.shared.isEnabled else { return }
-        #endif
         let r = reqW.map { String(format: " reqW=%.1f", $0) } ?? ""
         let full = contentKey ?? "nil"
         // key 放宽到 90 字符：`b:<mid>:<bid>:<n>` 全长 > 76，截断到 20 就看不到内容长度 `n`，
@@ -696,15 +665,6 @@ class SelfSizingCell: UICollectionViewCell {
     /// 恰好切掉了 `b:<mid>:<bid>:<n>` 里的 `:n`（内容长度），而「小内容配大高度」
     /// （如 `:4` 的块拿到 1000+ 高度）正是「消息中间大块空白」的判别特征。
     private func traceSet(_ src: String,_ h: CGFloat,_ w: CGFloat) {
-        #if DEBUG
-        // [2026-09-13 P0 降噪] 挂到工程既有的哨兵开关（`logs/.scroll-metrics-on`，
-        // 见 `ScrollMetricsRecorder.refreshFromSentinel`）。此探针**无差别**打在高度热路径上
-        // （每次 cell 配置/测量各一行，实测 12 分钟 15k 行 `ChatList.CellMetrics`），把真异常
-        // （UNDER-HEIGHT / HOST-FLOOR / SEED-FLOOR）淹掉——这是"定位不到根因"的直接原因之一。
-        // 哨兵不存在 ⇒ 静默（默认）；`devicectl copy to` 放入哨兵 ⇒ 全量明细。
-        ScrollMetricsRecorder.shared.ensureEnabledChecked()
-        guard ScrollMetricsRecorder.shared.isEnabled else { return }
-        #endif
         let idxTag = (superview as? UICollectionView)?.indexPath(for: self).map { " idx=\($0.item)" } ?? ""
         let keyTag = contentKey.map { "\($0.prefix(14))…\($0.suffix(8))" } ?? "nil"
         // 探针静默由本函数开头的 `#if DEBUG` + 哨兵 guard 负责（见上），此处无需再包一层。
@@ -989,19 +949,6 @@ class SelfSizingCell: UICollectionViewCell {
         // [Stall] Only log measurements that actually cost time. Streaming
         let est = layoutAttributes.size.height
         let fit = fittingSize.height
-        #if DEBUG
-        // Record EVERY self-size (no cost/delta
-        if let cv = superview as? UICollectionView {
-            let phase = cv.isDecelerating ? "decel" : (cv.isTracking ? "drag" : "idle")
-            ScrollMetricsRecorder.shared.record(
-                kind: "measure", idx: idx, a: est, b: fit,
-                key: contentKey ?? "",
-                src: lastCalcH == nil ? "first" : "re",
-                pos: phase,offset: cv.contentOffset.y,
-                note: String(format: "%.1fms", elapsed),
-                tag: "")
-        }
-        #endif
         if elapsed >= 5 {
             Self.sizingLogger.info("[SessionLoad] sizing idx=\(idx) \(String(format: "%.1f", elapsed))ms T+\(String(format: "%.0f", sinceAppear))ms est=\(String(format: "%.0f", est))→\(String(format: "%.0f", fit))")
         }
@@ -1046,15 +993,6 @@ class SelfSizingCell: UICollectionViewCell {
         // 本式增量恒定 ⇒ 必然收敛。守卫 `contentKey != nil` 防复用态用旧内容实测虚抬。
         let engineMinCell = engineFloor
         let flooredFit = engineMinCell > 0 ? max(clampedFit, engineMinCell) : clampedFit
-        #if DEBUG
-        if flooredFit > layoutAttributes.size.height + 0.5 {
-            AppLogger.shared.warn(String(format: "[Overflow] idx=%d tableH=%.1f wantH=%.1f key=%@",
-                idx, layoutAttributes.size.height, flooredFit, contentKey ?? "nil"), category: "Height")
-            _ = commitHeight(layoutAttributes.size.height, into: attrs)
-            lastCalcH = nil
-            return attrs
-        }
-        #endif
         if flooredFit > clampedFit + 0.5 {
             Self.sizingLogger.info("[PLAF] HOST-FLOOR idx=\(idx) host=\(String(format: "%.1f", clampedFit))→\(String(format: "%.1f", flooredFit)) textH=\(String(format: "%.1f", engineTextHeight)) key=\(contentKey ?? "nil") — 宿主实测低于引擎实测，按同源下限抬高")
         }

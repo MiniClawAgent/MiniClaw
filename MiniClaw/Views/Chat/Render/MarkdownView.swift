@@ -125,47 +125,14 @@ final class MarkdownRenderCache {
     func cachedHeight(for key: String, width: Int) -> CGFloat? {
         guard let h = entries[key]?.heights[width]?.height else {
             RenderHealth.shared.noteCache(hit: false)
-            #if DEBUG
-            Self.noteM6(width: width, hit: false)
-            #endif
             Self.cacheLogger.info("[RC] MISS-H key=\(key) w=\(width)")
             return nil
         }
         RenderHealth.shared.noteCache(hit: true)
-        #if DEBUG
-        Self.noteM6(width: width, hit: true)
-        #endif
         logHit("H",key: key)
         return h
     }
 
-    #if DEBUG
-    // [Stage 0 · M6] **`HIT-H w=` 直方图**（只观测）。
-    //
-    // 为什么需要它：Stage 3 的准入前提写的就是"M6 直方图已到手，否则无法证明改了命中集合是变好
-    // 还是变坏"。而原计划的 M6 **从未实现** —— 只有逐条 `[RC] HIT-H key=…`（不带宽度聚合、
-    // 且 `RenderCache` 不在控制台白名单里），既看不到"哪个宽度桶在被反复命中"，也看不到
-    // "有多少桶是**没有查询者**的废桶"。S3.3（借用值转正 + `keys.first` 淘汰）与 S3.4（预热宽度
-    // 收窄）都必须先有这张直方图才能动，否则又是"看起来该优化"。
-    //
-    // 口径：按**宽度**聚合 `cachedHeight` 的命中/未命中次数，5s 节流打一条 `warn`
-    //（`warn` 不受 `consoleMirrorCategories` 白名单限制 ⇒ 真机可直接验收）。
-    private static var m6Hit: [Int: Int] = [:]
-    private static var m6Miss: [Int: Int] = [:]
-    private static var m6LastLogAt: CFAbsoluteTime = 0
-    private static func noteM6(width: Int,hit: Bool) {
-        guard DiagnosticsGate.isEnabled else { return }
-        if hit { m6Hit[width,default: 0] &+= 1 } else { m6Miss[width,default: 0] &+= 1 }
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now-m6LastLogAt >= 5.0 else { return }
-        m6LastLogAt = now
-        func fmt(_ d: [Int: Int]) -> String {
-            d.sorted { $0.value > $1.value }.prefix(6)
-                .map { "w\($0.key)=\($0.value)" }.joined(separator: " ")
-        }
-        AppLogger.shared.warn("[Stage0][M6] HIT-H \(fmt(m6Hit)) ‖ MISS-H \(fmt(m6Miss))", category: "RenderCache")
-    }
-    #endif
 
     /// [Stage 3 · S3.1] 读回该 `(key,width)` 的高度**来源等级**（只读；`nil` = 无条目）。
     /// 供诊断与"我这条低等级值该不该写"的判断使用。
@@ -661,14 +628,6 @@ struct MarkdownView: UIViewRepresentable {
             }
             return
         }
-        #if DEBUG
-        // Hash MISS — log why so we can tell if
-        if cachedContent != nil || cachedAttributedString != nil {
-            let prev = context.coordinator.lastRenderedContentHash
-            let usingBlocks = cachedContent != nil
-            AppLogger.shared.info("[RND-MISS] hash=\(contentHash) prev=\(prev.map(String.init) ?? "nil") src=\(usingBlocks ? "blocks" : "markdown") hasPlainSuffix=\(_hasPlainSuffix) fontChanged=\(fontChanged) mdLen=\(markdown.count)", category: "MarkdownRenderer")
-        }
-        #endif
         context.coordinator.lastRenderedContentHash = contentHash
 
         let renderer = context.coordinator.renderer
@@ -836,9 +795,6 @@ struct MarkdownView: UIViewRepresentable {
             let sameAsStorage = attributed.length == textView.textStorage.length
                 && attributed.string == textView.textStorage.string
             if !sameAsStorage {
-                #if DEBUG
-                let _m5t = CFAbsoluteTimeGetCurrent()
-                #endif
                 textView.attributedText = attributed
             }
         }
@@ -864,9 +820,6 @@ struct MarkdownView: UIViewRepresentable {
         // 记录本次的流式态：供下一次 updateUIView 判定"流是否刚刚结束"（终态收敛的触发点）。
         context.coordinator.lastWasStreaming = isStreaming
         textView.rawMarkdown = markdown
-        #if DEBUG
-        textView.debugBlockId = blockId
-        #endif
         textView.resetAttachmentRecovery()
         StreamingHangLogger.shared.recordAssignedText(
             messageId: messageId,
@@ -895,21 +848,8 @@ struct MarkdownView: UIViewRepresentable {
         let pathSnap = fastPathTaken ? "fast" : "full"
         let blkSnap = blockId?.uuidString.prefix(8) ?? "?"
         // 降频：非流式（含"流刚刚结束"那一帧）必打；流式期只在滚动哨兵开启时打。
-        #if DEBUG
-        // ⚠️ `ScrollMetricsRecorder` 声明在 `#if DEBUG` 里 ⇒ 这一腿必须同样 gate，
-        // 否则 **Release 编译直接失败**（2026-09-17 由用户在 Xcode 的 Release 构建暴露）。
-        let forceLog = !isStreaming || streamJustEnded || ScrollMetricsRecorder.shared.isEnabled
-        #else
-        let forceLog = !isStreaming || streamJustEnded
-        #endif
         DispatchQueue.main.async { [weak textView] in
             guard let textView else { return }
-            #if DEBUG
-            // [Stage 0 · M2] 本探针此前**完全没有被计时**（`updateElapsed` 在排期这个 async
-            // 之后就结算了）⇒ 真实主线程成本 > 已观测值。这里把它的成本量出来。
-            let truncProbeStart = CFAbsoluteTimeGetCurrent()
-            var truncEnsureMs: Double = 0
-            #endif
             var cellH: CGFloat = -1
             var cellRef: SelfSizingCell?
             var probeView: UIView? = textView
@@ -925,13 +865,7 @@ struct MarkdownView: UIViewRepresentable {
             // 查询前先 `ensureLayout`，否则数值随布局时机飘。
             let visEnd: Int
             if total > 0, textView.bounds.height > 1 {
-                #if DEBUG
-                let ensureStart = CFAbsoluteTimeGetCurrent()
-                #endif
                 lm.ensureLayout(for: textView.textContainer)
-                #if DEBUG
-                truncEnsureMs = (CFAbsoluteTimeGetCurrent()-ensureStart)*1000
-                #endif
                 let containerRect = textView.bounds.offsetBy(
                     dx: -textView.textContainerInset.left,
                     dy: -textView.textContainerInset.top)
@@ -985,7 +919,7 @@ struct MarkdownView: UIViewRepresentable {
             // 结论：这块几何必须由**布局路径**（cell 的高度提交处）统一驱动，不能在探针里各改各的。
             // 保留的两处修复是**有证据支持**的：① 关 `allowsNonContiguousLayout`（字形全排好，
             // `glyphs == storageLen` 实证）；② 终态收敛（终态签名全绿实证）。
-            guard forceLog || bad else { return }
+            guard bad else { return }
             // [Diag] 不依赖时机的**裁剪**判据：textView 的 frame 底边是否超出 cell 内容区底边。
             // 这比 `visEnd`（依赖 textView.bounds，会受"布局还没跑"的时机影响）可靠得多：
             // 若 `clipped=1` ⇒ 末行**确实**被 cell 裁掉（真病灶）；
@@ -1369,9 +1303,6 @@ struct MarkdownView: UIViewRepresentable {
                     // 单次 1.2s），测量只需要 TextKit 排版：直接驱动 textStorage +
                     // 手动设 textContainer 宽（widthTracksTextView=false 的离屏 mtv）。
                     mtv.textContainer.size = CGSize(width: width,height: .greatestFiniteMagnitude)
-                    #if DEBUG
-                    let _m5t = CFAbsoluteTimeGetCurrent()
-                    #endif
                     mtv.textStorage.setAttributedString(pending)
                     h = ceil(mtv.sizeThatFits(CGSize(width: width,height: .greatestFiniteMagnitude)).height)
                     MarkdownRenderCache.shared.store(height: h, key: renderCacheKey, width: widthKey, grade: .engine)  // S3.1：离屏 mtv 实测
@@ -1402,9 +1333,6 @@ struct MarkdownView: UIViewRepresentable {
                 measuringTextView = mtv
                 return floored(cachedH)
             }
-            #if DEBUG
-            let _m5t = CFAbsoluteTimeGetCurrent()
-            #endif
             mtv.attributedText = pending
             measuringTextView = mtv
         } else {
@@ -1433,9 +1361,6 @@ struct MarkdownView: UIViewRepresentable {
                         h = cachedH
                     } else if (finalizedCommitted || !isStreaming),liveStorage.length <= 8000,
                        let mtv = coord.measureTextView as? MarkdownTextView {
-                        #if DEBUG
-                        let _m5t = CFAbsoluteTimeGetCurrent()
-                        #endif
                         mtv.attributedText = liveStorage
                         h = ceil(mtv.sizeThatFits(CGSize(width: width,height: .greatestFiniteMagnitude)).height)
                         MarkdownRenderCache.shared.store(height: h, key: renderCacheKey, width: widthKey, grade: .engine)  // S3.1：离屏 mtv 实测，与屏上同源
@@ -1524,9 +1449,6 @@ struct MarkdownView: UIViewRepresentable {
     }
 
     private static let stfLogger = AppLogger(category: "MarkdownSTF")
-    #if DEBUG
-    fileprivate static let watchdogProbe = AppLogger(category: "ChatList.Watchdog")
-    #endif
 
     // [C2 · 2026-11-24] 此处原有 318 行 DEBUG 探针机器（M1/M2/M5/M6/M6b/M20/recordSTF/窗口观测）。
     // 它们只在 `DiagnosticsGate`（哨兵或环境变量）打开时累加，且与 §10 的 RenderHealth 看同一批事实
