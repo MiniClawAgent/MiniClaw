@@ -217,6 +217,8 @@ enum HeightSelfCheck {
     nonisolated(unsafe) static var dumpCorpus = false
     nonisolated(unsafe) private static var lastMarkdown: [String: String] = [:]
     nonisolated(unsafe) static var corpusDumped = false
+    /// [F57] 设备内纯函数复算：读 height-corpus.json，逐行 markdown→engine 再比一次
+    nonisolated(unsafe) static var recomputeDone = false
 
     /// [F44] 进入新的一拍：序号 +1，并把「只补一次」的额度重置。
     /// 由发布路径在**动任何东西之前**调用，保证 [Fix2] 的 cycle 与表严格同拍。
@@ -261,6 +263,67 @@ enum HeightSelfCheck {
         if let d = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]) {
             try? d.write(to: dir.appendingPathComponent("height-corpus.json"), options: .atomic)
             AppLogger.shared.warn("[CorpusDump] rows=\(rows.count) width=\(Int(width))", category: "Height")
+        }
+    }
+
+
+    /// [F57] 设备内纯函数复算（同平台、同代码、同参数；不读表、不碰布局）
+    @MainActor
+    static func runRecompute() {
+        guard !recomputeDone else { return }
+        recomputeDone = true
+        let dir = FileSystemManager.shared.miniClawRoot.appendingPathComponent("logs/fixture", isDirectory: true)
+        let url = dir.appendingPathComponent("height-corpus.json")
+        guard let data = try? Data(contentsOf: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = root["rows"] as? [[String: Any]] else {
+            AppLogger.shared.warn("[Recompute] corpus 缺失或解析失败", category: "Height")
+            return
+        }
+        let ps = root["params"] as? [String: Any] ?? [:]
+        var params = HeightLayoutParams()
+        func num(_ k: String, _ d: CGFloat) -> CGFloat {
+            if let n = ps[k] as? NSNumber { return CGFloat(n.doubleValue) }
+            return d
+        }
+        params.insetTop = num("insetTop", params.insetTop)
+        params.insetBottom = num("insetBottom", params.insetBottom)
+        params.lineFragmentPadding = num("lineFragmentPadding", params.lineFragmentPadding)
+        params.lineSpacing = num("lineSpacing", params.lineSpacing)
+        params.paragraphSpacing = num("paragraphSpacing", params.paragraphSpacing)
+        params.chrome = num("chrome", params.chrome)
+        params.maxLines = Int(num("maxLines", 0))
+        let width = num("width", 343)
+        var measured = 0, bad = 0, skipped = 0
+        var deltas: [Double] = []
+        var details: [[String: Any]] = []
+        for r in rows {
+            guard let id = r["id"] as? String, let md = r["markdown"] as? String,
+                  let expect = (r["height"] as? NSNumber)?.doubleValue else { continue }
+            if md.isEmpty { skipped += 1; continue }
+            let attr = AttributedStringFactory.build(markdown: md)
+            let h = HeightEngine.height(for: attr, width: width, params: params)
+            let d = Double(h) - expect
+            measured += 1; deltas.append(d)
+            if abs(d) > 0.5 {
+                bad += 1
+                details.append(["id": id, "markdown": String(md.prefix(40)),
+                                "corpus": expect, "recompute": Double(h), "delta": d])
+            }
+        }
+        deltas.sort()
+        let med = deltas.isEmpty ? 0 : deltas[deltas.count / 2]
+        let mn = deltas.first ?? 0, mx = deltas.last ?? 0
+        AppLogger.shared.warn(String(format: "[Recompute] rows=%d measured=%d skippedConstant=%d bad=%d minΔ=%.2f medianΔ=%.2f maxΔ=%.2f",
+            rows.count, measured, skipped, bad, mn, med, mx), category: "Height")
+        for d in details.prefix(5) {
+            AppLogger.shared.warn("[Recompute] FAIL id=\(d["id"]!) md=\(d["markdown"]!) corpus=\(d["corpus"]!) recompute=\(d["recompute"]!)", category: "Height")
+        }
+        let out: [String: Any] = ["rows": rows.count, "measured": measured, "skippedConstant": skipped,
+                                  "bad": bad, "min": mn, "median": med, "max": mx,
+                                  "fails": details, "params": ps]
+        if let d = try? JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted]) {
+            try? d.write(to: dir.appendingPathComponent("recompute-result.json"), options: .atomic)
         }
     }
 

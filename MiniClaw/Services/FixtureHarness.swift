@@ -93,6 +93,8 @@ enum FixtureHarness {
         var fullCheck: Bool?
         /// [F51] 导出 height-corpus.json（离线复算用）
         var dumpCorpus: Bool?
+        /// [F57] 设备内纯函数复算（读 height-corpus.json 再算一遍）
+        var recompute: Bool?
         /// [P1] 纯帧采集窗口（秒）：启动后开 `FramePacer`，到点自动停并落日志 + 截图。
         /// 用于**人手拖动**期间采帧（夹具自己不会拖动，真手势只能人来做）。
         var frameWindowSec: Int?
@@ -153,6 +155,9 @@ enum FixtureHarness {
         config = cfg
         if cfg.fullCheck == true { HeightSelfCheck.verifyFullTable = true }
         if cfg.dumpCorpus == true { HeightSelfCheck.dumpCorpus = true }
+        if cfg.recompute == true {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { HeightSelfCheck.runRecompute() }
+        }
         homeMode = (cfg.home == true)
         AppLogger.shared.warn("[Fixture] 哨兵生效 \(summary(cfg))", category: category)
         Task { @MainActor in

@@ -93,6 +93,7 @@ func looksLikeLaTeX(_ md: String) -> Bool {
     return false
 }
 var outs: [(String, Double)] = []
+var detail: [[String: Any]] = []
 var bad = 0; var maxAbs = 0.0; var sumAbs = 0.0; var skipped = 0; var deltas: [Double] = []
 MainActor.assumeIsolated {
     for r in rows {
@@ -113,6 +114,8 @@ MainActor.assumeIsolated {
             print(String(format: "FAIL id=%@ expect=%.1f cli=%.1f Δ=%.2f md=%@", id, expect, h, d, head))
         }
         outs.append((id, h))
+        let nl = HeightEngine.breakdown(for: attr, width: CGFloat(width), params: params).nLines
+        detail.append(["id": id, "expect": expect, "cli": h, "delta": h - expect, "nLines": nl])
     }
 }
 deltas.sort()
@@ -121,6 +124,9 @@ let mn = deltas.first ?? 0, mx = deltas.last ?? 0
 print(String(format: "rows=%d measured=%d skippedConstant=%d bad=%d min=%.2f median=%.2f max=%.2f paramsSame=%d",
              rows.count, deltas.count, skipped, bad, mn, med, mx, paramsSame ? 1 : 0))
 if let d = try? JSONSerialization.data(withJSONObject: outs.map { ["id": $0.0, "height": $0.1] }, options: [.prettyPrinted]) {
-    try? d.write(to: URL(fileURLWithPath: "height-out.json"))
+    try? d.write(to: URL(fileURLWithPath: "height-detail.json"))
+    if let dj = try? JSONSerialization.data(withJSONObject: detail, options: []) {
+        try? dj.write(to: URL(fileURLWithPath: "height-detail.json"))
+    }
 }
 exit(bad == 0 ? 0 : 1)
