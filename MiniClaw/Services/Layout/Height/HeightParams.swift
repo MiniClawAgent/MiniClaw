@@ -21,9 +21,7 @@ enum HeightKeyGen {
     static func text(for item: MessageListItem) -> String {
         switch item {
         case .assistantBlock(let m, let b):
-            if let st = blockStateProvider?(m, b), st.kind == "thinking" {
-                return "b:\(m.uuidString):\(b.uuidString):e\(st.expanded ? 1 : 0)"
-            }
+            // 思考块不再有展开态：键只保留身份。
             return "b:\(m.uuidString):\(b.uuidString)"
         case .assistantHeader(let m):       return "h:\(m.uuidString)"
         case .assistantFooter(let m):       return "f:\(m.uuidString)"

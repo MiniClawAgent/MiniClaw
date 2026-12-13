@@ -154,164 +154,7 @@ struct ToolBadgeCluster: View {
     }
 }
 
-struct ThinkingBlockView: View {
-    @ObservedObject var block: AssistantBlock
-    let isStreaming: Bool
 
-    /// 折叠/展开统一用同一个圆角（18 = 折叠高度的半圆），
-    /// 展开后不应回落到旧的 12，否则两种形态看起来不是一套组件。
-    private var cornerShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 18, style: .continuous)
-    }
-
-    private var expandedBinding: Binding<Bool> {
-        Binding(
-            get: { block.isThinkingExpanded },
-            set: { block.isThinkingExpanded = $0 }
-        )
-    }
-
-    init(block: AssistantBlock,isStreaming: Bool) {
-        self.block = block
-        self.isStreaming = isStreaming
-    }
-
-    var body: some View {
-        VStack(alignment: .leading,spacing: 0) {
-            // Header(2026-08-11 调整:菊花移到字数后;去掉 Spacer 不撑满整行,
-            // 宽度随内容自适应,与工具指示器胶囊一致)。
-            HStack(spacing: 6) {
-                // 魔法棒图标(思考指示器文字前,2026-08-10 用户要求)。
-                Image(systemName: "wand.and.stars")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(ChatColors.primaryText)
-                // 2026-08-12 本地化:经主 App xcstrings 查表(LocalizedStringKey 走 main bundle),
-                // 跟随 App 语言设置而非仅系统语言。
-                Text("deep_thinking")
-                    .font(.system(size: 13,weight: .semibold))
-                    .foregroundStyle(ChatColors.primaryText)
-                // [Stage 1 · §6.3 A2/A3 收口 2026-09-17] 此处原为
-                // `block.content.count > 0 || block.thinkingContentBuffer.count > 0`，
-                // 且 `charCnt = max(block.content.count, block.thinkingContentBuffer.count)`。
-                // `thinkingContentBuffer` 已删除：它唯一的写者是 `appendThinkingDelta`，
-                // 而后者全仓零调用 ⇒ 缓冲**恒为空** ⇒ 那个析取项与 `max` 的第二项**恒为 0**、
-                // 从不改变结果。改为直读正文长度（等价，且不再误导后来者以为该机制在工作）。
-                if block.content.count>0 {
-                    let charCnt = block.content.count
-                    Text(charCnt>1000 ? "\(charCnt / 1000)K" : "\(charCnt)")
-                        .font(.system(size: 11,weight: .medium,design: .monospaced))
-                        .foregroundStyle(ChatColors.tertiaryText)
-                }
-                if isStreaming {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(.blue)
-                }
-                Image(systemName: expandedBinding.wrappedValue ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 11,weight: .medium))
-                    .foregroundStyle(ChatColors.tertiaryText)
-            }
-            .padding(.horizontal,12)
-            .padding(.vertical,10)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                AppLogger.shared.info("[Collapse] tap block=\(block.id.uuidString.prefix(8)) wasExpanded=\(expandedBinding.wrappedValue) streaming=\(isStreaming) contentLen=\(block.content.count)", category: "ChatList.Collapse")
-                block.thinkingUserToggled = true
-                // [Stage 1 · §6.3 A2/A3 收口 2026-09-17] 此处原有
-                // `if !expandedBinding.wrappedValue { block.flushThinkingBuffer() }`。
-                // 该调用**恒为 no-op**（缓冲恒空，见上方说明），且已随缓冲一并删除 ——
-                // 展开/收起本来就只由 `expandedBinding` 驱动，不需要"先把缓冲刷进 content"这一步。
-                expandedBinding.wrappedValue.toggle()
-            }
-
-            if expandedBinding.wrappedValue,!block.content.isEmpty {
-                let windowSz = 8000
-                let total = block.content.count
-                let truncatedFlag = total>windowSz
-                let displayBody: String = {
-                    guard truncatedFlag else { return block.content }
-                    let startCellIdx = block.content.index(block.content.endIndex,offsetBy: -windowSz)
-                    let cleanStart = block.content[startCellIdx...].firstIndex(of: "\n")
-                        .map { block.content.index(after: $0) } ?? startCellIdx
-                    return String(block.content[cleanStart...])
-                }()
-
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading,spacing: 0) {
-                            if truncatedFlag {
-                                Text("Showing last \(displayBody.count / 1000)K of \(total / 1000)K characters", comment: "Thinking window truncation hint")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal,12)
-                                    .padding(.bottom,4)
-                            }
-                            Text(displayBody)
-                                .font(.system(size: 13))
-                                .foregroundStyle(ChatColors.tertiaryText)
-                                .lineSpacing(3)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity,alignment: .leading)
-                                .padding(.horizontal,12)
-                                .padding(.bottom,10)
-                                .id("thinkingBottom")
-                        }
-                    }
-                    .frame(maxHeight: 300)
-                    // Follow the tail at FLUSH pace
-                    .onChange(of: block.content.count) { _ in
-                        guard isStreaming else { return }
-                        withAnimation(.linear(duration: 0.15)) {
-                            proxy.scrollTo("thinkingBottom", anchor: .bottom)
-                        }
-                    }
-                }
-            }
-        }
-        // 2026-09-02 TopFlow反馈：结束态 0.15 在浅背景上几乎不可见（思考中灰底→结束"背景消失"的断裂感）。
-        // 2026-09-02 TopFlow定稿：恒定不透明灰（与工具指示器底一致，思考中/结束不切换）；
-        // 完成态仅由最外层边框变绿表达。
-        // [2026-11-20 TopFlow] 折叠态改为「半圆矩形」：圆角 = 高度的一半（36/2 = 18），
-        // 两端是半圆；展开后正文需要正常段落排布，圆角回落 12。
-        .background(Color(UIColor.systemGray6))
-        .clipShape(cornerShape)
-        // 2026-09-02 TopFlow定稿：思考中边框不变（蓝），完成后边框改绿。
-        .overlay(
-            cornerShape
-                .stroke(isStreaming ? Color.blue.opacity(0.15) : Color.green, lineWidth: 0.5)
-        )
-        // [Stage 1 · §6.3.2 A9] 此处原有 `.task(id: block.id) { … }`，其闭包体内**只有注释**、
-        // 无任何语句 ⇒ 每次 block.id 变化都排期一个**空任务**。已删除该修饰符，但把那段注释
-        // 记录的**决策**保留在下面（Q6：删注释不等于删决策，决策不应静默丢失）：
-        //   2026-08-10 用户要求：思考块默认折叠、**永不自动展开**。原 autoExpand
-        //   （UserDefaults `chat.autoExpandThinking`）自动展开逻辑已移除——即使用户设备残留
-        //   旧值 true，新消息思考块也保持折叠；手动 tap 仍可展开（`ThinkingBlockView` 的
-        //   onTapGesture 设 `thinkingUserToggled`，展开态仅保留在当前消息生命周期内，
-        //   下次消息重建由适配层强制重置）。
-        .onChange(of: isStreaming) { streaming in
-            if !streaming,!block.thinkingUserToggled {
-                AppLogger.shared.info("[Collapse] auto-collapse block=\(block.id.uuidString.prefix(8)) streaming→false userToggled=false contentLen=\(block.content.count)", category: "ChatList.Collapse")
-                // [2026-09-09 并发违规治理] onChange 回调仍在 SwiftUI view update
-                // 事务内，直接写 @ObservedObject 的 @Published 会触发
-                // "Publishing changes from within view updates is not allowed"。
-                // 推到下一 runloop：下方 :471 的 post 通知也顺延一帧，cell 高度
-                // 失效晚一帧（本就是异步路径，可接受）。
-                let blockID = block.id
-                DispatchQueue.main.async { [weak block] in
-                    guard let block, block.id == blockID else { return }
-                    block.isThinkingExpanded = false
-                }
-            } else if !streaming {
-                AppLogger.shared.info("[Collapse] stream-end-skip block=\(block.id.uuidString.prefix(8)) userToggled=\(block.thinkingUserToggled) currentlyExpanded=\(block.isThinkingExpanded)", category: "ChatList.Collapse")
-            }
-        }
-        .onChange(of: block.isThinkingExpanded) { newValue in
-            AppLogger.shared.info("[Collapse] post block=\(block.id.uuidString.prefix(8)) expanded=\(newValue) userToggled=\(block.thinkingUserToggled) streaming=\(isStreaming)", category: "ChatList.Collapse")
-            NotificationCenter.default.post(name: .thinkingBlockToggled,
-                                            object: block.id)
-        }
-    }
-}
 
 /// 三点弹跳指示器（2026-09-08 性能修复）：自持动画状态。
 /// 此前 `dotsOn` 挂在 AssistantBlockView（含 MarkdownView）上——repeatForever
@@ -399,7 +242,13 @@ private struct FileBlockView: View {
     }
 }
 
+/// 思考指示器固定高度：屏上实测胶囊高（44pt），与高度表的常量同源。
+enum ThinkingRowMetrics {
+    static let height: CGFloat = 44
+}
+
 struct AssistantBlockView: View {
+    @State private var showThinkingCard = false
     @ObservedObject var block: AssistantBlock
     @ObservedObject var message: RenderMessage
     let isActiveMessage: Bool
@@ -451,35 +300,48 @@ struct AssistantBlockView: View {
                     )
             }
         case .thinking:
-            // [2026-11-20 TopFlow] 只挂**本轮思考之后**的工具：此前用整条消息的全部工具，
-            // 导致每一轮思考后面都重复挂着同一批（失败的搜索球在每一行都出现）。
-            // 切分规则：从本思考块之后开始，遇到下一个思考块就停。
+            // [2026-12-13] 思考块 = 固定高度指示器：内容只进卡片，不参与高度。
+            // 高度是常量（ThinkingRowMetrics.height），流式只更新字数，不触发重排。
             let toolBlocks = toolsAfterThinking(block, in: message)
-            HStack(alignment: .center, spacing: 8) {
-                ThinkingBlockView(
-                    block: block,
-                    isStreaming: isActiveMessage && message.blocks.last?.id == block.id
-                )
-                // 折叠时才锁定宽度（胶囊按内容收缩、不被工具球挤压）；
-                // 展开时正文必须占满可用宽度并换行，否则会被 fixedSize 撑成"一行超宽"，
-                // 整段文字被推出屏幕（真机 16:17 截图）。
-                .fixedSize(horizontal: !block.isThinkingExpanded, vertical: false)
-                .frame(maxWidth: block.isThinkingExpanded ? .infinity : nil,
-                       alignment: .leading)
-                .layoutPriority(1)
+            HStack(spacing: 8) {
+                Button { showThinkingCard = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "brain.head.profile")
+                        Text("深度思考")
+                        Text("\(block.content.count) 字")
+                            .foregroundStyle(.secondary)
+                        if isActiveMessage && message.blocks.last?.id == block.id {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "chevron.up.right.and.chevron.down.left")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .frame(height: ThinkingRowMetrics.height)
+                    .background(Capsule().fill(Color.secondary.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
                 if !toolBlocks.isEmpty {
-                    ToolBadgeCluster(blocks: toolBlocks,
-                                     mode: block.isThinkingExpanded ? .single : .flat,
-                                     detailBlock: $detailBlock)
+                    ToolBadgeCluster(blocks: toolBlocks, mode: .flat, detailBlock: $detailBlock)
                         .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(0)
                 }
                 Spacer(minLength: 0)
             }
-            // [Fix 2026-08-11] 显式靠左:外层容器 frame(maxWidth:.infinity) 会把
-            // 收缩后的 HStack 居中,加 .leading 对齐保证思考指示器靠左。
-            .frame(maxWidth: .infinity,alignment: .leading)
-            .padding(.vertical,2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: ThinkingRowMetrics.height)
+            #if DEBUG
+            .onAppear {
+                AppLogger.shared.warn("[ThinkRow] h=\(ThinkingRowMetrics.height) chars=\(block.content.count) streaming=\(isActiveMessage && message.blocks.last?.id == block.id)", category: "ChatList.Thinking")
+            }
+            .onChange(of: block.content.count) { _ in
+                AppLogger.shared.warn("[ThinkRow] h=\(ThinkingRowMetrics.height) chars=\(block.content.count) streaming=\(isActiveMessage && message.blocks.last?.id == block.id)", category: "ChatList.Thinking")
+            }
+            #endif
+            .sheet(isPresented: $showThinkingCard) {
+                ThinkingCardView(content: block.content)
+            }
         case .question, .shellTool, .fileReadTool, .fileWriteTool, .fileEditTool,
              .browserTool, .readImageTool, .subagentTool, .memoryTool:
             // [B3 · 2026-11-24] 工具块**不再有第二种画法**。
@@ -665,3 +527,29 @@ struct ShimmerOverlay: View {
     }
 }
 
+
+
+/// 思考全文卡片：只读，不触碰列表布局。
+struct ThinkingCardView: View {
+    let content: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(content)
+                    .font(.callout)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+            }
+            .navigationTitle("深度思考")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+}

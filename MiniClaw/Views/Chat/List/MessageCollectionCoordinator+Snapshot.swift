@@ -1354,8 +1354,7 @@ extension MessageCollectionView.Coordinator {
                 // 无任何 Collapse 日志 = 状态没变、是播种回灌）。展开/收起各占
                 // 一个 memo 槽位，互不污染；text 等其他块无此状态，key 不变。
                 if case .thinking = block?.kind {
-                    let e = (block?.isThinkingExpanded ?? false) ? 1 : 0
-                    return "b:\(mid.uuidString):\(bid.uuidString):\(n):e\(e):\(RowStyle.fontSignature)"
+                    return "b:\(mid.uuidString):\(bid.uuidString):\(n):\(RowStyle.fontSignature)"
                 }
                 return "b:\(mid.uuidString):\(bid.uuidString):\(n):\(RowStyle.fontSignature)"
             }
@@ -1442,7 +1441,7 @@ extension MessageCollectionView.Coordinator {
                 case .thinking:
                     // capsules,).
                     let headerH: CGFloat = 40
-                    guard block.isThinkingExpanded,!block.content.isEmpty else {
+                    guard false, !block.content.isEmpty else {
                         return headerH
                     }
                     let innerWidth = max(width-24,100) // 12pt horizontal pad each side
@@ -1610,7 +1609,7 @@ extension MessageCollectionView.Coordinator: MarkdownSource {
     func blockState(messageID: UUID, blockID: UUID) -> (kind: String, expanded: Bool)? {
         guard let blk = blockIndex[blockID] else { return nil }
         let kind: String = blk.kind == .thinking ? "thinking" : (blk.kind == .text ? "text" : "other")
-        return (kind, blk.isThinkingExpanded)
+        return (kind, false)
     }
 
     func markdown(messageID: UUID, blockID: UUID) -> String? {
