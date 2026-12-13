@@ -258,17 +258,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         guard attr.length > 0 else { pendingAttr.insert(index); return }
         guard let cv = collectionView, cv.bounds.width > 0 else { noteSkip("no-cv"); return }
         #endif
-        var params = HeightLayoutParams()
-        params.chrome = chrome
-        let fp = HeightKeyGen.fingerprint(item: rItem, width: cv.bounds.width,
-                                          params: params, attachment: blockID)
-        HeightFillQueue.shared.fillOne(.init(
-            key: HeightKeyGen.key(rItem, width: cv.bounds.width),
-            attr: attr, width: cv.bounds.width, params: params,
-            legacyH: cachedHeight(at: index) ?? 0,
-            fingerprint: fp,
-            sessionToken: HeightFillQueue.shared.sessionTokenSnapshot,
-            trigger: "seed"))
     }
 
     public var deferSelfSizing: Bool = false
@@ -850,23 +839,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                 String(format: "[CsBreakdown] cs=%.1f sumRows=%.1f rows=%d implied=%.1f",
                        totalHeight, sumRowsH, itemAttributes.count, totalHeight - sumRowsH),
                 category: "Cache", subsystem: "Height")
-            // [S3 · 排空闸门] pending==0 时才发一帧，跨次比较才有意义（不看固定延时）
-            let pend = HeightFillQueue.shared.pendingSnapshot
-            if pend == 0 {
-                // [EngineCover] 暂时移除以验证它是否为崩溃源
-
-                AppLogger.shared.info(String(format: "[S3Frame] cs=%.1f engine=%d mirror=%d pending=0 path=%@",
-                                             totalHeight, storeEngine, storeMirror,
-                                             "store"),
-                                      category: "Cache", subsystem: "Height")
-            }
-            // [D1] 累计式统计：每批完成（队列排空且有活动）就打一行，最后一行即终态
-            let q = HeightFillQueue.shared
-            if q.pendingSnapshot == 0, q.enqueued > 0 {
-                AppLogger.shared.info(
-                    "[FillStats] enq=\(q.enqueued) fill=\(q.filled) stale=\(q.staleDropped) failed=\(q.failed) overflow=\(q.overflowDropped) rnil=\(resolverNilTotal) waiting=\(pendingAttr.count) attrReady=\(attrReadyCount) pending=\(q.pendingSnapshot) totalB=\(totalByKind["b"] ?? 0) engineNow=\(storeEngine)",
-                    category: "Cache", subsystem: "Height")
-            }
             AppLogger.shared.info(
                 "[HeightTotal] rows=\(itemAttributes.count) " +
                 ["b","h","f","t","w","a","o"].map { "\($0)=\(totalByKind[$0] ?? 0)" }.joined(separator: " "),

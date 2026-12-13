@@ -29,42 +29,6 @@ enum RankGate {
     }
 }
 
-// MARK: - [D] 临时：HeightFillQueue 的空实现（原文件已删，调用点暂留）
-// F 阶段会用 HeightBuilder.build 取代它；现在所有方法都是 no-op。
-final class HeightFillQueue: @unchecked Sendable {
-    struct Payload {
-        let key: HeightItemKey
-        let attr: NSAttributedString
-        let width: CGFloat
-        let params: HeightLayoutParams
-        let legacyH: CGFloat
-        let fingerprint: HeightFingerprint
-        let sessionToken: String
-        let trigger: String
-
-        init(key: HeightItemKey, attr: NSAttributedString, width: CGFloat,
-             params: HeightLayoutParams, legacyH: CGFloat,
-             fingerprint: HeightFingerprint, sessionToken: String, trigger: String) {
-            self.key = key; self.attr = attr; self.width = width; self.params = params
-            self.legacyH = legacyH; self.fingerprint = fingerprint
-            self.sessionToken = sessionToken; self.trigger = trigger
-        }
-    }
-
-    static let shared = HeightFillQueue()
-    private(set) var enqueued = 0
-    private(set) var filled = 0
-    private(set) var failed = 0
-    private(set) var staleDropped = 0
-    private(set) var overflowDropped = 0
-    var pendingSnapshot: Int { 0 }
-    private(set) var sessionTokenSnapshot = ""
-
-    func setSessionToken(_ t: String) { sessionTokenSnapshot = t }
-    func fillOne(_ p: Payload) { enqueued += 1 }
-    func fill(_ ps: [Payload]) { enqueued += ps.count }
-}
-
 // MARK: - [D] 临时：ItemHeightMemory 空实现（原文件已删，学习值机制在 D 阶段直接砍掉）
 final class ItemHeightMemory: @unchecked Sendable {
     static let shared = ItemHeightMemory()

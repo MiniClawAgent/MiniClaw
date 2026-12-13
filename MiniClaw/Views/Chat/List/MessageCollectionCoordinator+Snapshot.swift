@@ -62,15 +62,10 @@ extension MessageCollectionView.Coordinator {
                     var blockIndex: [UUID: AssistantBlock] = [:]
                     for m in messages { for b in m.blocks { blockIndex[b.id] = b } }
                     self.blockIndex = blockIndex
-                    // 会话 token：换会话/换内容即变化，用于丢弃过期 payload（防止 A 会话写进 B）
-                    let token = "\(messages.count):\(messages.first?.id.uuidString ?? "-")"
-                    HeightFillQueue.shared.setSessionToken(token)
                     var bCount = 0, bAttr = 0, bNoAttr = 0
-                    var payloads: [HeightFillQueue.Payload] = []
-                    payloads.reserveCapacity(rows.count)
-                    for (i, it) in rows.enumerated() {
+                    for it in rows {
                         if case .assistantBlock = it { bCount += 1 }
-                        guard case .assistantBlock(let smid, let sbid) = it,
+                        guard case .assistantBlock(_, let sbid) = it,
                               let blk = blockIndex[sbid], blk.kind == .text else { continue }
                         guard let attr = blk.cachedAttributedString, attr.length > 0 else { bNoAttr += 1; continue }
                         bAttr += 1
@@ -86,15 +81,6 @@ extension MessageCollectionView.Coordinator {
                             "[RowLen] hkey=\(String(ck.prefix(1))):\(MessageListLayout.fnv8(ck + "@\(Int(width))")) len=\(attr.length)",
                             category: "Cache", subsystem: "Height")
                         #endif
-                        var params = HeightLayoutParams()
-                        params.chrome = RowStyle.chrome(for: .assistantText)
-                        let fp = HeightFingerprint(contentHash: HeightFingerprint.hash(ck),
-                                                   layoutSignature: params.signature,
-                                                   attachmentShape: "\(blk.id)")
-                        payloads.append(.init(key: HeightItemKey(item: ck, widthKey: Int(width.rounded())),
-                                              attr: attr, width: width, params: params,
-                                              legacyH: layout.cachedHeight(at: i) ?? 0,
-                                              fingerprint: fp, sessionToken: token, trigger: reason.trigger))
                         // 采样通道（只打日志，不负责填充）
                     }
                     // [H2 · J0b] 非文本行兜底：每行必须有一条记录（engine/prewarm/estimated 皆可），
