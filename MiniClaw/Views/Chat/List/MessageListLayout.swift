@@ -218,10 +218,8 @@ public final class MessageListLayout: UICollectionViewLayout {
         let now = CFAbsoluteTimeGetCurrent()
         guard now - Self.lastRebuildAt > 0.5 else { return }
         Self.lastRebuildAt = now
-        #if DEBUG
         HeightSelfCheck.forceRebuild = true
         AppLogger.shared.warn("[TableRebuild] why=\(reason)", category: "Height")
-        #endif
         invalidateLayout()
     }
 

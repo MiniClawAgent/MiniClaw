@@ -260,6 +260,8 @@ final class NoAnimationCollectionView: UICollectionView {
     /// 「整屏内容一起小幅上下弹」正是「CV 自身被移动」的典型表现（尺寸不变、位置在动）。
 
 
+        private var wasStreaming = false
+
     override func layoutSubviews() {
 
         guard !isApplyingSnapshot else { return }
@@ -272,6 +274,12 @@ final class NoAnimationCollectionView: UICollectionView {
 
         // Animate ONLY while a message is actively
         let isStreamingNow = (collectionViewLayout as? MessageListLayout)?.streamingCellIndex != nil
+        // [2026-12-14 治裁短] 流式结束那一拍强制重测尾行：最终 markdown 比上一张表长，
+        // 不重测就会按旧高度裁剪（实测尾行 plan=1591 / rendered=1838）。
+        if wasStreaming, !isStreamingNow {
+            (collectionViewLayout as? MessageListLayout)?.requestTableRebuild(reason: "stream-end")
+        }
+        wasStreaming = isStreamingNow
 
         // Only animate when the content actually
         let scrollableRange = contentSize.height-bounds.height+adjustedContentInset.bottom
@@ -304,18 +312,11 @@ final class NoAnimationCollectionView: UICollectionView {
             }
             let delta = finalOffset.y-preOffset.y
             if delta.isFinite && finalOffset.y.isFinite && abs(delta)>0.5 {
-                // [抖动诊断 2026-09-12] 只在本分支**真的触发 offset 动画**时打（低频）。
-                // 本分支会用 0.2s 动画**主动改 contentOffset**；若「并非真正流式」时
-                // `streamingCellIndex` 仍非 nil（状态陈旧），就会在手指间隙反复触发 ⇒ 可见抖动。
-                // 真机判据：抖动若源于此，日志将成串出现本行；且 `tracking=0 decel=0`。
-                setContentOffset(preOffset,animated: false)
-                UIView.animate(withDuration: 0.20,
-                               delay: 0,
-                               options: [.curveEaseOut,.beginFromCurrentState,.allowUserInteraction]) {
-                    // [F42] 看清这个闭包到底想干什么：意图 = 「流式跟随时把 offset 动画到
-                    // super.layoutSubviews() 之后 UIKit 自己算出的位置」（不是绝对 y，是跟随结果）
-                    self.setContentOffset(finalOffset,animated: false)
-                }
+                // [2026-12-14 治抖动] 这里原来是「每帧从 preOffset 起一段 0.2s 动画」：
+                // 流式时 layoutSubviews 每帧都来一次，动画被反复打断/重启，实测 31 秒内
+                // 51 次 animateOffset、方向反转 15 次。现在只做一次**无动画**跟随：
+                // 每帧把 offset 落到 UIKit 算出的 finalOffset，不叠加、不回退。
+                setContentOffset(finalOffset, animated: false)
             } else if finalOffset.y.isFinite && finalOffset.x.isFinite && finalOffset != contentOffset {
                 // [2026-09-09 NaN 治理] 上面动画分支判了限性，这里原本没判：
                 // finalOffset 一旦含 inf/NaN 就落进本分支并被**无条件**写进

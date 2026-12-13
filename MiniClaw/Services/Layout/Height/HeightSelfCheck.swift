@@ -120,6 +120,20 @@ enum HeightTableAsync {
                     return
                 }
                 HeightSelfCheck.placeholderSkips = 0
+                // [2026-12-14 治抖动] 空表/缩水表一律不发布：发布它会把 contentSize 打回 0 或
+                // 缩小，UIScrollView 立刻把 offset 夹到顶，下一拍再弹回底部（实测 Δ+1378）。
+                if table.count == 0 {
+                    AppLogger.shared.warn("[TableSkip] reason=empty", category: "Height")
+                    isBuilding = false
+                    if dirty, let n = pending { dirty = false; pending = nil; start(n) }
+                    return
+                }
+                if let old = oldTable, table.count < old.count, old.count > 1 {
+                    AppLogger.shared.warn("[TableSkip] reason=shrink rows=\(table.count) old=\(old.count)", category: "Height")
+                    isBuilding = false
+                    if dirty, let n = pending { dirty = false; pending = nil; start(n) }
+                    return
+                }
                 HeightTableProbe.lastTable = table
                 if HeightSelfCheck.dumpCorpus, !HeightSelfCheck.corpusDumped, table.count == p.ids.count {
                     HeightSelfCheck.corpusDumped = true
