@@ -429,8 +429,13 @@ public final class MessageListLayout: UICollectionViewLayout {
             let newH = table.heights[i]
             if abs(newH - oldH) > 0.001 { deltaSum += newH - oldH }
             itemAttributes[i].frame.size.height = newH
+            HeightTableProbe.attrWrite[i] = (newH, "publish", HeightTableProbe.tableGen)
+            #if DEBUG
+            AppLogger.shared.warn(String(format: "[AttrWrite] where=table i=%d h=%.1f gen=%d", i, newH, HeightTableProbe.tableGen), category: "Height")
+            #endif
         }
         heightDeltaSincePrepare += deltaSum
+        HeightTableProbe.tableGen += 1
         // 2) totalHeight 一律按最新高度重算
         var y: CGFloat = 0
         for i in 0..<itemAttributes.count {
@@ -718,6 +723,10 @@ public final class MessageListLayout: UICollectionViewLayout {
             for i in 0..<itemAttributes.count {
                 itemAttributes[i].frame.origin.y = ty
                 itemAttributes[i].frame.size.height = table.heights[i]
+                HeightTableProbe.attrWrite[i] = (table.heights[i], "prepare", HeightTableProbe.tableGen)
+                #if DEBUG
+                AppLogger.shared.warn(String(format: "[AttrWrite] where=prepare i=%d h=%.1f gen=%d", i, table.heights[i], HeightTableProbe.tableGen), category: "Height")
+                #endif
                 ty += table.heights[i]
                 if i + 1 < table.count { ty += 6 }
             }

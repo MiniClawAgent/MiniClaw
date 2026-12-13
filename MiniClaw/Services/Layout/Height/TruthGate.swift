@@ -34,8 +34,17 @@ enum TruthGate {
         // [TableDrift] 表本身错：attributes 与表值不一致（willDisplay 时二者本应相等）。
         if let t = HeightTableProbe.lastTable, indexPath.item < t.count,
            abs(attrs.frame.height - t.heights[indexPath.item]) > 0.5 {
-            AppLogger.shared.warn(String(format: "[TableDrift] idx=%d attrH=%.1f tableH=%.1f key=%@",
-                indexPath.item, attrs.frame.height, t.heights[indexPath.item], String((keyStr ?? "-").prefix(24))), category: "Height")
+            let w = HeightTableProbe.attrWrite[indexPath.item]
+            if let w, w.gen < HeightTableProbe.tableGen {
+                // 属性是上一代表的副本（UICollectionView 缓存），不是第三只手；请求下一次布局刷新。
+                AppLogger.shared.warn(String(format: "[AttrStale] idx=%d attrH=%.1f tableH=%.1f attrGen=%d tableGen=%d src=%@",
+                    indexPath.item, attrs.frame.height, t.heights[indexPath.item], w.gen, HeightTableProbe.tableGen, w.src), category: "Height")
+                cv.setNeedsLayout()
+            } else {
+                AppLogger.shared.warn(String(format: "[TableDrift] idx=%d attrH=%.1f tableH=%.1f gen=%d key=%@ [AttrWho] src=%@ h=%.1f",
+                    indexPath.item, attrs.frame.height, t.heights[indexPath.item], HeightTableProbe.tableGen,
+                    String((keyStr ?? "-").prefix(24)), w?.src ?? "unknown", w?.h ?? -1), category: "Height")
+            }
         }
         let attrH = attrs.frame.height
         var needH: CGFloat = -1

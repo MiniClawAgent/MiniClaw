@@ -27,4 +27,8 @@ enum HeightTableProbe {
     nonisolated(unsafe) static var constantKeys: Set<String> = []
     /// 收起/折叠行（thinking 胶囊、tool 卡）：闸门只看 cell 高度，不按文本 need 要求高度。
     nonisolated(unsafe) static var foldedKeys: Set<String> = []
+    /// 每个 index 最近一次写入 attributes 的高度与来源（[AttrWrite]/[AttrWho] 用）。
+    nonisolated(unsafe) static var attrWrite: [Int: (h: CGFloat, src: String, gen: Int)] = [:]
+    /// 表代数：每次 publish/apply 自增，用来判定 attributes 是不是旧表遗留。
+    nonisolated(unsafe) static var tableGen = 0
 }
