@@ -26,3 +26,8 @@ enum SelfSizingCell { static let assistantBlockVerticalChrome: CGFloat = 4 }
 
 // CLI 编译替身：仅用于类型解析，不参与测量
 final class NoAnimationCollectionView: UICollectionView {}
+
+// 图源解析替身（CLI 不解析图片，仅为编译）
+enum MiniClawURLPathDecoding { static func subPathCandidates(for url: URL) -> [String] { [] } }
+enum MessageListModel { static var activeSessionId: String? { nil } }
+struct MiniClawResource { init?(rawValue: String, sessionID: UUID?) {} }
