@@ -220,8 +220,10 @@ public final class MessageListLayout: UICollectionViewLayout {
         let now = CFAbsoluteTimeGetCurrent()
         guard now - Self.lastRebuildAt > 0.5 else { return }
         Self.lastRebuildAt = now
+        #if DEBUG
         HeightSelfCheck.forceRebuild = true
         AppLogger.shared.warn("[TableRebuild] why=\(reason)", category: "Height")
+        #endif
         invalidateLayout()
     }
 
@@ -723,8 +725,10 @@ public final class MessageListLayout: UICollectionViewLayout {
                 if ident(table.ids[i]) != ident(want) { badIdx = i; wantKey = want; gotKey = table.ids[i]; break }
             }
             if let bi = badIdx {
+                #if DEBUG
                 AppLogger.shared.warn("[TableKeyMismatch] idx=\(bi) want=\(wantKey.prefix(40)) got=\(gotKey.prefix(40)) — 丢弃该表", category: "Height")
                 HeightSelfCheck.forceRebuild = true
+                #endif
             } else {
             var ty: CGFloat = 0
             for i in 0..<itemAttributes.count {
@@ -912,7 +916,8 @@ public final class MessageListLayout: UICollectionViewLayout {
             let tableH = table.heights[index]
             if abs(cellH - tableH) > 1 {
                 // “常量行” = 建表时没有 markdown、只能靠常量/回写值的那一类（tool/附件/头尾）。
-                let isConst = HeightSelfCheck.lastMarkdown[table.ids[index]] == nil
+                // Release 也要判定：常量行标记随表带出（HeightSelfCheck 仅 DEBUG 建表时写入）。
+                let isConst = HeightTableProbe.constantKeys.contains(table.ids[index])
                 if isConst, cellH > 4 {
                     HeightTableProbe.cellHeights[table.ids[index]] = cellH
                     requestTableRebuild(reason: "cell-measure")
