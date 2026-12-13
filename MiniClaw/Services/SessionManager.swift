@@ -75,8 +75,7 @@ final class SessionManager: ObservableObject {
             // 以前这里要先读 v1 行、再做回填/保真比对；兼容层拆掉后这些都不存在了。
             let conversations = SQLiteStore.shared.loadDomainConversations()
             Task { @MainActor in
-                ItemHeightMemory.shared.preload()
-            RowHeightStore.shared.preload()
+                RowHeightStore.shared.preload()
                 self.domainStore.load(from: conversations)
                 let sourced = self.domainStore.allSnapshots().map(DomainProjection.session(from:))
 

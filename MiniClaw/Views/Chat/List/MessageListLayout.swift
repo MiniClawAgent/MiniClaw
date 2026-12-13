@@ -1260,7 +1260,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         if measuredEntryOK, !isStreamingCell(index),
            let cv = collectionView,
            let key = contentKey(at: index) {
-            ItemHeightMemory.shared.record(contentKey: key, width: cv.bounds.width, height: newH)
         }
         if !measuredEntryOK {
             // 两种拒绝原因要分开报，否则日志会把"流式期拒绝收缩"误标成"负高度"。

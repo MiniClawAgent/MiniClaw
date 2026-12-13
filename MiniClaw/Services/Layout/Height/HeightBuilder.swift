@@ -29,14 +29,6 @@ enum RankGate {
     }
 }
 
-// MARK: - [D] 临时：ItemHeightMemory 空实现（原文件已删，学习值机制在 D 阶段直接砍掉）
-final class ItemHeightMemory: @unchecked Sendable {
-    static let shared = ItemHeightMemory()
-    func record(contentKey: String, width: CGFloat, height: CGFloat) {}
-    func height(forKey: String, width: CGFloat) -> CGFloat? { nil }
-    func preload() {}
-}
-
 // MARK: - [D] 临时：RowMeasurer 已删，调用点暂留 —— 内部改调 HeightEngine（唯一测量实现）
 struct HeightMeasureRequest {
     let key: HeightItemKey

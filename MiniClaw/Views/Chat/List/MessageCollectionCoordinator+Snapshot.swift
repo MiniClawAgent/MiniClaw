@@ -924,11 +924,6 @@ AppLogger.shared.info("[FillGate] rows=\(rows.count) b=\(bCount) attr=\(bAttr) n
             // 否则旧学到的值（含「无可见文本块」的 40pt）会抢先播种，直接变成屏上空白。
             // [P3b] 终态正文块也纳入「实测优先」的播种：item 记忆里只存 PLAF 实测值（record 唯一入口），
             // 且写入前已过首屏对账 ⇒ 读取安全；随后 P3a 的对账仍会纠偏。
-            if let learned = ItemHeightMemory.shared.height(forKey: contentKey, width: cvWidth) {
-                // [H3 搬家 · W6] 判定 + 写入统一走 applyPrecalcIfAllowed（唯一入口）。
-                layout.applyPrecalcIfAllowed(learned, provenance: "item.memo", at: i)
-                return
-            }
 
             switch item {
             case .assistantHeader:
