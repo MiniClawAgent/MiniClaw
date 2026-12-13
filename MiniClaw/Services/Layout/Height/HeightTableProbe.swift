@@ -21,4 +21,8 @@ enum HeightTableProbe {
     nonisolated(unsafe) static var lastAdjustment: CGFloat = 0
     /// [F48] 增长窗口：夹具增长期间，非 layout 的手动 offset 写入一律让位并打 [ManualOffset]。
     nonisolated(unsafe) static var inGrowthWindow = false
+    /// 表算不出来的行（tool/附件）由 cell 测一次后回写到这里；下次建表用该值。
+    nonisolated(unsafe) static var cellHeights: [String: CGFloat] = [:]
+    /// 上一次建表里“用常量兜底”的行 key（这些行允许 cell 回写实测）。
+    nonisolated(unsafe) static var constantKeys: Set<String> = []
 }

@@ -212,7 +212,7 @@ enum HeightSelfCheck {
     nonisolated(unsafe) static var verifyFullTable = false
     /// [F51] 验收：publish 时把当前表导出成 corpus.json（{id,markdown,height,kind} + params 快照）
     nonisolated(unsafe) static var dumpCorpus = false
-    nonisolated(unsafe) private static var lastMarkdown: [String: String] = [:]
+    nonisolated(unsafe) static var lastMarkdown: [String: String] = [:]
     nonisolated(unsafe) static var corpusDumped = false
     /// [F57] 设备内纯函数复算：读 height-corpus.json，逐行 markdown→engine 再比一次
     nonisolated(unsafe) static var recomputeDone = false
@@ -468,6 +468,7 @@ enum HeightSelfCheck {
         var attrs: [NSAttributedString?] = []
         var constants: [CGFloat] = []
         var misses: [(Int, String, String)] = []   // [TableMiss] (idx, id, kind)
+        var constKeys: Set<String> = []
         ids.reserveCapacity(items.count); attrs.reserveCapacity(items.count); constants.reserveCapacity(items.count)
         for (i, item) in items.enumerated() {
             ids.append(keys?.indices.contains(i) == true ? keys![i] : rowKey(item))
@@ -478,8 +479,11 @@ enum HeightSelfCheck {
                     // 收起 = 胶囊（屏上 40pt，含上下间距）；不参与文本测量、不算 miss
                     attrs.append(nil); constants.append(40)
                 } else if st?.kind == "other" {
-                    // 工具/附件等无 markdown 的块：用常量，不算 miss
-                    attrs.append(nil); constants.append(36)
+                    // 工具/附件等无 markdown 的块：优先用 cell 回写值，否则常量
+                    let k = ids[ids.count-1]
+                    attrs.append(nil)
+                    constants.append(HeightTableProbe.cellHeights[k] ?? 36)
+                    constKeys.insert(k)
                 } else if let md = markdown(item) {
                     lastMarkdown[ids[ids.count-1]] = md
                     attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0)
@@ -487,8 +491,8 @@ enum HeightSelfCheck {
             case .wholeMessage:
                 if let md = markdown(item), !md.isEmpty { lastMarkdown[ids[ids.count-1]] = md; attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
                 else { attrs.append(nil); constants.append(48); misses.append((ids.count-1, ids[ids.count-1], "w:")) }
-            case .assistantHeader: attrs.append(nil); constants.append(26)
-            case .assistantFooter: attrs.append(nil); constants.append(30)
+            case .assistantHeader: attrs.append(nil); constants.append(26); constKeys.insert(ids[ids.count-1])
+            case .assistantFooter: attrs.append(nil); constants.append(30); constKeys.insert(ids[ids.count-1])
             default: attrs.append(nil); constants.append(0)
             }
         }
@@ -497,6 +501,8 @@ enum HeightSelfCheck {
             for m in misses.prefix(3) {
                 AppLogger.shared.warn("[TableMiss] idx=\(m.0) kind=\(m.2) id=\(m.1.prefix(24)) reason=markdown-nil", category: "Height")
             }
+            HeightTableProbe.lastTable = nil
+            AppLogger.shared.warn("[NoTable] miss=\(misses.count) → 清空旧表并安排重建", category: "Height")
             missPending = true
             if missTick >= 5 {
                 AppLogger.shared.warn("[TableMissStuck] total=\(misses.count) ticks=\(missTick) → 停止重试", category: "Height")
@@ -509,6 +515,7 @@ enum HeightSelfCheck {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { rebuild() }
             return
         }
+        HeightTableProbe.constantKeys = constKeys
         if missPending {
             AppLogger.shared.warn("[TableMissResolved] misses=0 afterTicks=\(missTick)", category: "Height")
             missTick = 0; missPending = false

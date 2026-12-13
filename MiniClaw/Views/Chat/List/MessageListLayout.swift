@@ -978,8 +978,13 @@ public final class MessageListLayout: UICollectionViewLayout {
             let cellH = preferredAttributes.size.height
             let tableH = table.heights[index]
             if abs(cellH - tableH) > 1 {
-                AppLogger.shared.warn("[CellMeasure] key=\(key.prefix(24)) h=\(String(format: "%.1f", cellH)) table=\(String(format: "%.1f", tableH))", category: "Height")
-                requestTableRebuild(reason: "cell-measure")
+                // “常量行” = 建表时没有 markdown、只能靠常量/回写值的那一类（tool/附件/头尾）。
+                let isConst = HeightSelfCheck.lastMarkdown[table.ids[index]] == nil
+                AppLogger.shared.warn("[CellMeasure] key=\(key.prefix(24)) h=\(String(format: "%.1f", cellH)) table=\(String(format: "%.1f", tableH)) const=\(isConst ? 1 : 0)", category: "Height")
+                if isConst, cellH > 4 {
+                    HeightTableProbe.cellHeights[table.ids[index]] = cellH
+                    requestTableRebuild(reason: "cell-measure")
+                }
             }
             return false
         }

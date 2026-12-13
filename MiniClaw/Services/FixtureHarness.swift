@@ -242,10 +242,26 @@ enum FixtureHarness {
                     } else if remaining > 0 {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { tryOpen(remaining - 1) }
                     } else {
-                        AppLogger.shared.warn("[Fixture] 未打开会话 open=\(key)", category: category)
+                        let list = SessionManager.shared.allSessions().prefix(6).map { "\($0.id.uuidString.prefix(8)):\($0.title)" }.joined(separator: " | ")
+                        AppLogger.shared.warn("[Fixture] 未打开会话 open=\(key) sessions=\(SessionManager.shared.allSessions().count) [\(list)]", category: category)
                     }
                 }
-                tryOpen(20)
+                let t0 = CFAbsoluteTimeGetCurrent()
+                @MainActor
+                func waitLoaded(_ then: @escaping @MainActor () -> Void) {
+                    let dt = CFAbsoluteTimeGetCurrent() - t0
+                    if SessionManager.shared.isLoaded || dt > 3.0 {
+                        let ms = Int(dt * 1000)
+                        AppLogger.shared.warn("[Fixture] waitLoaded ms=\(ms) loaded=\(SessionManager.shared.isLoaded)", category: category)
+                        if !SessionManager.shared.isLoaded {
+                            AppLogger.shared.warn("[Fixture] loadTimeout ms=\(ms)", category: category)
+                        }
+                        then()
+                        return
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { waitLoaded(then) }
+                }
+                waitLoaded { tryOpen(20) }
                 return
             }
             if cfg.fakeStream == true {
