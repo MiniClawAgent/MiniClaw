@@ -1,3 +1,13 @@
+//
+//  HeightTableProbe.swift
+//  MiniClaw
+//
+//  ⚠️ [生产管线，不是测试探针] 名字里的 Probe 是历史遗留：
+//  它是高度表的**生产通道**——异步建表完成后在这里发布 lastTable，
+//  并把 contentOffsetAdjustment 交给 MessageListLayout 的 invalidation context。
+//  不要把这里当调试代码删除或 gate 掉；Release 也必须在。
+//
+
 import Foundation
 import UIKit
 

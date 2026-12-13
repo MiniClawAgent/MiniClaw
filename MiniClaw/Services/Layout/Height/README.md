@@ -48,3 +48,21 @@ if newFP == oldFP {
 1. `[HeightFallback]` —— 有兜底就有缺口，正常应为 0。
 2. `[SettleAnchor]` —— 停手 3 帧后 `applied` 必须为 0，否则光标位置会漂。
 3. `[HeightShadow]` —— 影子期用；`cls=unknown` 说明差异归不出类，是真问题。
+
+
+## 单一真源（2026-12-13 定稿）
+
+高度真值只有一条链：
+
+```
+MarkdownSource → AttributedStringFactory(attr) → HeightBuilder → HeightTable(前缀和)
+              → MessageListLayout 只查表
+```
+
+- `HeightSelfCheck.swift`：异步建表（`HeightTableAsync`）+ 发布 + `[AnchorReal]`/`[Recompute]` 证据
+- `HeightEngine.swift`：唯一 TextKit 测量实现（纯函数，可离线复算）
+- `HeightTable.swift`：前缀和 + 二分；`HeightTableProbe.swift`：**生产发布通道**（非探针）
+- `HeightParams.swift`：测量配置 + 行身份（零模型依赖，CLI 复用）
+- `HeightBuilder.build.swift`：整表构建纯函数；`HeightBuilder.swift`：仅剩注释/历史说明
+- `RowHeightStore.swift`：**唯一落盘**；补偿只在 `MessageListLayout` 的 invalidationContext
+- 已删除且禁止复活：`HeightFillQueue` / `ItemHeightMemory` / `RowMeasurer` / `HeightDiagnostics`
