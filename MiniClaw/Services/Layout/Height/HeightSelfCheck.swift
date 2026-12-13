@@ -413,7 +413,6 @@ enum HeightSelfCheck {
             AppLogger.shared.warn("[SelfCheck] skip reason=width-invalid width=\(width)", category: "Height")
             return
         }
-        AppLogger.shared.warn("[MS] selfcheck enter items=\(items.count) width=\(Int(width))", category: "Height")
 
         var measured = 0
         var withActual = 0
@@ -448,7 +447,6 @@ enum HeightSelfCheck {
         // statusRow 基线：caption1 行高 + 上下各 4pt（HStack 无多余 padding）
         prepareBench(items: items, width: width, markdown: markdown)
         let statusRowH = ceil(UIFont.preferredFont(forTextStyle: .caption1).lineHeight) + 8
-        AppLogger.shared.warn(String(format: "[StatusRow] h=%.1f", statusRowH), category: "Height")
         // [F20] 内容指纹：ids + markdown + width 不变就**不重建表**（否则 publish→invalidate→prepare→request 会自激）
         var sig: UInt64 = 1469598103934665603
         for (i, item) in items.enumerated() {
@@ -496,8 +494,6 @@ enum HeightSelfCheck {
             h = (h ^ UInt64(max(width, 0) * 100)) &* 1099511628211
             hashes.append(h)
         }
-        let snapMS = (CFAbsoluteTimeGetCurrent() - tSnap) * 1000
-        AppLogger.shared.warn(String(format: "[TableSnap] ms=%.1f rows=%d", snapMS, ids.count), category: "Height")
 
         // [F21] 冷启动：先用上次落盘的行高拼一张表顶上第一帧（不等后台测量）
         if HeightTableProbe.lastTable == nil {
