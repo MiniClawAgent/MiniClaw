@@ -9,6 +9,7 @@ final class AppLogger {
     func info(_ m: String, category: String = "") {}
     func debug(_ m: String, category: String = "") {}
     func warning(_ m: String, category: String = "") {}
+    func error(_ m: String, category: String = "") {}
 }
 
 // CLI 侧最小配置替身：只固定默认字号（设备默认 = 1.0 倍），测量仍走 HeightEngine。
@@ -26,7 +27,7 @@ enum SelfSizingCell { static let assistantBlockVerticalChrome: CGFloat = 4 }
 
 
 // CLI 编译替身：仅用于类型解析，不参与测量
-final class NoAnimationCollectionView: UICollectionView {}
+final class NoAnimationCollectionView: UICollectionView { var offsetLocked = false }
 
 // 图源解析替身（CLI 不解析图片，仅为编译）
 
@@ -34,7 +35,7 @@ final class NoAnimationCollectionView: UICollectionView {}
 struct SwiftMathRenderResult { let image: UIImage?; let size: CGSize }
 @MainActor final class MathRenderScheduler {
     static let shared = MathRenderScheduler()
-    func enqueue(_ attachment: Any) {}
+    nonisolated func enqueue(_ attachment: Any) {}
 }
 enum SwiftMathRenderer {
     static func render(latex: String, displayMode: Bool, fontSize: CGFloat) -> SwiftMathRenderResult? { nil }
@@ -47,4 +48,24 @@ extension Notification.Name { static let miniClawOpenURLRequested = Notification
 struct ImagePreviewView: SwiftUI.View {
     init(image: UIImage) {}
     var body: some SwiftUI.View { SwiftUI.EmptyView() }
+}
+
+// 交互替身（CLI 不响应手势/预览；测量不经过它们）
+final class AudioTapGesture: UITapGestureRecognizer {
+    var fileURL: URL?
+    nonisolated(unsafe) static var expandTapKey = UnsafeRawPointer(bitPattern: 0xA11D10)!
+    @objc func handleTap() {}
+}
+func resolveMiniClawFileURLForNativeText(url: URL) -> URL? { nil }
+
+extension Notification.Name { static let miniClawAttachmentSizeChanged = Notification.Name("miniClawAttachmentSizeChanged") }
+final class VideoTapGesture: UITapGestureRecognizer {
+    var fileURL: URL?
+    @objc func handleTap() {}
+}
+
+final class LoggingManager {
+    static let shared = LoggingManager()
+    func writeRawLine(category: String, level: String, message: String) {}
+    func flush() {}
 }
