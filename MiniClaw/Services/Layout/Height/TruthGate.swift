@@ -22,6 +22,15 @@ enum TruthGate {
               let attrs = cv.layoutAttributesForItem(at: indexPath) else {
             return
         }
+        let keyStr = HeightTableProbe.lastTable.flatMap { indexPath.item < $0.count ? $0.ids[indexPath.item] : nil }
+        let published = HeightTableProbe.lastTable.flatMap { indexPath.item < $0.count ? $0.heights[indexPath.item] : nil } ?? -1
+        let validPrefix = ["b:", "w:", "h:", "f:"].contains { (keyStr ?? "").hasPrefix($0) }
+        guard validPrefix, published >= 0 else {
+            if HeightTableProbe.lastTable != nil, total < 5 {
+                AppLogger.shared.warn("[TruthGate] skip=unknownKey idx=\(indexPath.item) key=\(keyStr ?? "-") pubH=\(published)", category: "Height")
+            }
+            return
+        }
         total += 1
         let tableH = attrs.frame.height
         let key = (HeightTableProbe.lastTable.flatMap { indexPath.item < $0.count ? $0.ids[indexPath.item] : nil }) ?? String(describing: indexPath.item)
@@ -29,7 +38,6 @@ enum TruthGate {
         let kind = String(key.prefix(2))
 
         var renderH = cell.bounds.height
-        let keyStr = HeightTableProbe.lastTable.flatMap { indexPath.item < $0.count ? $0.ids[indexPath.item] : nil }
         let folded = keyStr.map { HeightTableProbe.foldedKeys.contains($0) } ?? false
         // [TableDrift] 表本身错：attributes 与表值不一致（willDisplay 时二者本应相等）。
         if let t = HeightTableProbe.lastTable, indexPath.item < t.count,
@@ -58,8 +66,9 @@ enum TruthGate {
         let delta = renderH - tableH
         if abs(delta) > 0.5 {
             bad += 1
-            AppLogger.shared.warn(String(format: "[TruthGate] idx=%d key=%@ kind=%@ tableH=%.1f renderH=%.1f Δ=%.1f frameH=%.1f attrH=%.1f pubH=%.1f need=%.1f alloc=%.1f",
-                indexPath.item, String(key.prefix(24)), kind, tableH, renderH, delta, cell.bounds.height, attrH, pubH, needH, allocH),
+            let mdLen = HeightSelfCheck.lastMarkdown[keyStr ?? ""]?.count ?? -1
+            AppLogger.shared.warn(String(format: "[TruthGate] idx=%d key=%@ kind=%@ tableH=%.1f renderH=%.1f Δ=%.1f frameH=%.1f attrH=%.1f pubH=%.1f need=%.1f alloc=%.1f mdLen=%d folded=%d",
+                indexPath.item, String(key.prefix(24)), kind, tableH, renderH, delta, cell.bounds.height, attrH, pubH, needH, allocH, mdLen, folded ? 1 : 0),
                 category: "Height")
         }
         if total % 20 == 0 || abs(delta) > 0.5 {

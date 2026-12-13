@@ -431,11 +431,22 @@ public final class MessageListLayout: UICollectionViewLayout {
             itemAttributes[i].frame.size.height = newH
             HeightTableProbe.attrWrite[i] = (newH, "publish", HeightTableProbe.tableGen)
             #if DEBUG
-            AppLogger.shared.warn(String(format: "[AttrWrite] where=table i=%d h=%.1f gen=%d", i, newH, HeightTableProbe.tableGen), category: "Height")
+            if abs(newH - oldH) > 0.5 {
+                AppLogger.shared.warn(String(format: "[AttrWrite] where=table i=%d h=%.1f gen=%d", i, newH, HeightTableProbe.tableGen), category: "Height")
+            }
             #endif
         }
         heightDeltaSincePrepare += deltaSum
         HeightTableProbe.tableGen += 1
+        #if DEBUG
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let cv = self.collectionView else { return }
+            cv.layoutIfNeeded()
+            for cell in cv.visibleCells {
+                if let ip = cv.indexPath(for: cell) { TruthGate.check(cell: cell, indexPath: ip) }
+            }
+        }
+        #endif
         // 2) totalHeight 一律按最新高度重算
         var y: CGFloat = 0
         for i in 0..<itemAttributes.count {
@@ -722,10 +733,13 @@ public final class MessageListLayout: UICollectionViewLayout {
             var ty: CGFloat = 0
             for i in 0..<itemAttributes.count {
                 itemAttributes[i].frame.origin.y = ty
+                let oldH = itemAttributes[i].frame.height
                 itemAttributes[i].frame.size.height = table.heights[i]
                 HeightTableProbe.attrWrite[i] = (table.heights[i], "prepare", HeightTableProbe.tableGen)
                 #if DEBUG
-                AppLogger.shared.warn(String(format: "[AttrWrite] where=prepare i=%d h=%.1f gen=%d", i, table.heights[i], HeightTableProbe.tableGen), category: "Height")
+                if abs(table.heights[i] - oldH) > 0.5 {
+                    AppLogger.shared.warn(String(format: "[AttrWrite] where=prepare i=%d h=%.1f gen=%d", i, table.heights[i], HeightTableProbe.tableGen), category: "Height")
+                }
                 #endif
                 ty += table.heights[i]
                 if i + 1 < table.count { ty += 6 }
