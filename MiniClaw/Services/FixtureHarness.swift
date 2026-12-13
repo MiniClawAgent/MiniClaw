@@ -50,21 +50,6 @@ enum FixtureHarness {
         var subagent: Bool?
         /// [C1] 渲染诊断页夹具：打开会话后自动弹出「渲染诊断」页，用于验收"页面与 JSON 同源"。
         var diagnostics: Bool?
-        /// [C4] 假流式驱动：不依赖网络，用真实 `StreamPipeline` 跑一段可控流，验证代际单调 /
-        /// 陈旧帧被丢后内容仍连续（"丢帧不停更"）。
-        var fakeStream: Bool?
-        /// [P1] 长会话夹具：造 `longCount`（默认 220）条消息，用于长会话滚动性能基线。
-        var longSession: Bool?
-        /// [H1 · 2026-11-28] 混合语料（长短/代码/列表/中英混排），只用于影子采样，**不是性能基线**。
-        var mixedCorpus: Bool?
-        /// [D1] 纯文本基准夹具：N 条消息，每条一段 80~150 字纯文本（唯一可测形状）
-        var textOnly: Bool?
-        var textOnlyCount: Int?
-        var mixedCount: Int?
-        /// 只保留指定下标的语料变体（二分块类型用：4=代码块 5/6=列表 7=表格 8=引用）
-        var mixedVariants: [Int]?
-        /// [R7] 暂停态夹具（写一条 `paused` 消息，验证往返）。
-        var pausedSession: Bool?
         /// [R8] 自动发送一条消息（走真实 sendMessage 链路），用于触发真实 run。
         var sendText: String?
         /// [R8] 让下一次 run 立刻失败（故障注入，仅 DEBUG），用于验证错误态落盘/渲染。
@@ -75,31 +60,10 @@ enum FixtureHarness {
         var failRunText: String?
         /// [R8] 自动点一次「停止」（验证"停止不是错误"）。
         var stopAfterSend: Bool?
-        var longCount: Int?
-        /// [P1] 程序化滚动测量窗口：按 runloop 节拍滚 `perfSteps` 步（默认 120 步 × 24pt），
-        /// 用 `FramePacer` 采帧，然后截图。**只测不改**：不调整任何布局/滚动参数。
-        var perfScroll: Bool?
-        var perfSteps: Int?
-        /// [F25] 视口**上方**增长：滚到中间后，每 0.5s 往最前面那条消息的文本块追加 20 字 ×10 次。
-        var growthAbove: Bool?
-        /// [F18] 静置后的测量对照：打开会话 8s 后跑 A（同块连测 10 次）/ B（整表连建两遍）。
-        var bench: Bool?
-        /// [F15] 流式增长：打开会话后每 0.5s 往最后一条文本块的 `content` 追加 20 字，共 10 次。
-        var growth: Bool?
-        /// [F11] 稳定态扫描：等布局稳定后逐屏滚动，每屏静止 0.7s 做一次**只读**几何探针
-        /// （`[Stable]`），用来统计「稳定态仍被裁」的块数。
-        var stableProbe: Bool?
-        /// [F49] 校验尾行 patch：同时做一遍整表重建并比对
-        var fullCheck: Bool?
         /// [F51] 导出 height-corpus.json（离线复算用）
         var dumpCorpus: Bool?
         /// [F57] 设备内纯函数复算（读 height-corpus.json 再算一遍）
         var recompute: Bool?
-        /// [2026-12-13] 思考卡片开合测试：打开/关闭卡片，验证列表 offset 不变。
-        var thinkingCardTest: Bool?
-        /// [P1] 纯帧采集窗口（秒）：启动后开 `FramePacer`，到点自动停并落日志 + 截图。
-        /// 用于**人手拖动**期间采帧（夹具自己不会拖动，真手势只能人来做）。
-        var frameWindowSec: Int?
     }
 
     private static var config: Config?
@@ -130,11 +94,6 @@ enum FixtureHarness {
     static let thinkingToolsSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000002")!
     /// 置顶夹具：让首页基线覆盖「置顶」分组与置顶徽标。
     static let pinnedSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000003")!
-    /// [P1] 长会话夹具（≥200 条消息），性能基线专用。
-    static let longSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000004")!
-    /// [R7] 暂停态夹具：最后一条助手消息落成 `Phase.paused`（走真实写投影），
-    /// 用于"暂停 → 杀进程 → 重进是否还显示已暂停"的回归。
-    static let pausedSessionID = UUID(uuidString: "F1C00000-0000-4000-8000-000000000005")!
     /// 固定时间基准：夹具消息时间戳全部基于此，保证「同一内容 × 任意时刻采集」都一致。
     static let epoch = Date(timeIntervalSince1970: 1_766_000_000)
 
@@ -157,7 +116,6 @@ enum FixtureHarness {
         AppLogger.shared.warn("[Launch] pid=\(ProcessInfo.processInfo.processIdentifier) t=\(Int(Date().timeIntervalSince1970))", category: category)
         guard let cfg = loadConfig() else { return }
         config = cfg
-        if cfg.fullCheck == true { HeightSelfCheck.verifyFullTable = true }
         if cfg.dumpCorpus == true { HeightSelfCheck.dumpCorpus = true }
         if cfg.recompute == true {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { HeightSelfCheck.runRecompute() }
@@ -168,39 +126,6 @@ enum FixtureHarness {
             await SessionManager.shared.waitForLoaded()
             if cfg.clean == true { cleanFixtures() }
             if cfg.seed == true { seedFixtures() }
-            if cfg.pausedSession == true {
-                let paused = buildPausedSession()
-                SessionManager.shared.insertFixtureSession(paused)
-                // 检查点必须在会话行入库**之后**写：`session_blobs` 对 conversations 有外键，
-                // 先写会被 FK 静默拒绝（第一次尝试就是这么失败的：重进时"无检查点"）。
-                if let answer = paused.messages.last {
-                    AgentTaskStore.shared.save(AgentTask(id: pausedSessionID,
-                                                         sessionID: pausedSessionID,
-                                                         status: .paused,
-                                                         messages: [],
-                                                         activeEndpointIndex: 0,
-                                                         pendingUserInputs: [],
-                                                         loopIteration: 1,
-                                                         assistantMessageID: answer.id))
-                }
-                AppLogger.shared.warn("[Fixture] 暂停态夹具已播种（含暂停检查点）", category: category)
-            }
-            if cfg.longSession == true {
-                let count = max(200, cfg.longCount ?? 220)
-                SessionManager.shared.insertFixtureSession(buildLongSession(count: count))
-                AppLogger.shared.warn("[Fixture] 长会话夹具已播种 count=\(count)", category: category)
-            }
-            if let v = cfg.mixedVariants { FixtureHarness.mixedVariantFilter = v }
-            if cfg.textOnly == true {
-                let n = max(20, cfg.textOnlyCount ?? 100)
-                SessionManager.shared.insertFixtureSession(buildTextOnly(count: n))
-                AppLogger.shared.warn("[Fixture] 纯文本夹具已播种 count=\(n)", category: category)
-            }
-            if cfg.mixedCorpus == true {
-                let n = max(20, cfg.mixedCount ?? 100)
-                SessionManager.shared.insertFixtureSession(buildMixedCorpus(count: n))
-                AppLogger.shared.warn("[Fixture] 混合语料已播种 count=\(n)", category: category)
-            }
             if cfg.matrix == true { seedMatrix() }
             // [B0 · 2026-11-24] 采集类夹具先清空"学出来的行高缓存"，把起点钉死：
             // 该缓存边跑边学，两次采集之间会差 1~2px 的滚动位移（实测 dy=2px、内容完全一致），
@@ -266,59 +191,10 @@ enum FixtureHarness {
                 waitLoaded { tryOpen(20) }
                 return
             }
-            if cfg.fakeStream == true {
-                FakeStreamProbe.run()
-            }
-            if cfg.stableProbe == true {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { startStableSweep() }
-            }
-            if cfg.growth == true { startGrowth() }
-            if cfg.growthAbove == true { startGrowthAboveWhenReady() }
-            if cfg.bench == true {
-                // 静置 8s（没有任何滚动/增长）再测，避免测到排队时间。
-                DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { HeightSelfCheck.runBench() }
-            }
-            if let sec = cfg.frameWindowSec, sec > 0 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                    FramePacer.shared.start(reason: "manualDrag.window")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + Double(sec)) {
-                        FramePacer.shared.stop()
-                        captureWindow(reason: "manualDrag")
-                    }
-                }
-            }
-            if cfg.perfScroll == true {
-                let steps = cfg.perfSteps ?? 120
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                    guard let cv = FixtureHarness.currentCollectionView() else {
-                        AppLogger.shared.warn("[Fixture] perfScroll 拿不到列表", category: category)
-                        return
-                    }
-                    runPerfScroll(cv: cv, steps: steps)
-                }
-            }
             if cfg.resume == true {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
                     NotificationCenter.default.post(name: resumeNotification, object: nil)
                     AppLogger.shared.warn("[Fixture] 已注入「继续」", category: category)
-                }
-            }
-            if cfg.thinkingCardTest == true {
-                let cv = { HeightTableProbe.collectionView }
-                var before: CGFloat = -1
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.9) {
-                    before = cv()?.contentOffset.y ?? -1
-                    NotificationCenter.default.post(name: openThinkingCardNotification, object: nil)
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
-                    NotificationCenter.default.post(name: closeThinkingCardNotification, object: nil)
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) {
-                    let after = cv()?.contentOffset.y ?? -1
-                    AppLogger.shared.warn(String(format: "[ThinkCard] offsetBefore=%.1f offsetAfter=%.1f delta=%.1f", before, after, after - before), category: category)
-                    if let shot = cfg.shot {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { captureWindow(reason: shot) }
-                    }
                 }
             }
             if let text = cfg.sendText, !text.isEmpty {
@@ -388,12 +264,6 @@ enum FixtureHarness {
     private static func resolveSession(_ key: String) -> ChatSession? {
         let lower = key.lowercased()
         if lower == "text-long" { return SessionManager.shared.session(id: textLongSessionID) }
-        if lower == "long" { return SessionManager.shared.session(id: longSessionID) }
-        if lower == "paused" { return SessionManager.shared.session(id: pausedSessionID) }
-        if lower == "mixed" { return SessionManager.shared.session(id: mixedSessionID) }
-        if lower == "text-only" || lower == "textonly" {
-            return SessionManager.shared.session(id: textOnlySessionID)
-        }
         if lower == "thinking-tools" { return SessionManager.shared.session(id: thinkingToolsSessionID) }
         if let uuid = UUID(uuidString: key) {
             if let s = SessionManager.shared.session(id: uuid) { return s }
@@ -402,62 +272,6 @@ enum FixtureHarness {
             return SessionManager.shared.session(id: uuid)
         }
         return nil
-    }
-
-    // MARK: - 播种
-
-    // MARK: - [C4] 假流式驱动（不依赖网络）
-
-    /// 用**真实的** `StreamPipeline`（同一 0.1s 窗口、同一 `StreamCoalescer`）跑一段确定性流，
-    /// 并在消费者侧模拟"陈旧帧丢弃"，验证两件事：
-    ///  ① 代际单调不重复、`isFinal` 只出现一次；
-    ///  ② 丢帧后内容**仍然连续增长**（不停更）——这正是 D6 接线前必须确认的前提。
-    ///
-    /// 边界（必须说清）：它驱动的是**调度层**，不是 UI。真机上"画面上是否停更"还需要
-    /// 真实模型会话才能验；本探针只证明数据面不会因丢帧而倒退/断流。
-    @MainActor enum FakeStreamProbe {
-        private static let logger = AppLogger(category: "FakeStream")
-
-        static func run() {
-            var appliedGen: UInt64 = 0
-            var appliedText = ""
-            var droppedStale = 0
-            var generations: [UInt64] = []
-            var finals = 0
-
-            let pipeline = StreamPipeline(window: 0.1) { snap in
-                generations.append(snap.generation)
-                if snap.isFinal { finals += 1 }
-                // 消费者侧：只接受比已应用更"新"的代际（模拟未来 D6 的闸门）+
-                // 人为丢掉每第 3 帧，模拟"陈旧/重复帧被闸门拒绝"的情形。
-                if snap.generation <= appliedGen || snap.generation % 3 == 0 {
-                    droppedStale += 1
-                    logger.warn("[FakeStream] DROP gen=\(snap.generation)（模拟陈旧帧被拒）")
-                    return
-                }
-                appliedGen = snap.generation
-                appliedText += "块\(snap.generation)"
-                let mono = generations == generations.sorted()
-                logger.warn("[FakeStream] gen=\(snap.generation) final=\(snap.isFinal ? 1 : 0) len=\(appliedText.count) mono=\(mono ? 1 : 0) dropped=\(droppedStale)")
-            }
-
-            // 8 帧、每 150ms 一帧（> 100ms 合批窗口）⇒ 每帧各产一个代际，能看出单调性；
-            // 其中每第 3 帧会被上面的人为闸门丢掉 ⇒ 验证"丢帧后内容仍连续"。
-            for i in 0..<8 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.15) {
-                    pipeline.request()
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                pipeline.finish()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    let mono = generations == generations.sorted()
-                    let unique = Set(generations).count == generations.count
-                    logger.warn("[FakeStream] 汇总 n=\(generations.count) mono=\(mono ? 1 : 0) unique=\(unique ? 1 : 0) finals=\(finals) droppedStale=\(droppedStale) textLen=\(appliedText.count)")
-                    RenderHealth.shared.noteGeneration(appliedGen)
-                }
-            }
-        }
     }
 
     // MARK: - [B4] 子代理详情页夹具
@@ -515,12 +329,6 @@ enum FixtureHarness {
 
     /// 矩阵会话固定 id（幂等：重复 seed 覆盖同一个会话）
     static let matrixSessionID = UUID(uuidString: "F1C00000-0000-0000-0000-00000000FF01")!
-    /// [H1] 混合语料会话（与长会话基线完全独立，避免污染性能基线）
-    /// 供 buildMixedSession 使用的变体过滤（由 seed 路径设置）
-    static var mixedVariantFilter: [Int]?
-
-    static let mixedSessionID = UUID(uuidString: "F1C00000-0000-0000-0000-00000000FF02")!
-    static let textOnlySessionID = UUID(uuidString: "F1C00000-0000-0000-0000-00000000FF03")!
 
     /// 用工具名驱动块类型，确保走生产投影路径（而不是伪造 AssistantBlockKind）
     private static let matrixToolNames: [String] = [
@@ -624,8 +432,7 @@ enum FixtureHarness {
     }
 
     static func cleanFixtures() {
-        for id in [textLongSessionID, thinkingToolsSessionID, pinnedSessionID,
-                   longSessionID, pausedSessionID]
+        for id in [textLongSessionID, thinkingToolsSessionID, pinnedSessionID]
             where SessionManager.shared.session(id: id) != nil {
             SessionManager.shared.deleteSession(id: id)
         }
@@ -640,182 +447,6 @@ enum FixtureHarness {
         m.createdAt = epoch.addingTimeInterval(offset)
         m.session = session
         return m
-    }
-
-    // MARK: - [P1] 长会话夹具（≥200 条）与程序化滚动测量
-
-    /// 造一条 ≥200 条消息的会话：一问一答成对，正文短（3~4 行）以保证 220 条也不会把
-    /// 单条渲染成本放大到失真——基线要测的是**列表滚动**，不是单块排版。
-    static func buildPausedSession() -> ChatSession {
-        let s = ChatSession(id: pausedSessionID, title: "[FIXTURE] 暂停态",
-                            modelName: "fixture", agentName: "MiniClaw", source: "fixture")
-        s.createdAt = epoch
-        s.updatedAt = epoch.addingTimeInterval(120)
-        ConversationRuntimeStore.shared.set(s, to: .paused, reason: "fixture.paused")
-        s.titleIsPlaceholder = false
-        var msgs: [ChatMessage] = []
-        msgs.append(makeMessage(s, role: .user, "把这一轮的结论列出来。", at: 0, idSeed: 0x700))
-        let answer = makeMessage(s, role: .assistant,
-                                 "我先说两点：\n\n1) 高度权威已经收口；\n2) 剩下的就是暂停态往返。\n\n（本轮被暂停，随时可以继续。）",
-                                 at: 30, idSeed: 0x701)
-        answer.setPhase(.paused)
-        msgs.append(answer)
-        s.attachMessages(msgs)
-        // [R7 回归] 造一个**暂停检查点**：真实的"暂停"就是这样落盘的（AgentTaskStore）。
-        // 重启后 `ChatView.restoreSessionState` 靠它重建 runtime 并置 isPaused ⇒ 输入栏「继续」可达。
-        // 没有检查点时只能验到"气泡显示已暂停"，继续按钮永远是死的（这正是 §15.4 未验证项）。
-        return s
-    }
-
-    /// [H1 · 2026-11-28] **混合语料**：长短句、代码块、列表、中英混排、表格、引用混合。
-    /// 只服务影子采样（`source=synthetic`），**不参与性能基线**；`buildLongSession` 保持原样。
-    static func buildMixedCorpus(count: Int = 100) -> ChatSession {
-        let s = ChatSession(id: mixedSessionID, title: "[FIXTURE] 混合语料 \(count)",
-                            modelName: "fixture", agentName: "MiniClaw", source: "fixture")
-        s.createdAt = epoch
-        s.updatedAt = epoch.addingTimeInterval(TimeInterval(count * 20))
-        ConversationRuntimeStore.shared.set(s, to: .completed, reason: "fixture.mixed")
-        s.titleIsPlaceholder = false
-
-        let longText = """
-        这是一段用于测量长文本布局的正文，长度约三百字。它包含中文全角标点、数字 1234567890，        以及英文 mixed English words 混排。行内代码 `let x = 42` 与加粗**重点**也会出现在这里，        用来覆盖行内样式的测量路径。段落之间会留出空行，模拟真实 Markdown 的段间距。
-        """
-        let variants: [String] = [
-            "短句一条。",
-            "两行文字，第二行也不长。\n第二行结束。",
-            longText,
-            longText + "\n\n" + longText,
-            "```swift\nfunc measure(_ w: CGFloat) -> CGFloat {\n    usedRect(for: container).height\n}\n```",
-            "- 列表项一\n- 列表项二\n- 列表项三，稍长一点，用来触发折行",
-            "1. 有序一\n2. 有序二\n3. 有序三",
-            "| 列 A | 列 B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |",
-            "> 引用一段：这是一句被引用的话，用于覆盖引用块样式。",
-            "Mixed 中英 sentence with numbers 42 and symbols `a+b`, **bold**, *italic*."
-        ]
-        let pool: [String] = {
-            guard let f = mixedVariantFilter, !f.isEmpty else { return variants }
-            let picked = f.compactMap { $0 < variants.count ? variants[$0] : nil }
-            return picked.isEmpty ? variants : picked
-        }()
-        var msgs: [ChatMessage] = []
-        var t: TimeInterval = 0
-        for i in 0..<count {
-            let body = pool[i % pool.count]
-            if i % 2 == 0 {
-                msgs.append(makeMessage(s, role: .user, "第 \(i / 2 + 1) 问：\(body)", at: t, idSeed: 0x700 + i))
-            } else {
-                msgs.append(makeMessage(s, role: .assistant, "第 \(i / 2 + 1) 答：\n\n\(body)", at: t, idSeed: 0x700 + i))
-            }
-            t += 20
-        }
-        for m in msgs { s.messages.append(m) }
-        return s
-    }
-
-    /// [D1 · 基准夹具] N 条消息，每条一段 80~150 字纯文本。
-    /// 形状固定：b: 行数 = 消息数，其余只有 header/footer，便于统计"覆盖率/跳变"。
-    static func buildTextOnly(count: Int = 100) -> ChatSession {
-        let s = ChatSession(id: textOnlySessionID, title: "[FIXTURE] 纯文本 \(count)",
-                            modelName: "fixture", agentName: "MiniClaw", source: "fixture")
-        s.createdAt = epoch
-        s.updatedAt = epoch.addingTimeInterval(TimeInterval(count * 20))
-        ConversationRuntimeStore.shared.set(s, to: .completed, reason: "fixture.textOnly")
-        s.titleIsPlaceholder = false
-        var msgs: [ChatMessage] = []
-        var t: TimeInterval = 0
-        let base = "这一段用于测量折行与行高，长度在八十到一百五十字之间浮动。它包含中文全角标点、数字 1234567890、以及少量英文 words 混排，用来覆盖行内样式的测量路径。段末不留空行，避免把\"末行不满\"算成额外一行。"
-        for i in 0..<count {
-            let extra = String(repeating: "补充一句让它更长一点。", count: i % 4)
-            let body = "第 \(i / 2 + 1) 条：\(base)\(extra)"
-            if i % 2 == 0 {
-                msgs.append(makeMessage(s, role: .user, body, at: t, idSeed: 0x800 + i))
-            } else {
-                msgs.append(makeMessage(s, role: .assistant, body, at: t, idSeed: 0x800 + i))
-            }
-            t += 20
-        }
-        s.attachMessages(msgs)
-        return s
-    }
-
-    static func buildLongSession(count: Int = 220) -> ChatSession {
-        let s = ChatSession(id: longSessionID, title: "[FIXTURE] 长会话 220",
-                            modelName: "fixture", agentName: "MiniClaw", source: "fixture")
-        s.createdAt = epoch
-        s.updatedAt = epoch.addingTimeInterval(TimeInterval(count * 20))
-        ConversationRuntimeStore.shared.set(s, to: .completed, reason: "fixture.long")
-        s.titleIsPlaceholder = false
-        var msgs: [ChatMessage] = []
-        var t: TimeInterval = 0
-        var i = 0
-        while msgs.count < count {
-            let n = i / 2 + 1
-            if i % 2 == 0 {
-                msgs.append(makeMessage(s, role: .user,
-                                        "第 \(n) 问：这一条用于长会话滚动基线，内容固定。",
-                                        at: t, idSeed: 0x600 + i))
-            } else {
-                msgs.append(makeMessage(s, role: .assistant,
-                                        "第 \(n) 答：固定三段文本，用于测量滚动时的布局与绘制开销。\n\n第二段保持同等长度，避免单条高度差过大影响基线。\n\n第三段结束。",
-                                        at: t, idSeed: 0x600 + i))
-            }
-            t += 20
-            i += 1
-        }
-        s.attachMessages(msgs)
-        return s
-    }
-
-    /// 程序化滚动测量窗口：按 runloop 节拍逐步下移，`FramePacer` 采帧，结束后截图。
-    /// 边界：它不是"真实拖动"——`setContentOffset` 不产生 decel/drag 事件，
-    /// 因此只能代表"列表在有新内容进入视口时的布局+绘制开销"，不能替代手势期的表现。
-    /// 程序化滚动测量窗口：**按 60Hz 节拍逐步下移**（每帧一步，≈ 一次快速滑动），
-    /// `FramePacer` 同期采帧，滚完截图。
-    ///
-    /// 为什么不用 `DispatchQueue.main.async` 连发：那样 120 步会在**一个 runloop 里**跑完
-    /// （实测 0.10s 就到底），等于"瞬移一次"，采不到任何滚动期的帧数据。
-    /// [F34] 定位循环是否已收工 / 增长是否已开始（增长期间 tick 不许再写 offset）
-    private static var positioningDone = false
-    private static var growthActive = false
-    private static var perfTimer: Timer?
-
-    static func runPerfScroll(cv: UICollectionView, steps: Int) {
-        // 从**当前贴底位置向上**滚：会话页在贴底时会把 offset 钉回底部（自动跟随），
-        // 往下滚会被它拉回 ⇒ 实测 y 一直停在 25613、等于没滚。向上翻历史不会被钉，
-        // 而且这正是用户最常见的动作（回看）。
-        cv.layoutIfNeeded()
-        // 关掉"自动贴底"：会话页在贴底时会把 offset 反复钉回底部（实测 120 步只走了 669pt，
-        // 其余全被拉回）⇒ 采到的帧里混着回拉。测量窗口只要纯滚动的负载。
-        (cv.collectionViewLayout as? MessageListLayout)?.isAutoScrollPinning = false
-        AppLogger.shared.warn("[Fixture] perfScroll 开始 steps=\(steps) contentH=\(Int(cv.contentSize.height)) y=\(Int(cv.contentOffset.y))", category: category)
-        let beginAt = CACurrentMediaTime()
-        // 回顶后先静一帧再开始采：避免把"跳回顶部"那一次重排算进滚动窗口。
-        while CACurrentMediaTime() - beginAt < 0.2 { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
-        FramePacer.shared.start(reason: "perfScroll.60hz.\(steps)steps")
-        var i = 0
-        perfTimer?.invalidate()
-        perfTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { t in
-            guard i < steps else {
-                t.invalidate()
-                perfTimer = nil
-                let w = FramePacer.shared.stop()
-                AppLogger.shared.warn("[Fixture] perfScroll 结束 steps=\(steps) frames=\(w?.frames ?? -1) y=\(Int(cv.contentOffset.y))", category: category)
-                // 若本次还要弹诊断页（`diagnostics:true`），截图交给诊断页那条路径：
-                // 否则这里先截，`captureDone` 一置位，诊断页就再也截不到（实测踩过）。
-                if config?.diagnostics != true {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        captureWindow(reason: "perfScroll")
-                    }
-                }
-                return
-            }
-            let maxY = max(0, cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom)
-            let floorY = -cv.adjustedContentInset.top
-            let y = max(floorY, min(maxY, cv.contentOffset.y - 24))
-            cv.setContentOffset(CGPoint(x: 0, y: y), animated: false)
-            cv.layoutIfNeeded()
-            i += 1
-        }
     }
 
     // MARK: - 夹具 A：纯文本长文（≥6 屏，全部为正文段落 + 小标题 + 列表，无表格/无思考）
@@ -1027,144 +658,10 @@ enum FixtureHarness {
     // MARK: - 滚动与截图
 
     /// 由 `applySnapshot` 在 `layoutIfNeeded()` 之后调用。只在配置了 `open` 时动作，且每次进程只跑一次。
-    /// [P1] 最近一次被夹具用到的列表（性能测量窗口要用同一个实例）。
-    private static weak var lastCollectionView: UICollectionView?
-    static func currentCollectionView() -> UICollectionView? { lastCollectionView }
-    /// [F15] 列表的视图模型：增长夹具要改的就是它 `messages[*].blocks[*].content`。
-    private static weak var lastViewModel: MessageListModel?
-
-    // MARK: - [F15] 流式增长夹具
-
-    private static var growthTick = 0
-
-    /// 每 0.5s 追加 20 字，共 10 次；每次 `invalidateLayout()` 让整表重建。
-    /// 判据：`[Growth]` 10 行且 len 递增；`[Table] total` 单调不减且末次 > 首次；ms 中位 ≤ 8。
-    static func startGrowth() {
-        HeightTableProbe.inGrowthWindow = true
-        growthTick = 0
-        let timer = Timer(timeInterval: 0.5, repeats: true) { t in
-            guard let cv = currentCollectionView(),
-                  let msg = lastViewModel?.messages.last,
-                  let blk = msg.blocks.last(where: { $0.kind == .text }) else {
-                AppLogger.shared.warn("[Growth] skip（拿不到块）", category: "Height")
-                return
-            }
-            growthTick += 1
-            if growthTick > 10 { HeightTableProbe.inGrowthWindow = false; t.invalidate(); return }
-            blk.content += String(repeating: "长", count: 20)
-            cv.collectionViewLayout.invalidateLayout()
-            AppLogger.shared.warn("[Growth] tick=\(growthTick) len=\(blk.content.count)", category: "Height")
-        }
-        RunLoop.main.add(timer, forMode: .common)
-    }
-
-    /// [F34] 等定位循环收工（positioningDone）+ 1.5s 稳定，再开始增长。
-    static func startGrowthAboveWhenReady(depth: Int = 0) {
-        guard depth < 40 else {
-            AppLogger.shared.warn("[Growth] 等定位收工超时，直接开始", category: "Height")
-            startGrowthAbove()
-            return
-        }
-        if positioningDone {
-            // [F47] 先收键盘，再等 1.5s 让 inset 过渡走完，避免第一拍撞上键盘高度变化
-            currentCollectionView()?.window?.endEditing(true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { startGrowthAbove() }
-        } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { startGrowthAboveWhenReady(depth: depth + 1) }
-        }
-    }
-
-    /// [F25] 视口上方增长：改最前面那条消息的正文块 ⇒ 可见区域整体被往下推，用来验锚点补偿。
-    static func startGrowthAbove() {
-        HeightTableProbe.inGrowthWindow = true
-        growthActive = true
-        growthTick = 0
-        let timer = Timer(timeInterval: 0.5, repeats: true) { t in
-            guard let cv = currentCollectionView(),
-                  let msgs = lastViewModel?.messages,
-                  let msg = msgs.prefix(12).first(where: { m in
-                      m.role != .user && m.blocks.contains { $0.kind == .text } }),
-                  let blk = msg.blocks.last(where: { $0.kind == .text }) else {
-                AppLogger.shared.warn("[Growth] skip（视口上方没有文本块）", category: "Height")
-                return
-            }
-            growthTick += 1
-            if growthTick > 15 { HeightTableProbe.inGrowthWindow = false; t.invalidate(); return }
-            blk.content += String(repeating: "长", count: 20)
-            cv.collectionViewLayout.invalidateLayout()
-            AppLogger.shared.warn("[Growth] tick=\(growthTick) len=\(blk.content.count) above=1", category: "Height")
-        }
-        RunLoop.main.add(timer, forMode: .common)
-    }
-
-    // MARK: - [F11] 稳定态扫描（只读探针，不改任何几何）
-
-    private static var stableSweepFinished = false
-
-    /// 逐屏滚动 + 每屏静止后再探针。**探针只读**：不排期布局、不改 offset 之外的东西。
-    static func startStableSweep() {
-        guard !stableSweepFinished else { return }
-        stableSweepFinished = true
-        stableStep(index: 0)
-    }
-
-    private static func stableStep(index: Int) {
-        guard let cv = currentCollectionView() else {
-            AppLogger.shared.warn("[Stable] 拿不到列表", category: "RenderProbe")
-            return
-        }
-        let maxY = max(0, cv.contentSize.height - cv.bounds.height)
-        let y = min(maxY, CGFloat(index) * 700)
-        cv.setContentOffset(CGPoint(x: 0, y: y), animated: false)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-            probeVisibleStable(y: y)
-            if y < maxY - 1 {
-                stableStep(index: index + 1)
-            } else {
-                AppLogger.shared.warn("[Stable] 扫描结束 steps=\(index + 1) contentH=\(Int(cv.contentSize.height))", category: "RenderProbe")
-            }
-        }
-    }
-
-    private static func probeVisibleStable(y: CGFloat) {
-        guard let cv = currentCollectionView() else { return }
-        var probed = 0
-        for cell in cv.visibleCells {
-            if let tv = firstMarkdownTextView(in: cell) {
-                tv.emitStableProbe(offsetTag: y)
-                probed += 1
-            }
-        }
-        AppLogger.shared.warn("[Stable] off=\(Int(y)) cells=\(cv.visibleCells.count) probed=\(probed)", category: "RenderProbe")
-        // [F11b] 3.3s 后同一位置再读一次（tag 带 .5）：区分「首帧瞬态会自愈」与「静止态真裁切」。
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.3) {
-            guard let cv2 = currentCollectionView() else { return }
-            for cell in cv2.visibleCells {
-                if let tv = firstMarkdownTextView(in: cell) {
-                    tv.emitStableProbe(offsetTag: y + 0.5)
-                }
-            }
-            AppLogger.shared.warn("[Stable] late off=\(Int(y)) cells=\(cv2.visibleCells.count)", category: "RenderProbe")
-        }
-    }
-
-    private static func firstMarkdownTextView(in view: UIView) -> MarkdownTextView? {
-        if let tv = view as? MarkdownTextView { return tv }
-        for sub in view.subviews {
-            if let hit = firstMarkdownTextView(in: sub) { return hit }
-        }
-        return nil
-    }
-
     static func noteSnapshotApplied(cv: UICollectionView, vm: MessageListModel?) {
-        lastCollectionView = cv
-        lastViewModel = vm
         guard let cfg = config, cfg.open != nil, !scrollScheduled else { return }
         scrollScheduled = true
         if cfg.expandThinking == true { expandThinking(vm) }
-        // [P1] 性能测量窗口自己控制滚动与截图：这里若继续跑"定位到 scroll=top"的定型循环，
-        // 会和测量驱动抢 offset（实测：滚到 2880 又被拉回 40），采到的帧就不是滚动的帧。
-        if cfg.perfScroll == true { return }
         if let mode = cfg.appearance?.lowercased() {
             cv.window?.overrideUserInterfaceStyle = (mode == "dark") ? .dark : .light
             AppLogger.shared.warn("[Fixture] 强制外观 \(mode)", category: category)
@@ -1183,10 +680,7 @@ enum FixtureHarness {
     nonisolated(unsafe) private static var didRoundTrip = false
 
     private static func tick(cv: UICollectionView, tries: Int, lastHeight: CGFloat, stableTicks: Int) {
-        // [F34] 增长开始后定位循环必须收工：它会把 offset 按旧内容高重算成中位（实测 3563→1782）
-        guard !growthActive else { return }
         guard tries < 60 else {
-            positioningDone = true
             AppLogger.shared.warn("[Fixture] 等待定型超时 tries=\(tries)，按当前状态截图", category: category)
             capture(cv)
             return
@@ -1233,18 +727,13 @@ enum FixtureHarness {
             AppLogger.shared.warn("[Fixture] contentH 变化 \(fmt(lastHeight)) → \(fmt(h)) tick=\(tries)", category: category)
         }
         if stable >= 12 && tries >= 12 {
-            positioningDone = true
             AppLogger.shared.warn("[Fixture] 位置定型 offset=\(fmt(cv.contentOffset.y)) contentH=\(fmt(h)) "
                                   + "maxOff=\(fmt(maxOffset(cv))) ticks=\(tries)", category: category)
             let delay = config?.shotDelay ?? 1.0
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak cv] in
                 guard let cv else { return }
-                // [F34] 增长已开始时，这次「截图前再落位」不许再改 offset（它会在 shotDelay 后
-                // 按当时内容高重算中位，正好落在 publish 前一刻，实测把 offset 从 3563 写成 1782）
-                if !growthActive {
-                    cv.setContentOffset(CGPoint(x: 0, y: targetOffset(cv)), animated: false)
-                    cv.layoutIfNeeded()
-                }
+                cv.setContentOffset(CGPoint(x: 0, y: targetOffset(cv)), animated: false)
+                cv.layoutIfNeeded()
                 capture(cv)
             }
             return

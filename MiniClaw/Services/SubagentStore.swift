@@ -93,11 +93,6 @@ final class SubagentStore: ObservableObject {
                     }
                     newCards[sid] = cards
                     newConvs[sid] = convs
-                    #if DEBUG
-                    // DEBUG-only：行级读取核对日志，不进 Release。
-                    AppLogger.shared.warn("[SubagentV2] 行级读取 session=\(sid.uuidString.prefix(8)) convs=\(convs.count) msgs=\(convs.values.reduce(0) { $0 + $1.messages.count })",
-                                          category: "Session")
-                    #endif
                 }
                 // 启动恢复：运行中被杀的子代理没有终态 → 统一「已取消」，避免永久转圈。
                 for sid in newCards.keys {
@@ -111,9 +106,6 @@ final class SubagentStore: ObservableObject {
                 self.cards = newCards
                 self.conversations = newConvs
                 self.objectWillChange.send()
-                #if DEBUG
-                MainThreadStallProbe.mark("subagentStoreLoaded")
-                #endif
             }
         }
     }
@@ -220,20 +212,6 @@ final class SubagentStore: ObservableObject {
         for sid in dirty {
             guard let mirrors = mirrorPayload(for: sid) else { continue }
             SQLiteStore.shared.mirrorSubagentConversations(parentID: sid, conversations: mirrors)
-            #if DEBUG
-            // 写入后自查：行级读回的会话数/消息数应与内存快照一致；不一致说明镜像写漏/写迟。
-            let expectedMsgs = mirrors.reduce(0) { $0 + $1.messages.count }
-            let rows = SQLiteStore.shared.loadSubagentSnapshots(parentID: sid)
-            let actualMsgs = rows.reduce(0) { $0 + $1.messages.count }
-            if rows.count != mirrors.count || actualMsgs != expectedMsgs {
-                AppLogger.shared.error("[SubagentV2] 写入自查不一致 session=\(sid.uuidString.prefix(8)) convs=\(mirrors.count)/\(rows.count) msgs=\(expectedMsgs)/\(actualMsgs)",
-                                       category: "Session")
-            } else {
-                // DEBUG-only 且每次落盘一行：用于验证「blob 停写后行级写入完整」，量小不构成噪音。
-                AppLogger.shared.warn("[SubagentV2] 写入自查通过 session=\(sid.uuidString.prefix(8)) convs=\(rows.count) msgs=\(actualMsgs)",
-                                      category: "Session")
-            }
-            #endif
         }
     }
 

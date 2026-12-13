@@ -88,8 +88,6 @@ extension MessageCollectionView {
         @objc private func handleKeyboardDismissPan(_ gesture: UIPanGestureRecognizer) {
             guard keyboardHeight > 0 else { return }
             if gesture.state == .began {
-                AppLogger.shared.info("[Scroll] keyboard up pan → dismiss keyboard (no scroll)",
-                                      category: "ChatList.Keyboard")
                 onRequestDismissKeyboard?()
             }
         }
@@ -184,9 +182,6 @@ extension MessageCollectionView {
             let safe = (cv as? NoAnimationCollectionView)?.stableBottomSafeArea ?? cv.safeAreaInsets.bottom
             let base = inputBarHeightCache + floatingBarHeightCache + 8
                 + (keyboardHeight > 0 ? 0 : safe)
-            AppLogger.shared.info(
-                "[ChatUI] kb-path inset=\(String(format: "%.0f", base)) kb=\(String(format: "%.0f", keyboardHeight)) bar=\(String(format: "%.0f", inputBarHeightCache))",
-                category: "ChatList.Keyboard")
             if abs(cv.contentInset.bottom - base) > 0.5 {
                 cv.contentInset.bottom = base
                 baseBottomInset = base
@@ -219,44 +214,9 @@ extension MessageCollectionView {
         fileprivate var inputBarHeightCache: CGFloat = 0
         fileprivate var floatingBarHeightCache: CGFloat = 0
 
-        /// [Swift 6] `deinit` 是 nonisolated，而本类因服从 `UICollectionViewDelegate`（该协议在
-        /// iOS 26 SDK 中为 `@MainActor`）被主线程隔离 ⇒ 无法从 `deinit` 访问隔离存储属性。
-        /// 该链表的创建/失效**只在主线程**（`startDecelDisplayLink` / `stopDecelDisplayLink` 均由
-        /// 滚动回调调用），故用 `nonisolated(unsafe)` 标注，让 `deinit` 里那一次 `invalidate()`
-        /// 合法（它只是尽力清理；正常路径由 `stopDecelDisplayLink` 显式失效）。
-        nonisolated(unsafe) var decelDisplayLink: CADisplayLink?
-
-        var decelDLLastTimestamp: CFTimeInterval = 0
-
-        var decelDLFrames: Int = 0
-
-        var decelDLDrops: Int = 0
-
-        var decelDLMinGapMs: Double = .infinity
-
-        var decelDLMaxGapMs: Double = 0
-
-        var decelDLExpectedMs: Double = 16.67
-
         /// settle 刚结束的窗口标记：内容收缩时由 contentSize KVO 主动 clamp
         /// （防 UIKit 硬 clamp 造成跳动）。属行为状态，不是日志开关。
         var settleJustFinished = false
-
-        // [Decel] Deceleration-phase instrumentation. Lets us pin a
-        var decelStartTime: CFTimeInterval = 0
-
-        var decelStartOffset: CGFloat = 0
-
-        var decelTargetOffset: CGFloat = 0
-
-        var decelLastFrameTime: CFTimeInterval = 0
-
-        var decelFrameCount = 0
-
-        var decelSlowFrameCount = 0
-
-        /// A frame gapH above this (seconds) during deceleration is a dropped
-        let decelSlowFrameThreshold: CFTimeInterval = 0.032
 
         public var onRetryMessage: ((UUID) -> Void)?
         public var onRetryLast: (() -> Void)?
@@ -288,12 +248,6 @@ extension MessageCollectionView {
         ///
         /// 判据见 `resetLeakedFreezeIfNeeded(_:)`：**冻结只在「正在手势或减速中」合法**。
         var freezeStartedAt: CFAbsoluteTime?
-
-        #if DEBUG
-        deinit {
-            decelDisplayLink?.invalidate()
-        }
-        #endif
 
         // === Scroll mode（两态模型） ===
         public var scrollMode: ScrollMode = .autoScrolling {
@@ -447,9 +401,6 @@ extension MessageCollectionView {
                 // 每次都被当成 growth 去贴底，于是 offset 被反复重写（-116→2303→3201→2785），
                 // 看起来就是消息"莫名跳一下"。流式增长是几十像素量级，不可能一次 900pt。
                 if delta > 400 {
-                    AppLogger.shared.info(
-                        "[KVO] big delta +\(String(format: "%.0f", delta)) contentH=\(String(format: "%.0f", newH)) → 判定为重测，不贴底",
-                        category: "ChatList.Stream")
                     self.vm?.contentSizeDeltaSignal.send(delta)
                     return
                 }
@@ -472,37 +423,27 @@ extension MessageCollectionView {
                     } else {
                         let maxOff = newH-cv.bounds.height+cv.adjustedContentInset.bottom
                         if maxOff>0 {
-                            if cv.isTracking || cv.isDecelerating {
-                                AppLogger.shared.info("[KVO] ⚠️ PIN-WHILE-SCROLLING contentSize grew +\(String(format: "%.0f", delta)) offset \(String(format: "%.0f", cv.contentOffset.y))→\(String(format: "%.0f", maxOff)) tracking=\(cv.isTracking) decel=\(cv.isDecelerating) — MODE SHOULD BE userBrowsing", category: "ChatList.Stream")
-                            }
                             // 手指按住（tracking）时绝不写 offset：与拖动手势抢滚动位置
                             // 造成流式 cell 整块抖动。decel 保持跟随（用户已松手，贴底是预期）。
                             if !cv.isTracking {
-                                if HeightTableProbe.inGrowthWindow {
-                                    AppLogger.shared.warn("[ManualOffset] src=kvo.pin skip=1 off=\(cv.contentOffset.y) max=\(maxOff)", category: "Height")
-                                } else {
+                                if !HeightTableProbe.inGrowthWindow {
                                     cv.contentOffset.y = max(cv.contentOffset.y,maxOff)
                                 }
                             }
                         }
                     }
-                } else if delta>0 && self.scrollMode == .userBrowsing {
-                    AppLogger.shared.info("[KVO] contentSize grew +\(String(format: "%.0f", delta)) IN BROWSE MODE (far from bottom) — no pin. offset=\(String(format: "%.0f", cv.contentOffset.y)) tracking=\(cv.isTracking) decel=\(cv.isDecelerating)", category: "ChatList.Stream")
-                } else if delta<0 && self.scrollMode == .autoScrolling {
+                }
+                if delta<0 && self.scrollMode == .autoScrolling {
                     let maxOff = max(0,newH-cv.bounds.height+cv.adjustedContentInset.bottom)
                     if cv.contentOffset.y>maxOff && !cv.isDecelerating {
-                        if HeightTableProbe.inGrowthWindow {
-                            AppLogger.shared.warn("[ManualOffset] src=kvo.clampAuto skip=1 off=\(cv.contentOffset.y) max=\(maxOff)", category: "Height")
-                        } else {
+                        if !HeightTableProbe.inGrowthWindow {
                             cv.contentOffset.y = maxOff
                         }
                     }
                 } else if delta<0 && self.scrollMode != .autoScrolling {
                     let maxOff = max(0,newH-cv.bounds.height+cv.adjustedContentInset.bottom)
                     if cv.contentOffset.y>maxOff && !cv.isTracking && !cv.isDecelerating {
-                        if HeightTableProbe.inGrowthWindow {
-                            AppLogger.shared.warn("[ManualOffset] src=kvo.clampBrowse skip=1 off=\(cv.contentOffset.y) max=\(maxOff)", category: "Height")
-                        } else {
+                        if !HeightTableProbe.inGrowthWindow {
                             cv.contentOffset.y = maxOff
                         }
                     }
@@ -536,12 +477,6 @@ extension MessageCollectionView {
         }
 
 
-        static let cellLogger = AppLogger(category: "CellPerf")
-        let screenshotLogger = AppLogger(category: "ChatList.TurnShot")
-        /// Verbose stage-by-stage trace of
-        let chatScreenshotLogger = AppLogger(category: "ChatScreenshot")
-        var cellConfigCount: Int = 0
-        var firstCellConfigTime: CFAbsoluteTime = 0
 
         func configureCell(_ cell: SelfSizingCell,item: MessageListItem,indexPath: IndexPath) {
             guard let vm else { return }
@@ -551,10 +486,6 @@ extension MessageCollectionView {
                layout.markdownProvider == nil {
                 layout.markdownProvider = self
                 layout.invalidateLayout()
-            }
-            cellConfigCount += 1
-            if cellConfigCount == 1 {
-                firstCellConfigTime = CFAbsoluteTimeGetCurrent()
             }
             let messages = snapshotMessages.isEmpty ? vm.messages : snapshotMessages
             let width = maxContentWidth
@@ -728,12 +659,6 @@ extension MessageCollectionView {
             let isLast = message.id == messages.last?.id
             let isActive = isLast && vm.isProcessing
 
-            #if DEBUG
-            // [Stage 2 · A1 收口·第三轮] 本函数一次写 ~10 个 `CellStateBridge` 的 `@Published`，
-            // 而它由 `cellForItemAt`/`configureCell` 驱动 —— 若某次 cell 配置发生在
-            // `updateUIViewController` 的更新事务内（新 cell 进视口），这 10 个写就会连打 fault。
-            SwiftUIUpdatePhase.reportIfInUpdate("updateBridge(\(bridge.isActiveMessage ? "active" : "idle"))")
-            #endif
             bridge.isActiveMessage = isActive
             bridge.commandStartTime = vm.commandStartTime
             bridge.onStop = isActive ? { [weak self] in self?.onStop?() } : nil
@@ -777,8 +702,6 @@ extension MessageCollectionView {
                     return
                 }
                 guard let userId else { return }
-                // Entry-trace from the
-                self.chatScreenshotLogger.info("[Entry-MenuCallback] anchorY=\(message.id.uuidString.prefix(8)) role=\(anchorY.role) anchorIdx=\(anchorIdx)/\(msgs.count) → userId=\(userId.uuidString.prefix(8)) assistantId=\(assistantId?.uuidString.prefix(8) ?? "nil")")
                 if let image = self.captureScrollingTurnScreenshot(userMessageId: userId,assistantMessageId: assistantId) {
                     self.onScreenshotImage?(image)
                 }
@@ -872,10 +795,7 @@ extension MessageCollectionView {
             let item = MessageListItem.assistantFooter(lastAI.id)
             guard let idx = itemToIndex[item] ?? prevSnapshotIds.firstIndex(of: item),
                   let cv = viewController?.collectionView else { return }
-            let hBefore = layout.cachedHeight(at: idx) ?? -1
             layout.invalidateHeight(at: idx)
-            AppLogger(category: "BottomPad").info(
-                "[FooterRefresh] sig=\(signature) idx=\(idx) hBefore=\(String(format: "%.1f", hBefore))")
             // 双保险：直接清掉该 cell 的本地高度缓存（PLAF 的 dedup 命中 lastCalcH 就会返回旧值，
             // 只 invalidate 布局层不够）。
             if let cell = cv.cellForItem(at: IndexPath(item: idx, section: 0)) as? SelfSizingCell {
@@ -901,13 +821,6 @@ extension MessageCollectionView {
         /// different MessageListModel for the same mounted chat view. All
         public func rebindViewModelIfNeeded(_ newVM: MessageListModel) {
             if let current = vm,current === newVM { return }
-            let hadOld = vm != nil
-            #if DEBUG
-            ScrollMetricsRecorder.shared.record(
-                kind: "rebind", a: hadOld ? 1 : 0,
-                note: Self.nbDump(viewController?.collectionView))
-            #endif
-            AppLogger.shared.info("[Scroll][rebind] coordinator vm \(hadOld ? "changed" : "was nil") → rebinding subscriptions + resyncing flags", category: "ChatList.Scroll")
             // [2026-09-11 回滚] 昨晚在此加的 clearHeightCache(keepingSharedMemo: true)
             // 会把重进会话变成「高度全空 + 同帧全量重播种」，与 PLAF 放行分支叠加时
             // SwiftUI ViewGraph 报 EXC_BREAKPOINT（DictionaryStorage 过度释放）。
@@ -938,7 +851,6 @@ extension MessageCollectionView {
                 guard let self,let cv = self.viewController?.collectionView else { return }
                 let msgs = self.snapshotMessages.isEmpty ? (self.vm?.messages ?? []) : self.snapshotMessages
                 self.seedHeights(.all,rows: self.prevSnapshotIds,messages: msgs,width: cv.bounds.width, reason: .widthChange)
-                AppLogger.shared.info("[WidthPurge] 整表清空后重播种 rows=\(self.prevSnapshotIds.count)", category: "ChatList.Heights")
             }
 
             vm.$messages
@@ -997,12 +909,10 @@ extension MessageCollectionView {
                     // 流结束时的救援与松手后的 flush 全部空跑 ⇒ UI 停在截断处，直到重进会话
                     //（真机日志 15:10:19：pendingSnapshotFlag=false 而 suspendedFlag=true）。
                     if self.pendingSnapshotFlag {
-                        AppLogger.shared.info("[SnapQueue] suspend-resume flush applied (pending, isProcessing=\(vm.isProcessing))", category: "ChatList.SnapQueue")
                         self.flushPendingSnapshotIfNeeded(caller: "suspend-resume")
                     } else if vm.streamSkipGeneration != self.lastSkipGen, let msgs = self.vm?.messages {
                         // 只有挂起期间**确实**跳过过刷新才补：否则每次滚动都会整页重排。
                         self.lastSkipGen = vm.streamSkipGeneration
-                        AppLogger.shared.info("[SnapQueue] suspend-resume flush (skipped \(vm.streamSkipGeneration) 次) — 补正文", category: "ChatList.SnapQueue")
                         self.applySnapshot(messages: msgs, caller: "suspend-resume(skipped)")
                     }
                 }
@@ -1023,12 +933,10 @@ extension MessageCollectionView {
                 guard let self else { return }
                 let work = {
                     if self.pendingSnapshotFlag {
-                        AppLogger.shared.info("[SnapQueue] suspend-resume flush (pending, isProcessing=\(self.vm?.isProcessing == true))", category: "ChatList.SnapQueue")
                         self.flushPendingSnapshotIfNeeded(caller: "suspend-resume")
                     } else if let vm = self.vm, vm.streamSkipGeneration != self.lastSkipGen,
                               let msgs = self.vm?.messages {
                         self.lastSkipGen = vm.streamSkipGeneration
-                        AppLogger.shared.info("[SnapQueue] suspend-resume flush (skipped \(vm.streamSkipGeneration) 次) — 补正文", category: "ChatList.SnapQueue")
                         self.applySnapshot(messages: msgs, caller: "suspend-resume(skipped)")
                     }
                 }
@@ -1043,13 +951,7 @@ extension MessageCollectionView {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] in
                     guard let self,let msgs = self.vm?.messages else { return }
-                    let oldCount = self.dataSource?.snapshot().itemIdentifiers.count ?? 0
                     self.applySnapshot(messages: msgs, caller: "retrySnapshotReload")
-                    let newCount = self.dataSource?.snapshot().itemIdentifiers.count ?? 0
-                    if newCount != oldCount {
-                        let totalBlocks = msgs.reduce(0) { $0+$1.blocks.count }
-                        AppLogger.shared.info("[BlocksLost] SNAPSHOT REBUILT snapshotItems \(oldCount)→\(newCount) memoryBlocks=\(totalBlocks)", category: "BlocksLost")
-                    }
                 }
                 .store(in: &subscriptions)
 
@@ -1078,8 +980,6 @@ extension MessageCollectionView {
                     guard let self else { return }
                     let cv = self.viewController?.collectionView
                     let layout = self.viewController?.messageListLayout
-                    let cachedCount = layout?.debugCachedHeightCount ?? 0
-                    AppLogger.shared.info("[Scroll][forceScrollToBottom] window=\(cv?.window != nil) contentSize=\(String(format: "%.0f", cv?.contentSize.height ?? 0)) bounds=\(String(format: "%.0f", cv?.bounds.height ?? 0)) adjInsetBot=\(String(format: "%.0f", cv?.adjustedContentInset.bottom ?? 0)) heightCache=\(cachedCount) visibleCells=\(cv?.visibleCells.count ?? 0)", category: "ChatList.Scroll")
                     self.vm?.setStreamingUIUpdatesSuspended(false)
                     self.scrollMode = .autoScrolling
                     self.lastJumpedUserId = nil
@@ -1181,7 +1081,6 @@ extension MessageCollectionView {
                     guard let self else { return }
                     let len = self.lastAssistantContentLength()
                     self.contentLengthAtBackground = len
-                    AppLogger.shared.info("[FGLayout] → background, snapshotLen=\(len)", category: "ChatList.Layout")
                 }
                 .store(in: &subscriptions)
 
@@ -1196,12 +1095,9 @@ extension MessageCollectionView {
                     let bgLen = self.contentLengthAtBackground ?? currentLen
                     self.contentLengthAtBackground = nil
                     let accumulated = currentLen-bgLen
-                    AppLogger.shared.info("[FGLayout] → foreground, bgLen=\(bgLen) currentLen=\(currentLen) accumulated=\(accumulated)", category: "ChatList.Layout")
                     guard accumulated >= 200 else {
-                        AppLogger.shared.info("[FGLayout] skip layout (accumulated \(accumulated) < 200)", category: "ChatList.Layout")
                         return
                     }
-                    AppLogger.shared.info("[FGLayout] invalidating layout for \(self.viewController?.collectionView.indexPathsForVisibleItems.count ?? 0) visible cells", category: "ChatList.Layout")
                     if let cv = self.viewController?.collectionView,
                        let layout = self.viewController?.messageListLayout {
                         for indexPath in cv.indexPathsForVisibleItems {
@@ -1304,13 +1200,6 @@ public struct MessageCollectionView: UIViewControllerRepresentable {
     }
 
     public func makeUIViewController(context: Context) -> MessageListViewController {
-        #if DEBUG
-        // [Stage 2 · A1 收口·第三轮 补窗] SwiftUI 的**布局相**同样属于 view update 事务；
-        // 上轮机排除了 7 个嫌疑点后，这里是最可能的剩余落点（`onRendered` 就在本函数内触发）。
-        SwiftUIUpdatePhase.enter()
-        defer { SwiftUIUpdatePhase.exit() }
-        #endif
-
         // 统一渲染缓存的内存告警监听（进程内一次，幂等）。
         MarkdownRenderCache.installMemoryWarningObserver()
         let vc = MessageListViewController()
@@ -1324,12 +1213,6 @@ public struct MessageCollectionView: UIViewControllerRepresentable {
 
     public func updateUIViewController(_ vc: MessageListViewController,context: Context) {
         let coord = context.coordinator
-        #if DEBUG
-        // [Stage 2 · A1 收口·第三轮] 本函数是 SwiftUI **update 事务内**被调用的（representable 语义），
-        // 故在此开一个"更新事务在栈上"的标记窗；窗内任何 `@Published` 写都会指名报点。
-        SwiftUIUpdatePhase.enter()
-        defer { SwiftUIUpdatePhase.exit() }
-        #endif
         // [2026-09-13 键盘「被错误抬高」· 时序修复] **必须先写 `lastInputFocused`，再算留白**。
         // 该值被 `updateUIVC` 里两处读取：① `bottomPadVal` 的键盘门控（键盘展开不再计入被代替的 34）；
         // ② base 变化后的「重新贴底」条件。而它原先在本函数**更后方**（约 1070 行）才赋值
@@ -1386,9 +1269,6 @@ public struct MessageCollectionView: UIViewControllerRepresentable {
             + safeContribution
         let baseChanged = abs(coord.baseBottomInset-bottomPadVal)>0.5
         if baseChanged {
-            // [2026-11-21] 只在 inset 真变化时打点：原先每次 update（~4.7 次/秒）都打，
-            // 单次还有 3 次 String(format:)（审计 P4）。
-            AppLogger.shared.info("[ChatUI] build=0330 inset=\(String(format: "%.0f", bottomPadVal)) kb=\(String(format: "%.0f", coord.keyboardHeight)) safe=\(String(format: "%.0f", bottomSafe))", category: "ChatList.Keyboard")
             let cv = vc.collectionView!
             let wasNearBottomBefore = coord.isNearBottom()
             coord.baseBottomInset = bottomPadVal

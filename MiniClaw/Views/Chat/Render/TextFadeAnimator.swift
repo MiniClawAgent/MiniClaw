@@ -144,8 +144,6 @@ final class TextFadeAnimator {
         storage.endEditing()
         if healed > 0 {
             requestRedraw()
-            AppLogger.shared.warning(
-                "[FadeLeak] HEALED-BATCH \(healed)字符压暗未还原已写回原色——透明残留自愈", category: "FadeLeak")
         }
     }
 
@@ -177,15 +175,12 @@ final class TextFadeAnimator {
             }
         }
         guard !fixes.isEmpty else { return }
-        let healedChars = fixes.reduce(0) { $0 + $1.0.length }
         storage.beginEditing()
         for (range,color) in fixes {
             storage.addAttribute(.foregroundColor,value: color,range: range)
         }
         storage.endEditing()
         requestRedraw()
-        AppLogger.shared.warning(
-            "[FadeLeak] SWEEP-TRANSPARENT \(healedChars)字符 alpha<0.01 已拉满 — 逃逸 seed 兜底", category: "FadeLeak")
     }
 
     private static func alpha(of color: UIColor,traits: UITraitCollection) -> CGFloat {
@@ -200,24 +195,18 @@ final class TextFadeAnimator {
 
     func cancelAll() {
         stopDisplayLink()
-        var skipped = 0
         if let storage,!words.isEmpty {
             let len = storage.length
             storage.beginEditing()
             for w in words where w.range.location+w.range.length <= len {
                 storage.addAttribute(.foregroundColor,value: w.originalColor,range: w.range)
             }
-            skipped = words.filter { $0.range.location+$0.range.length > len }.count
             storage.endEditing()
             requestRedraw()
         }
         words.removeAll(keepingCapacity: true)
         // [FadeLeak] 取消 ≠ 已还原：越界 word 按 range 恢复不了，用批次记录做精确兜底。
         healBatchResidue()
-        if skipped>0 {
-            AppLogger.shared.warning(
-                "[FadeLeak] CANCEL-SKIP \(skipped)个 word 越界（storageLen 已变）— 交给批次自愈兜底", category: "FadeLeak")
-        }
     }
 
     private func startDisplayLinkIfNeeded() {
@@ -243,17 +232,12 @@ final class TextFadeAnimator {
         let storageLen = storage.length
 
         var completed: [Int] = []
-        var staleDropped = 0
-        var staleSample = ""
         storage.beginEditing()
         for (i,w) in words.enumerated() {
             // [FadeLeak] range 越界 = storage 在动画期间被别处改写（流式回退/换块/表格
             // 尾重新切分）。该 word seed 过 alpha0，但字符本身已不存在——按 range 无从
             // 恢复，也不需要（位置上是新内容自己的颜色）。同位置真残留由批次自愈兜底。
-            // 只**聚合**计数：逐条打印会刷屏（真机单帧 20+ 条，把真问题淹掉）。
             guard w.range.location+w.range.length <= storageLen else {
-                staleDropped += 1
-                if staleSample.isEmpty { staleSample = "\(w.range)" }
                 completed.append(i)
                 continue
             }
@@ -271,18 +255,6 @@ final class TextFadeAnimator {
             }
         }
         storage.endEditing()
-
-        if staleDropped>0 {
-            // [2026-09-11 降噪] 这是**正常容错路径**（越界 word 的字符已被新内容替换、
-            // 位置上是新内容自己的颜色，无需恢复）→ 避免流式回退时每帧刷屏。
-            // [2026-09-16 拆分] 类别由 `FadeLeak` 改为 `FadeLeak.Noisy`：本类别整体镜像到控制台后
-            // （见 `AppLogger.consoleMirrorCategories`），只有这条会每帧刷屏，而它的**同族**
-            // `HEALED-BATCH` / `SWEEP-TRANSPARENT` / `CANCEL-SKIP` 是低频且正是"文字被压暗未还原"
-            // 的指示器——它们必须可见。故把嘈杂的这一条单独分出去，两边都保住：
-            // 本行仍落盘（聚合计数可复盘），但**不**进控制台。
-            AppLogger.shared.info(
-                "[FadeLeak] STALE-DROP \(staleDropped)个 word 越界（storageLen=\(storageLen) 首个=\(staleSample)）— 内容已被替换，无需恢复", category: "FadeLeak.Noisy")
-        }
 
         if !completed.isEmpty {
             for i in completed.reversed() {

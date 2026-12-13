@@ -80,88 +80,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
     private var lastSizedTableGenSum: UInt64 = 0
     var rawMarkdown: String = ""
 
-    #if DEBUG
-    /// [F11] 稳定态探针用的块 id（由 `MarkdownView` 注入），只用于日志。
-    var debugBlockId: UUID?
-
-    /// [F13] `tvContentH` 的算法摊开：把参与取值的每个量都打出来（每实例一次）。
-    var tvhDumpDone = false
-    func dumpTVH(tag: String) {
-        guard !tvhDumpDone else { return }
-        tvhDumpDone = true
-        guard rawMarkdown.contains("|---|") else { return }
-        let lm = layoutManager
-        lm.ensureLayout(for: textContainer)
-        let used = lm.usedRect(for: textContainer).height
-        var nLines = 0
-        let glyphs = lm.numberOfGlyphs
-        if glyphs > 0 {
-            lm.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: glyphs)) { _, _, _, _, _ in
-                nLines += 1
-            }
-        }
-        let fits = sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height
-        let inset = textContainerInset.top + textContainerInset.bottom
-        AppLogger.shared.warn(String(format: "[TVH] blk=%@ tag=%@ contentSize=%.1f bounds=%.1f container=%.1f inset=%.1f thatFits=%.1f usedRect=%.1f nLines=%d frameH=%.1f",
-            String(debugBlockId?.uuidString.prefix(8) ?? "?"), tag, contentSize.height, bounds.height,
-            textContainer.size.height, inset, fits, used, nLines, frame.height), category: "RenderProbe")
-    }
-
-    /// [F12] 表格块的行片段 dump（每个视图实例只打一次），与引擎侧 `[LineE]` 对齐。
-    var lineDumpDone = false
-    func dumpTableLines(tag: String) {
-        guard !lineDumpDone else { return }
-        lineDumpDone = true
-        guard rawMarkdown.contains("|---|") else { return }
-        let lm = layoutManager
-        lm.ensureLayout(for: textContainer)
-        var gi = 0, lines = 0
-        while gi < lm.numberOfGlyphs, lines < 12 {
-            var r = NSRange()
-            let rect = lm.lineFragmentRect(forGlyphAt: gi, effectiveRange: &r)
-            AppLogger.shared.warn(String(format: "[LineR] blk=%@ tag=%@ i=%d y=%.1f h=%.1f len=%d n=%d",
-                String(debugBlockId?.uuidString.prefix(8) ?? "?"), tag, gi, rect.minY, rect.height, r.length, lm.numberOfGlyphs),
-                category: "RenderProbe")
-            gi = NSMaxRange(r)
-            lines += 1
-        }
-    }
-
-    /// [F11] 稳定态**只读**探针：不排期布局、不改几何，只把当前几何打出来。
-    /// 用途：区分「首帧瞬态（下一帧会自己好）」与「稳定态真裁切」。
-    func emitStableProbe(offsetTag: CGFloat) {
-        var cellH: CGFloat = -1
-        var cellRef: SelfSizingCell?
-        var v: UIView? = superview
-        while let cur = v {
-            if let cell = cur as? SelfSizingCell {
-                cellH = cell.frame.height
-                cellRef = cell
-                break
-            }
-            v = cur.superview
-        }
-        guard cellH > 1, let cellRef else { return }
-        // [F14] 与 `[TruncL]` 同一口径：需要的排版高 = usedRect + inset，不看 contentSize/frame。
-        layoutManager.ensureLayout(for: textContainer)
-        let need = layoutManager.usedRect(for: textContainer).height
-            + textContainerInset.top + textContainerInset.bottom
-        let tvH = need
-        let clipped = need > cellRef.contentView.bounds.height + 0.5
-        let head = String(rawMarkdown
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
-            .prefix(40))
-        let blk = String(debugBlockId?.uuidString.prefix(8) ?? "?")
-        let cellShort = cellH < tvH - 0.5
-        AppLogger.shared.warn(String(format: "[Stable] blk=%@ off=%.0f need=%.1f cellH=%.1f cellShort=%d clipped=%d md=%@",
-            blk, offsetTag, tvH, cellH, cellShort ? 1 : 0, clipped ? 1 : 0, head),
-            category: "RenderProbe")
-        dumpTableLines(tag: String(format: "tv=%.1f", tvH))
-        dumpTVH(tag: tvH > 160 ? "bad" : "ok")
-    }
-    #endif
-
     /// Set while `rebuildAttachViews` is executing. Same-runloop re-entry
     private var isRefreshingAttachments = false
     /// Set while `invalidateCellSizeIfChanged` is executing. The collection-view
@@ -191,7 +109,7 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
     /// [2026-09-14 观测补盲] 本机制此前**完全没有探针** —— 它是"冻结期拒绝收缩"的配套重试，
     /// 唯一调用点是下方 `delta < 0` 分支，拖动期每次收缩都会 arm 一次；真机上既看不到它被 arm
     /// 了几次，也看不到飞出时是否仍在冻结，于是无法判断这个 0.6s 心跳到底是负担还是背景噪声。
-    /// 补三个计数器 + 两条日志（纯观测，不改任何行为）。
+    /// 补三个计数器（纯观测，不改任何行为；配套的两条日志已随探针清理移除）。
     // [2026-09-14 计数口径修复] 计数器必须是**进程级**的：`MarkdownTextView` **每个 cell 一个实例**，
     // 实例存储会让计数在每个视图里从 1 重来（真机实录：9 条 `FIRST-MEASURE SKIP`，而日志里的 `#`
     // 只涨到 2 ⇒ 按 `#` 读会严重少算）。
@@ -200,7 +118,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
     private static var _deferredRemeasureArmCount = 0
     private static var _deferredRemeasureFireCount = 0
     private static var _deferredRemeasureCoalescedCount = 0
-    private static var _firstMeasureSkipCount = 0
 
     private var deferredRemeasureArmCount: Int {
         get { Self._deferredRemeasureArmCount }
@@ -213,22 +130,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
     private var deferredRemeasureCoalescedCount: Int {
         get { Self._deferredRemeasureCoalescedCount }
         set { Self._deferredRemeasureCoalescedCount = newValue }
-    }
-    /// 首测早退（`previousHeight <= 0` 且 cell 现值与实测差 ≤8pt）的静默跳过次数。
-    /// 见该分支处的说明：这条早退跳过几何刷新但语义自洽，此前无任何观测。
-    private var firstMeasureSkipCount: Int {
-        get { Self._firstMeasureSkipCount }
-        set { Self._firstMeasureSkipCount = newValue }
-    }
-
-    private func scrollPhaseTagForProbe() -> String {
-        guard let cv = findCollectionView() else { return " idx=-1 scroll=none" }
-        let phase = cv.isDragging ? "drag" : (cv.isDecelerating ? "decel" : "idle")
-        // [2026-09-14 归属补全] 带上 idx。本文件的探针原先**没有归属字段**，于是
-        //「某个特定块是否在反复 arm / 反复首测跳过」这类问题答不了（只能靠 storage=/newH= 反推）。
-        // 写法与 `MessageListInfrastructure.traceSet` 的 idxTag 同源。
-        let idx = (findCell() as? SelfSizingCell).flatMap { cv.indexPath(for: $0)?.item }
-        return " idx=\(idx.map(String.init) ?? "-1") scroll=\(phase)"
     }
     /// 合并尾随测量：80ms 窗口内多次内容变化只触发一次 `sizeThatFits`。
     private func scheduleTrailingMeasure(after delay: TimeInterval) {
@@ -249,16 +150,10 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
         }
         pendingDeferredRemeasure = true
         deferredRemeasureArmCount &+= 1
-        // 用 `warning` 而非 `info`：`log()` 对 warn 及以上**立即 flushPending**，
-        // 从而免疫"尾部不足 32 行且此后无调用 ⇒ 滞留内存"这一残留风险（info 走攒批）。
-        // 两条都极低频（仅收缩期 arm / 0.6s 后飞一次），不会刷屏。
-        cellSizeLogger.warning("[DeferRetry] ARMED #\(deferredRemeasureArmCount) coalesced=\(deferredRemeasureCoalescedCount) lastH=\(String(format: "%.1f", lastComputedHeight)) storage=\(textStorage.length) scroll=\(scrollPhaseTagForProbe())")
         DispatchQueue.main.asyncAfter(deadline: .now()+0.6) { [weak self] in
             guard let self else { return }
             self.pendingDeferredRemeasure = false
             self.deferredRemeasureFireCount &+= 1
-            let layout = self.findCollectionView()?.collectionViewLayout as? MessageListLayout
-            cellSizeLogger.warning("[DeferRetry] FIRE #\(self.deferredRemeasureFireCount) stillDeferred=\((layout?.deferSelfSizing ?? false) ? 1 : 0) lastH=\(String(format: "%.1f", self.lastComputedHeight)) storage=\(self.textStorage.length) scroll=\(self.scrollPhaseTagForProbe())")
             self.invalidateCellSizeIfChanged()
         }
     }
@@ -1125,7 +1020,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
         // re-enter `layoutSubviews` → `rebuildAttachViews` if the cell's
         if isRefreshingAttachments {
             reentryGuardHits &+= 1
-            attachLogger.warning("[AttachHang][Refresh] RE-ENTRY BLOCKED hits=\(self.reentryGuardHits) window=\(self.window != nil) attachmentViews=\(self.attachmentViews.count)")
             return
         }
         isRefreshingAttachments = true
@@ -1170,25 +1064,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
     }
 
     override func layoutSubviews() {
-        let layoutStart = CACurrentMediaTime()
-        defer {
-            let elapsed = (CACurrentMediaTime()-layoutStart)*1000
-            if elapsed >= 50 {
-                let attrLen = self.textStorage.length
-                let head = attrLen>0
-                    ? (self.textStorage.string as NSString)
-                        .substring(to: min(40,attrLen))
-                        .replacingOccurrences(of: "\n", with: "⏎")
-                    : ""
-                let ptr = String(format: "%p", Int(bitPattern: Unmanaged.passUnretained(self).toOpaque()))
-                LoggingManager.shared.writeRawLine(
-                    category: "MarkdownLayout",
-                    level: "WARN",
-                    message: "[HangFix][LayoutSubviews] 💀 \(String(format: "%.0f", elapsed))ms tv=\(ptr) attrLen=\(attrLen) bounds=\(String(format: "%.0fx%.0f", self.bounds.width, self.bounds.height)) head=\"\(head)\""
-                )
-                LoggingManager.shared.flush()
-            }
-        }
         super.layoutSubviews()
 
         //
@@ -1269,16 +1144,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
         }
     }
 
-    /// [2026-09-14 探针落盘修复] `AppLogger` 的攒批缓冲是**逐实例**的（`pendingLock` 是实例属性，
-    /// 且 flush 只在**该实例的下一次 log 调用**时判定：`count >= 32 || sinceFlush >= 1s`）。
-    /// 本属性原为 `private let … = AppLogger(category:)` ⇒ **每个 MarkdownTextView 各持一个缓冲**：
-    /// 单个流式块在几分钟内只写十几行，既凑不满 32 条、又没有后续调用来触发时间判定
-    /// ⇒ **整批滞留在内存、永不落盘**（真机实证 19:04–19:06：`engineTextHeight=471.3` 已证明
-    /// 本文件的测量/上报路径确实执行了，但 `[CellSize]` 一行都没有；而同一时刻
-    /// `[PLAF]`/`[ChatList.*]` 那 264 行全在 —— 因为 `sizingLogger` 是 **static** 的）。
-    /// ⇒ 这不是"路径没跑"，是探针被吞。改为**全类共享同一实例**（调用量合并，足够触发 1s 判定）。
-    private static let sharedCellSizeLogger = AppLogger(category: "CellSize")
-    private let cellSizeLogger = MarkdownTextView.sharedCellSizeLogger
 
     /// currently in `textStorage`. Used as part of the cell-size dedup
     /// fingerprint so in-place table mutations defeat the early-exit even
@@ -1342,7 +1207,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
         // `sizeThatFits` → `invalidateCellSizeIfChanged`. Without this guard
         if isInvalidatingCellSize {
             reentryGuardHits &+= 1
-            cellSizeLogger.warning("[AttachHang][CellMetrics] RE-ENTRY BLOCKED hits=\(self.reentryGuardHits) tcW=\(String(format: "%.0f", self.textContainer.size.width)) lastH=\(String(format: "%.1f", self.lastComputedHeight))")
             return
         }
         // [2026-11-15 拖动掉帧] 手势冻结期**不测量**：测量是 O(文本长度) 的 TextKit 全排，
@@ -1403,7 +1267,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
                 let usedH = layoutManager.usedRect(for: textContainer).height
                     + textContainerInset.top + textContainerInset.bottom
                 if usedH > 1, usedH < newHeight - 4 {
-                    cellSizeLogger.info("[CellSize] USED-RECT TRIM contentH=\(String(format: "%.1f", newHeight)) usedH=\(String(format: "%.1f", usedH)) glyphs=\(glyphCount) storage=\(textStorage.length) — 采用排版实际高度")
                     newHeight = usedH
                 }
             }
@@ -1424,7 +1287,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
         // 规则：宽度不一致时只允许"变高"，不允许"变矮"；待宽度稳定后再走正常流程。
         let widthChanged = lastSizedWidth > 1 && abs(measureWidth - lastSizedWidth) > 1
         if delta < 0, widthChanged {
-            cellSizeLogger.info("[CellSize] SKIP-SHRINK widthChanged measureW=\(String(format: "%.1f", measureWidth)) lastW=\(String(format: "%.1f", lastSizedWidth)) newH=\(String(format: "%.1f", newHeight)) prevH=\(String(format: "%.1f", previousHeight))")
             scheduleTrailingMeasure(after: 0.1)
             return
         }
@@ -1468,7 +1330,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
             cell.engineTextContentKey = cell.contentKey
             cell.engineTextValid = true
             if cell.bounds.height > 4, cell.bounds.height < newHeight - 0.5 {
-                cellSizeLogger.info("[CellSize] UNDER-HEIGHT cellH=\(String(format: "%.1f", cell.bounds.height)) textNeed=\(String(format: "%.1f", newHeight)) delta=\(String(format: "%.1f", newHeight-cell.bounds.height)) viewH=\(String(format: "%.1f", bounds.height)) measureW=\(String(format: "%.1f", measureWidth)) tcW=\(String(format: "%.1f", textContainer.size.width)) storage=\(textStorage.length) prevH=\(String(format: "%.1f", previousHeight)) — cell 比文本所需更矮，内容必然被裁")
             }
         }
 
@@ -1517,8 +1378,7 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
             // `isLargeGrowth`（已无消费者）。旧措辞「image attachment placeholder→loaded 大增长」也已失真 ——
             // 真机 15 条 ALLOW 里有 2 条 `delta = +23.7 / +27.7`（≤30，够不上 `isLargeGrowth`）却带着这行字，
             // 它们是**纯文本增长**。日志串前缀 `ALLOW through defer` 保留，供历史 grep 续接。
-            // `warning` ⇒ 立即落盘。此行的攒批滞留曾导致"整场测试零条记录"（见 `sharedCellSizeLogger` 说明）。
-            cellSizeLogger.warning("[AttachHang][CellMetrics] ALLOW through defer — growth consumed prev=\(String(format: "%.1f", previousHeight))→new=\(String(format: "%.1f", newHeight)) delta=\(String(format: "%+.1f", delta))")
+            // 日志清理后本分支已无代码：放行增长 = 在这里**不做任何动作**，上述注释只为记住这个决策，勿删。
         }
 
         lastSizedStorageFingerprint = ContentFingerprint.of(textStorage.string)
@@ -1551,19 +1411,7 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
                   cell.bounds.height>4,
                   abs(cell.bounds.height-newHeight)>8 else {
                 // [2026-09-14 观测补盲] 这条早退**跳过几何刷新**（不清 `lastCalcH`、不 `invalidateLayout`），
-                // 语义自洽（首测且 cell 现值与实测差 ≤8pt ⇒ 没有需要改的东西）；但它此前**完全静默** ——
-                // 于是"函数被调了却没做事"与"函数根本没被调"在日志里长得一模一样。
-                // 补一条计数日志让它在真机上可数，重点看：**流式增长期是否也会走到这里**。
-                // （`cell` 在 guard 的 else 里不在作用域，故上面用 `probeCell` 兜住取值。）
-                firstMeasureSkipCount &+= 1
-                // `warning` ⇒ 立即落盘，免疫攒批滞留（见 `sharedCellSizeLogger` 处说明）。
-                #if DEBUG
-                // [降噪 2026-09-17] 热路径探针统一由 ScrollMetricsRecorder 哨兵开关控制（默认关、2h 过期、内容写 off 可手动关）；实测单日约 1300 行
-                // ⚠️ 必须同样用 `#if DEBUG` 包住：`ScrollMetricsRecorder` 自身声明在 `#if DEBUG` 里。
-                if ScrollMetricsRecorder.shared.isEnabled {
-                    cellSizeLogger.warning("[CellSize] FIRST-MEASURE SKIP #\(firstMeasureSkipCount) cellH=\(String(format: "%.1f", probeCell?.bounds.height ?? -1)) newH=\(String(format: "%.1f", newHeight)) measureW=\(String(format: "%.1f", measureWidth)) storage=\(textStorage.length) isDeferred=\(isDeferred ? 1 : 0) scroll=\(scrollPhaseTagForProbe()) — 首测且就近，本函数在此 return，不改几何")
-                }
-                #endif
+                // 语义自洽（首测且 cell 现值与实测差 ≤8pt ⇒ 没有需要改的东西）。
                 return
             }
             // [2026-09-12 说明] 此处曾临时加过「写回 memo + 统一缓存」以求收敛。真凶
@@ -1571,7 +1419,6 @@ final class MarkdownTextView: UITextView,UIGestureRecognizerDelegate {
             // 写回值需要 `cell 高 − 文本视图高` 作装饰差，而该差值在「cell 与文本视图
             // 处于不同内容代际」（复用中 / idx=-1）时会失真，实测把 1217pt 抬到 2354.3pt
             // → 消息中间出现大块空白。**兜底不得依赖瞬时不一致的两个量之差。**
-            cellSizeLogger.info("[invalidateCell] FIRST-MEASURE CORRECTION cellH=\(String(format: "%.1f", cell.bounds.height)) newH=\(String(format: "%.1f", newHeight)) cellW=\(String(format: "%.1f", cell.bounds.width)) measureW=\(String(format: "%.1f", measureWidth)) tcW=\(String(format: "%.1f", textContainer.size.width)) storage=\(textStorage.length) — cell committed a conflicting height, invalidating")
         }
 
         if let cell = findCell() as? SelfSizingCell {

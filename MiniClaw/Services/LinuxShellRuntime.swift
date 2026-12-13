@@ -245,9 +245,6 @@ final class LinuxShellRuntime: ShellRuntime, @unchecked Sendable {
                 let rootfs = try deployRootfsIfNeeded()   // 同步确保部署完成（已部署则秒回）
                 let err = MiniClawiSHEnsureBooted((rootfs as NSString).fileSystemRepresentation)
                 if err < 0 {
-                    #if DEBUG
-                    MainThreadStallProbe.mark("ishBootFailed")
-                    #endif
                     AppLogger.shared.error("iSH boot 失败（将在 App 激活/轮询中重试）: \(err)", category: "iSH", subsystem: "Runtime")
                 }
             } catch {

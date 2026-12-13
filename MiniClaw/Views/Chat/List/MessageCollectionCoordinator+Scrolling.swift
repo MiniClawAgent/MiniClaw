@@ -60,10 +60,8 @@ extension MessageCollectionView.Coordinator {
             guard let cv = viewController?.collectionView,let ds = dataSource else { return }
             let items = ds.snapshot().itemIdentifiers
             guard let firstIdx = items.firstIndex(where: { $0.messageId == id }) else {
-                AppLogger.shared.info("[Scroll][toMessage] ABORT 目标不在快照内 id=\(id.uuidString.prefix(8)) items=\(items.count)", category: "ChatList.Scroll")
                 return
             }
-            AppLogger.shared.info("[Scroll][toMessage][CALL] id=\(id.uuidString.prefix(8)) item=\(firstIdx)/\(items.count) \(Self.nbDump(cv))", category: "ChatList.Scroll")
             // 定位到历史消息 = 用户开始浏览：必须先关掉贴底闸门，否则流式更新或会话载入的
             // 自动贴底会立刻把这次跳转拽回底部 —— 与 `scrollViewWillBeginDragging` 同一处理。
             scrollMode = .userBrowsing
@@ -133,42 +131,22 @@ extension MessageCollectionView.Coordinator {
                 if case .wholeMessage(let id) = $0,id == target { return true }
                 return false
             }),let ip = ds.indexPath(for: targetItem) else {
-                AppLogger.shared.info("[Scroll][prevUserTurn] ABORT target item not found target=\(target.uuidString.prefix(8))", category: "ChatList.Scroll")
                 return
             }
 
-            lastJumpedUserId = target
-            let curTurn = userIds.firstIndex(of: currentAnchor) ?? -1
-            let tgtTurn = userIds.firstIndex(of: target) ?? -1
-            AppLogger.shared.info("[Scroll][prevUserTurn][CALL] curTurn=\(curTurn) targetTurn=\(tgtTurn)/\(userIds.count) topMsgIdx=\(topMsgIdx) currentAnchor=\(currentAnchor.uuidString.prefix(8)) target=\(target.uuidString.prefix(8)) ip=\(ip.section).\(ip.item) \(Self.nbDump(cv))", category: "ChatList.Scroll")
             cv.scrollToItem(at: ip,at: .top,animated: animated)
             // - the immediate main.async catches the common case;
             // - the delayed one covers UIKit's animated scrollToItem, whose
             // internal animation may not fire a terminal scrollViewDidScroll
             // at the settled offset. 0.4s covers the default scroll animation.
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                let cv2 = self.viewController?.collectionView
-                let nbFlag = self.isNearBottom()
-                _ = nbFlag
-                self.syncScrollFlags()
+                self?.syncScrollFlags()
             }
             if animated {
                 DispatchQueue.main.asyncAfter(deadline: .now()+0.4) { [weak self] in
-                    guard let self else { return }
-                    let cv2 = self.viewController?.collectionView
-                    let nbFlag = self.isNearBottom()
-                    _ = nbFlag
-                    self.syncScrollFlags()
+                    self?.syncScrollFlags()
                 }
             }
-        }
-
-        static func nbDump(_ cv: UICollectionView?) -> String {
-            guard let cv else { return "cv=nil→isWithinBottom RETURNS TRUE" }
-            let maxOff = cv.contentSize.height-cv.bounds.height+cv.adjustedContentInset.bottom
-            let diff = maxOff-cv.contentOffset.y
-            return "offY=\(String(format: "%.0f", cv.contentOffset.y)) cs=\(String(format: "%.0f", cv.contentSize.height)) bh=\(String(format: "%.0f", cv.bounds.height)) adjBot=\(String(format: "%.0f", cv.adjustedContentInset.bottom)) maxOff=\(String(format: "%.0f", maxOff)) diff=\(String(format: "%.0f", diff))"
         }
 
         /// Base contentInset.top (without sub-viewport overflowH compensation).
@@ -252,7 +230,6 @@ extension MessageCollectionView.Coordinator {
                 } else {
                     reason = "GROW (overflowH=\(String(format: "%.0f", overflowH)))"
                 }
-                AppLogger.shared.info("[CHANGE] from=\(caller) bottomInset \(String(format: "%.1f", prevBottomInset))→\(String(format: "%.1f", desiredBottomInset)) Δ\(String(format: "%+.1f", desiredBottomInset - prevBottomInset)) — \(reason)", category: "ChatList.SubViewport")
                 cv.contentInset.bottom = desiredBottomInset
             }
             // [Stage 1 · §6.3.1 A7] 此处原有 `if scrollMode == .autoScrolling { … }` 整块。
@@ -304,20 +281,10 @@ extension MessageCollectionView.Coordinator {
             guard let vm else { return }
             let nbFlag = isNearBottom()
             if vm.isNearBottom != nbFlag {
-                AppLogger.shared.info("[Scroll][syncScrollFlags] isNearBottom \(vm.isNearBottom)→\(nbFlag) \(Self.nbDump(viewController?.collectionView))", category: "ChatList.Scroll")
-                #if DEBUG
-                // [Stage 2 · A1 收口·第三轮] 本函数会被 `updateUIViewController` →
-                // `applySubViewportCompensation` → `scrollToBottomNow` 这条**更新事务内**的链调到；
-                // 命中即指名（见 `SwiftUIUpdatePhase` 说明）。
-                SwiftUIUpdatePhase.reportIfInUpdate("syncScrollFlags.isNearBottom")
-                #endif
                 vm.isNearBottom = nbFlag
             }
             let atTop = isAtContentTop()
             if vm.isAtFirstTurn != atTop {
-                #if DEBUG
-                SwiftUIUpdatePhase.reportIfInUpdate("syncScrollFlags.isAtFirstTurn")
-                #endif
                 vm.isAtFirstTurn = atTop
             }
         }
@@ -359,15 +326,9 @@ extension MessageCollectionView.Coordinator {
         ///
         @MainActor
         public func captureScrollingTurnScreenshot(userMessageId: UUID,assistantMessageId: UUID?) -> UIImage? {
-            // All ChatScreenshot logs share
-            // this monotonic anchorY so users can read elapsed-ms deltas
-            let t0 = CACurrentMediaTime()
-            func ms() -> String { String(format: "%6.1fms", (CACurrentMediaTime()-t0)*1000) }
 
             guard let cv = viewController?.collectionView,
                   let snapshot = dataSource?.snapshot() else {
-                screenshotLogger.info("captureScrolling: no cv or snapshot")
-                chatScreenshotLogger.info("[Stage1-Entry] \(ms()) ABORT — no cv or snapshot")
                 return nil
             }
             let items = snapshot.itemIdentifiers
@@ -376,8 +337,6 @@ extension MessageCollectionView.Coordinator {
                 if case .wholeMessage(let id) = $0,id == userMessageId { return true }
                 return false
             }) else {
-                screenshotLogger.info("captureScrolling: user item not found")
-                chatScreenshotLogger.info("[Stage1-Entry] \(ms()) ABORT — user message id=\(userMessageId.uuidString.prefix(8)) not found in snapshot")
                 return nil
             }
 
@@ -400,29 +359,6 @@ extension MessageCollectionView.Coordinator {
             let savedClampAfterSessionLoad = self.clampAfterSessionLoad
             self.scrollMode = .userBrowsing
             self.clampAfterSessionLoad = false
-            chatScreenshotLogger.info("[Stage1-Entry] \(ms()) userMsg=\(userMessageId.uuidString.prefix(8)) startIdx=\(startIdx) endIdx=\(endIdx) totalItems=\(items.count) scrollMode=\(savedScrollMode == .autoScrolling ? "auto" : "browse")→browse(suspendedFlag) clampAfterSessionLoad=\(savedClampAfterSessionLoad)→false")
-            chatScreenshotLogger.info("[Stage1-Entry] \(ms()) cv.contentOffset=(\(String(format: "%.1f", savedOffset.x)),\(String(format: "%.1f", savedOffset.y)))")
-            chatScreenshotLogger.info("[Stage1-Entry] \(ms()) cv.bounds=\(String(format: "%.0fx%.0f", cv.bounds.width, cv.bounds.height)) cv.contentSize=\(String(format: "%.0fx%.0f", cv.contentSize.width, cv.contentSize.height))")
-            chatScreenshotLogger.info("[Stage1-Entry] \(ms()) cv.adjustedContentInset=(t=\(String(format: "%.1f", cv.adjustedContentInset.top)) b=\(String(format: "%.1f", cv.adjustedContentInset.bottom)))")
-            // user-message cell was offY-screen at long-press time.
-            let entryFirstFrame = cv.layoutAttributesForItem(at: IndexPath(item: startIdx,section: 0))?.frame
-            let entryLastFrame = cv.layoutAttributesForItem(at: IndexPath(item: endIdx,section: 0))?.frame
-            chatScreenshotLogger.info("[Stage1-Entry] \(ms()) PRE-warm firstFrame=\(entryFirstFrame.map { String(format: "y=%.1f h=%.1f", $0.minY, $0.height) } ?? "nil") lastFrame=\(entryLastFrame.map { String(format: "y=%.1f h=%.1f", $0.minY, $0.height) } ?? "nil")")
-            let visibleRange: ClosedRange<CGFloat>? = {
-                let bounds = cv.bounds
-                return savedOffset.y...(savedOffset.y+bounds.height)
-            }()
-            if let f = entryFirstFrame,let vr = visibleRange {
-                let onScreen = f.maxY >= vr.lowerBound && f.minY <= vr.upperBound
-                chatScreenshotLogger.info("[Stage1-Entry] \(ms()) userMessage visibleAtLongPress=\(onScreen) frameRange=[\(String(format: "%.1f", f.minY)),\(String(format: "%.1f", f.maxY))] viewportRange=[\(String(format: "%.1f", vr.lowerBound)),\(String(format: "%.1f", vr.upperBound))]")
-            }
-            let activeSel = self.activeSelectableTextView(in: cv)
-            if let tv = activeSel {
-                let r = tv.selectedRange
-                chatScreenshotLogger.info("[Stage1-Entry] \(ms()) selection ACTIVE on textView=\(String(format: "%p", Int(bitPattern: Unmanaged.passUnretained(tv).toOpaque()))) range=(loc=\(r.location), len=\(r.length)) textLen=\(tv.textStorage.length)")
-            } else {
-                chatScreenshotLogger.info("[Stage1-Entry] \(ms()) no active text selection")
-            }
 
             clearTextSelection(in: cv)
             cv.layoutIfNeeded()
@@ -437,20 +373,15 @@ extension MessageCollectionView.Coordinator {
             let cropTopY = topMask+navSafetyGap
             let usableH = max(1,viewportH-cropTopY-bottomMask)
 
-            chatScreenshotLogger.info("[Stage2-Warming] \(ms()) BEGIN viewportH=\(String(format: "%.1f", viewportH)) topMask=\(String(format: "%.1f", topMask)) bottomMask=\(String(format: "%.1f", bottomMask)) cropTopY=\(String(format: "%.1f", cropTopY)) usableH=\(String(format: "%.1f", usableH))")
             do {
-                let beforeStep1 = cv.contentOffset.y
                 cv.scrollToItem(at: IndexPath(item: startIdx,section: 0),at: .top,animated: false)
                 cv.layoutIfNeeded()
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
-                let afterStep1 = cv.contentOffset.y
-                chatScreenshotLogger.info("[Stage2-Warming] \(ms()) STEP1 scrollToItem(startIdx) offset: \(String(format: "%.1f", beforeStep1)) → \(String(format: "%.1f", afterStep1)) Δ=\(String(format: "%.1f", afterStep1 - beforeStep1))")
 
                 let estLast = cv.layoutAttributesForItem(at: IndexPath(item: endIdx,section: 0))?.frame.maxY
                     ?? (cv.contentOffset.y+viewportH*3)
                 var warmY = cv.contentOffset.y+cropTopY
                 var warmCount = 0
-                chatScreenshotLogger.info("[Stage2-Warming] \(ms()) STEP2 begin estLast=\(String(format: "%.1f", estLast)) initialWarmY=\(String(format: "%.1f", warmY))")
                 while warmY<estLast && warmCount<200 {
                     warmCount += 1
                     cv.contentOffset = CGPoint(x: 0,y: warmY-cropTopY)
@@ -462,24 +393,18 @@ extension MessageCollectionView.Coordinator {
                     warmY = actual+usableH
                 }
                 cv.layoutIfNeeded()
-                screenshotLogger.info("captureScrolling: warming pass complete (\(warmCount) steps)")
-                chatScreenshotLogger.info("[Stage2-Warming] \(ms()) END steps=\(warmCount) finalOffset=\(String(format: "%.1f", cv.contentOffset.y)) estLast=\(String(format: "%.1f", estLast))")
             }
 
             // After the warming pass
             // re-anchorY scroll to the user message's measured top. The
             // offY (= bottom of the turn) rather than from the user
-            let beforeReAnchor = cv.contentOffset.y
             cv.scrollToItem(at: IndexPath(item: startIdx,section: 0),at: .top,animated: false)
             cv.layoutIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-            chatScreenshotLogger.info("[Stage3-ReAnchor] \(ms()) scrollToItem(startIdx, .top) offset: \(String(format: "%.1f", beforeReAnchor)) → \(String(format: "%.1f", cv.contentOffset.y)) Δ=\(String(format: "%.1f", cv.contentOffset.y - beforeReAnchor))")
 
             let firstAttrs = cv.layoutAttributesForItem(at: IndexPath(item: startIdx,section: 0))
             let lastAttrs = cv.layoutAttributesForItem(at: IndexPath(item: endIdx,section: 0))
             guard let firstFrame = firstAttrs?.frame,let lastFrame = lastAttrs?.frame else {
-                screenshotLogger.info("captureScrolling: missing layout attributes")
-                chatScreenshotLogger.info("[Stage3-ReAnchor] \(ms()) ABORT — missing layout attributes (firstAttrs=\(firstAttrs == nil ? "nil" : "ok") lastAttrs=\(lastAttrs == nil ? "nil" : "ok"))")
                 cv.contentOffset = savedOffset
                 self.scrollMode = savedScrollMode
                 self.clampAfterSessionLoad = savedClampAfterSessionLoad
@@ -488,48 +413,26 @@ extension MessageCollectionView.Coordinator {
             let turnTopY = firstFrame.minY-10
             let turnBottomEdge = lastFrame.maxY
             let totalH = turnBottomEdge-turnTopY
-            chatScreenshotLogger.info("[Stage3-ReAnchor] \(ms()) MEASURED firstFrame=\(String(format: "y=%.1f h=%.1f maxY=%.1f", firstFrame.minY, firstFrame.height, firstFrame.maxY)) lastFrame=\(String(format: "y=%.1f h=%.1f maxY=%.1f", lastFrame.minY, lastFrame.height, lastFrame.maxY))")
-            chatScreenshotLogger.info("[Stage3-ReAnchor] \(ms()) DERIVED turnTopY=\(String(format: "%.1f", turnTopY)) turnBottomEdge=\(String(format: "%.1f", turnBottomEdge)) totalH=\(String(format: "%.1f", totalH))")
             // a scroll has placed nextContentY (= turnTopY) at the cropTopY
             // line. If contentOffset.y is far offY from (turnTopY - cropTopY),
             let expectedOffsetY = turnTopY-cropTopY
             let offsetDelta = cv.contentOffset.y-expectedOffsetY
-            chatScreenshotLogger.info("[Stage3-ReAnchor] \(ms()) ALIGN cv.contentOffset.y=\(String(format: "%.1f", cv.contentOffset.y)) expected=(turnTopY - cropTopY)=\(String(format: "%.1f", expectedOffsetY)) DELTA=\(String(format: "%.1f", offsetDelta)) (positive=scrolled past top)")
-            // Diagnostic dump of every
-            let maxOff = max(0,cv.contentSize.height-cv.bounds.height+cv.adjustedContentInset.bottom)
-            let nearBottom = (maxOff-cv.contentOffset.y)<60
-            chatScreenshotLogger.info("[Stage3-ReAnchor] \(ms()) PIN-STATE scrollMode=\(self.scrollMode == .autoScrolling ? "auto" : "browse") clampAfterSessionLoad=\(self.clampAfterSessionLoad) isAnimatingScrollToBottom=\(self.isAnimatingScrollToBottom) maxOff=\(String(format: "%.1f", maxOff)) currentOffset.y=\(String(format: "%.1f", cv.contentOffset.y)) nearBottom=\(nearBottom) tracking=\(cv.isTracking) decel=\(cv.isDecelerating) dragging=\(cv.isDragging) GRs=\((cv.gestureRecognizers ?? []).map { "\(type(of: $0)):\($0.state.rawValue)" }.joined(separator: ","))")
-            // Probe each scroll write
             if abs(offsetDelta)>1 {
                 self.clearTextSelection(in: cv)
                 let savedGRStates: [(UIGestureRecognizer,Bool)] = (cv.gestureRecognizers ?? []).map { ($0,$0.isEnabled) }
                 for (gr,_) in savedGRStates { gr.isEnabled = false }
 
-                let pA0 = cv.contentOffset.y
                 cv.setContentOffset(CGPoint(x: 0,y: max(0,expectedOffsetY)),animated: false)
-                let pA1 = cv.contentOffset.y // immediate readback (pre-runloop)
                 cv.layoutIfNeeded()
-                let pA2 = cv.contentOffset.y // after layoutIfNeeded
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-                let pA3 = cv.contentOffset.y // after one runloop hop — if pA3 != pA2 someone wrote it back
+                let pA3 = cv.contentOffset.y // after one runloop hop — drifted means someone wrote it back
 
-                var pB0: CGFloat = -1,pB1: CGFloat = -1,pB2: CGFloat = -1
                 if abs(pA3-expectedOffsetY)>1 {
-                    pB0 = cv.contentOffset.y
                     cv.contentOffset = CGPoint(x: 0,y: max(0,expectedOffsetY))
-                    pB1 = cv.contentOffset.y
                     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-                    pB2 = cv.contentOffset.y
                 }
 
                 for (gr,wasEnabled) in savedGRStates { gr.isEnabled = wasEnabled }
-                chatScreenshotLogger.info("[Stage3-ReAnchor] \(ms()) FORCE-COMMIT-A setContentOffset(animated:false) target=\(String(format: "%.1f", expectedOffsetY)) trace: pre=\(String(format: "%.1f", pA0)) postSet=\(String(format: "%.1f", pA1)) postLayout=\(String(format: "%.1f", pA2)) postRunloop=\(String(format: "%.1f", pA3))")
-                if pB0 >= 0 {
-                    chatScreenshotLogger.info("[Stage3-ReAnchor] \(ms()) FORCE-COMMIT-B contentOffset= assignment target=\(String(format: "%.1f", expectedOffsetY)) trace: pre=\(String(format: "%.1f", pB0)) postSet=\(String(format: "%.1f", pB1)) postRunloop=\(String(format: "%.1f", pB2))")
-                }
-                let postFinal = cv.contentOffset.y
-                let postDelta = postFinal-expectedOffsetY
-                chatScreenshotLogger.info("[Stage3-ReAnchor] \(ms()) FORCE-COMMIT FINAL offset=\(String(format: "%.1f", postFinal)) postDelta=\(String(format: "%.1f", postDelta)) (postDelta=0 means commit succeeded)")
             }
             guard totalH>0 else {
                 cv.contentOffset = savedOffset
@@ -538,34 +441,14 @@ extension MessageCollectionView.Coordinator {
                 return nil
             }
 
-            screenshotLogger.info("captureScrolling: turn=[\(Int(turnTopY)),\(Int(turnBottomEdge))] totalH=\(Int(totalH)) usableH=\(Int(usableH))")
 
             let scale = UIScreen.main.scale
             let cvWidth = cv.bounds.width
 
             let currentStyle = cv.traitCollection.userInterfaceStyle
-            let windowStyle = cv.window?.traitCollection.userInterfaceStyle
-            let windowOverride = cv.window?.overrideUserInterfaceStyle
-            let cvOverride = cv.overrideUserInterfaceStyle
-            screenshotLogger.info("captureScrolling [DEBUG] cv.traitCollection.userInterfaceStyle=\(currentStyle.rawValue) (0=unspec,1=light,2=dark)")
-            screenshotLogger.info("captureScrolling [DEBUG] window.traitCollection.userInterfaceStyle=\(windowStyle?.rawValue ?? -1)")
-            screenshotLogger.info("captureScrolling [DEBUG] window.overrideUserInterfaceStyle=\(windowOverride?.rawValue ?? -1)")
-            screenshotLogger.info("captureScrolling [DEBUG] cv.overrideUserInterfaceStyle=\(cvOverride.rawValue)")
-            screenshotLogger.info("captureScrolling [DEBUG] cv.backgroundColor=\(String(describing: cv.backgroundColor))")
 
-            var sv = cv.superview
-            var depth = 0
-            while let v = sv,depth<5 {
-                let resolvedBg = v.backgroundColor?.resolvedColor(with: v.traitCollection)
-                screenshotLogger.info("captureScrolling [DEBUG] superview[\(depth)] \(type(of: v)) bg=\(String(describing: resolvedBg)) overrideStyle=\(v.overrideUserInterfaceStyle.rawValue)")
-                sv = v.superview
-                depth += 1
-            }
 
             let bgResolved = UIColor.systemBackground.resolvedColor(with: cv.traitCollection)
-            var bgR: CGFloat = 0; var bgG: CGFloat = 0; var bgB: CGFloat = 0; var bgA: CGFloat = 0
-            bgResolved.getRed(&bgR,green: &bgG,blue: &bgB,alpha: &bgA)
-            screenshotLogger.info("captureScrolling [DEBUG] resolved systemBackground RGBA=(\(bgR),\(bgG),\(bgB),\(bgA))")
 
             let savedOverride = cv.overrideUserInterfaceStyle
             cv.overrideUserInterfaceStyle = currentStyle == .dark ? .dark : .light
@@ -614,7 +497,6 @@ extension MessageCollectionView.Coordinator {
                 }
             }
 
-            chatScreenshotLogger.info("[Stage4-PageLoop] \(ms()) BEGIN turnTopY=\(String(format: "%.1f", turnTopY)) turnBottomEdge=\(String(format: "%.1f", turnBottomEdge)) finalCanvas=\(String(format: "%.0fx%.0f", finalSize.width, finalSize.height)) scale=\(scale)")
             do {
                 var nextContentY = turnTopY
                 var lastActualY: CGFloat = -.greatestFiniteMagnitude
@@ -622,11 +504,9 @@ extension MessageCollectionView.Coordinator {
 
                 while nextContentY<turnBottomEdge && pageCount<200 {
                     pageCount += 1
-                    let pageStart = CACurrentMediaTime()
 
                     // Place nextContentY at the cropTopY line in the viewport.
                     let targetOffset = nextContentY-cropTopY
-                    let beforeOffset = cv.contentOffset.y
                     cv.contentOffset = CGPoint(x: 0,y: targetOffset)
                     cv.layoutIfNeeded()
                     cv.layer.displayIfNeeded()
@@ -634,10 +514,7 @@ extension MessageCollectionView.Coordinator {
                     self.clearTextSelection(in: cv)
 
                     let actualY = cv.contentOffset.y+cropTopY
-                    let clampDelta = (cv.contentOffset.y)-targetOffset
-                    chatScreenshotLogger.info("[Stage4-PageLoop] \(ms()) page=\(pageCount) nextContentY=\(String(format: "%.1f", nextContentY)) target=(offset=\(String(format: "%.1f", targetOffset))) before=\(String(format: "%.1f", beforeOffset)) after=\(String(format: "%.1f", cv.contentOffset.y)) clampDelta=\(String(format: "%.1f", clampDelta)) actualY=\(String(format: "%.1f", actualY))")
                     if actualY <= lastActualY+0.5 && pageCount>1 {
-                        chatScreenshotLogger.info("[Stage4-PageLoop] \(ms()) page=\(pageCount) BREAK — actualY=\(String(format: "%.1f", actualY)) <= lastActualY=\(String(format: "%.1f", lastActualY))+0.5 (no progress)")
                         break
                     }
                     lastActualY = actualY
@@ -645,29 +522,11 @@ extension MessageCollectionView.Coordinator {
                     let pageEndY = min(turnBottomEdge,actualY+usableH)
                     let sliceH = pageEndY-actualY
                     if sliceH <= 0 {
-                        chatScreenshotLogger.info("[Stage4-PageLoop] \(ms()) page=\(pageCount) BREAK — sliceH=\(String(format: "%.1f", sliceH)) <= 0")
                         break
                     }
 
-                    let snapStart = CACurrentMediaTime()
                     let snap = snapshotViewport()
-                    let snapMs = (CACurrentMediaTime()-snapStart)*1000
-                    chatScreenshotLogger.info("[Stage4-PageLoop] \(ms()) page=\(pageCount) slice=[\(String(format: "%.1f", actualY)),\(String(format: "%.1f", pageEndY))] sliceH=\(String(format: "%.1f", sliceH)) snap=\(String(format: "%.0fx%.0f", snap.size.width, snap.size.height)) snapTime=\(String(format: "%.1f", snapMs))ms pageTime=\(String(format: "%.1f", (CACurrentMediaTime() - pageStart) * 1000))ms")
 
-                    if pageCount <= 2,let cg = snap.cgImage,
-                       let dp = cg.dataProvider,let data = dp.data,
-                       let ptr = CFDataGetBytePtr(data) {
-                        let bpp = cg.bitsPerPixel/8
-                        let bpr = cg.bytesPerRow
-                        let sampleY = Int((cropTopY+10)*scale)
-                        let sampleX = Int(10*scale)
-                        if sampleY<cg.height && sampleX<cg.width {
-                            let offset = sampleY*bpr+sampleX*bpp
-                            let r = ptr[offset]; let g = ptr[offset+1]; let b = ptr[offset+2]
-                            let a = bpp >= 4 ? ptr[offset+3] : 255
-                            self.screenshotLogger.info("captureScrolling [DEBUG] page\(pageCount) snap pixel(\(sampleX),\(sampleY)) RGBA=(\(r),\(g),\(b),\(a)) bpp=\(bpp) size=\(cg.width)x\(cg.height) colorSpace=\(String(describing: cg.colorSpace?.name))")
-                        }
-                    }
 
                     slices.append(PageSlice(snap: snap,viewportContentY: actualY-cropTopY,
                                             contentStart: actualY,contentEnd: pageEndY))
@@ -680,7 +539,6 @@ extension MessageCollectionView.Coordinator {
                 // clamping prevented the loop from reaching turnBottomEdge,
                 if drawnEndY<turnBottomEdge-0.5 {
                     let maxScrollY = max(0,cv.contentSize.height-cv.bounds.height)
-                    chatScreenshotLogger.info("[Stage4-PageLoop] \(ms()) tail-clamp NEEDED drawnEndY=\(String(format: "%.1f", drawnEndY)) < turnBottomEdge=\(String(format: "%.1f", turnBottomEdge)) maxScrollY=\(String(format: "%.1f", maxScrollY))")
                     cv.contentOffset = CGPoint(x: 0,y: maxScrollY)
                     cv.layoutIfNeeded()
                     cv.layer.displayIfNeeded()
@@ -691,28 +549,15 @@ extension MessageCollectionView.Coordinator {
                     let tailContentEnd = min(turnBottomEdge,maxScrollY+cv.bounds.height)
                     slices.append(PageSlice(snap: snap,viewportContentY: maxScrollY,
                                             contentStart: drawnEndY,contentEnd: tailContentEnd))
-                    self.screenshotLogger.info("captureScrolling: tail-clamp recovery added [\(Int(drawnEndY)),\(Int(tailContentEnd))] (was missing)")
                     drawnEndY = max(drawnEndY,tailContentEnd)
                 }
 
-                self.screenshotLogger.info("captureScrolling: \(pageCount) pages → \(Int(finalSize.width))x\(Int(finalSize.height)) drawnEnd=\(Int(drawnEndY))/turnBottom=\(Int(turnBottomEdge))")
-                chatScreenshotLogger.info("[Stage4-PageLoop] \(ms()) END pages=\(pageCount) slices=\(slices.count) drawnEnd=\(String(format: "%.1f", drawnEndY)) turnBottom=\(String(format: "%.1f", turnBottomEdge)) coverageGap=\(String(format: "%.1f", turnBottomEdge - drawnEndY))")
-                // it's > turnTopY, we know the gapH exactly.
-                for (i,s) in slices.enumerated() {
-                    chatScreenshotLogger.info("[Stage4-PageLoop] \(ms()) slice[\(i)] contentStart=\(String(format: "%.1f", s.contentStart)) contentEnd=\(String(format: "%.1f", s.contentEnd)) viewportContentY=\(String(format: "%.1f", s.viewportContentY)) snap=\(String(format: "%.0fx%.0f", s.snap.size.width, s.snap.size.height))")
-                }
-                if let firstSlice = slices.first {
-                    let topGap = firstSlice.contentStart-turnTopY
-                    chatScreenshotLogger.info("[Stage4-PageLoop] \(ms()) TOP-GAP=\(String(format: "%.1f", topGap)) (first slice content start minus turnTopY; positive = top of turn missing from canvas)")
-                }
             }
 
-            chatScreenshotLogger.info("[Stage5-Composite] \(ms()) BEGIN finalCanvas=\(String(format: "%.0fx%.0f", finalSize.width, finalSize.height)) sliceCount=\(slices.count)")
             let image = renderer(size: finalSize,format: format,bg: bg) { _ in
-                for (i,slice) in slices.enumerated() {
+                for slice in slices {
                     let sliceH = slice.contentEnd-slice.contentStart
                     guard sliceH>0,let cg = slice.snap.cgImage else {
-                        self.chatScreenshotLogger.info("[Stage5-Composite] \(ms()) slice[\(i)] SKIP sliceH=\(String(format: "%.1f", sliceH)) hasCG=\(slice.snap.cgImage != nil)")
                         continue
                     }
                     let viewportYStart = slice.contentStart-slice.viewportContentY
@@ -727,34 +572,18 @@ extension MessageCollectionView.Coordinator {
                         let dst = CGRect(x: 0,y: dstY,
                                          width: cvWidth,height: sliceH)
                         UIImage(cgImage: cropped,scale: scale,orientation: .up).draw(in: dst)
-                        self.chatScreenshotLogger.info("[Stage5-Composite] \(ms()) slice[\(i)] BLIT viewportYStart=\(String(format: "%.1f", viewportYStart)) srcPx=\(String(format: "%.0fx%.0f@%.0f,%.0f", srcPx.width, srcPx.height, srcPx.minX, srcPx.minY)) dstY=\(String(format: "%.1f", dstY)) dstH=\(String(format: "%.1f", sliceH))")
-                    } else {
-                        self.chatScreenshotLogger.info("[Stage5-Composite] \(ms()) slice[\(i)] CROP FAILED srcPx=\(String(format: "%.0fx%.0f@%.0f,%.0f", srcPx.width, srcPx.height, srcPx.minX, srcPx.minY)) cgSize=\(cg.width)x\(cg.height)")
                     }
                 }
             }
-            chatScreenshotLogger.info("[Stage5-Composite] \(ms()) END image=\(String(format: "%.0fx%.0f", image.size.width, image.size.height)) scale=\(image.scale)")
 
             cv.overrideUserInterfaceStyle = savedOverride
             cv.backgroundColor = savedCvBg
             cv.superview?.backgroundColor = savedParentBg
 
-            if let cg = image.cgImage,
-               let dp = cg.dataProvider,let data = dp.data,
-               let ptr = CFDataGetBytePtr(data) {
-                let bpp = cg.bitsPerPixel/8
-                let bpr = cg.bytesPerRow
-                let offset = 10*bpr+10*bpp
-                let r = ptr[offset]; let g = ptr[offset+1]; let b = ptr[offset+2]
-                let a = bpp >= 4 ? ptr[offset+3] : 255
-                screenshotLogger.info("captureScrolling [DEBUG] FINAL image pixel(10,10) RGBA=(\(r),\(g),\(b),\(a)) bpp=\(bpp) size=\(cg.width)x\(cg.height)")
-            }
-
             cv.contentOffset = savedOffset
             cv.layoutIfNeeded()
             self.scrollMode = savedScrollMode
             self.clampAfterSessionLoad = savedClampAfterSessionLoad
-            chatScreenshotLogger.info("[Stage6-Exit] \(ms()) restored cv.contentOffset=\(String(format: "%.1f", savedOffset.y)) scrollMode=\(savedScrollMode == .autoScrolling ? "auto" : "browse") returning image=\(String(format: "%.0fx%.0f", image.size.width, image.size.height))")
 
             return image
         }
@@ -796,9 +625,6 @@ extension MessageCollectionView.Coordinator {
             // 这里不再硬关 isScrollEnabled —— 那会打断手势、键盘"啪"地掉下去（用户实测无动画）。
             // [Scroll][willBeginDragging] 逐次日志已删（每次拖动一条、纯偏移陈述）；
             // 滚动诊断由 ScrollStall / Settle / ChatList.CellMetrics 的异常路径日志承载。
-            #if DEBUG
-            stopDecelDisplayLink()
-            #endif
             scrollMode = .userBrowsing
             clampAfterSessionLoad = false
             // should re-anchorY to wherever the user landed, not continue the old
@@ -822,15 +648,6 @@ extension MessageCollectionView.Coordinator {
             scheduleFreezeWatchdog()
         }
 
-        public func scrollViewWillEndDragging(
-            _ scrollView: UIScrollView,
-            withVelocity velocity: CGPoint,
-            targetContentOffset: UnsafeMutablePointer<CGPoint>
-        ) {
-            // [Decel] Fires the instant the finger lifts and UIKit has
-            decelTargetOffset = targetContentOffset.pointee.y
-        }
-
         public func scrollViewDidEndDragging(_ scrollView: UIScrollView,willDecelerate decelerate: Bool) {
             if !decelerate { RowMeasure.noteScrollEnded() } // [B1-5]
             if !decelerate { lastKnownPinned = isNearBottom(80) }
@@ -839,146 +656,14 @@ extension MessageCollectionView.Coordinator {
             }
         }
 
-        public func scrollViewWillBeginDecelerating(_ scrollView: UIScrollView) {
-            // [Decel] DECELERATION START — the marker the analysis hangs
-            // offY. Every subsequent slow frame is logged as "+Xms into decel".
-            let now = CACurrentMediaTime()
-            decelStartTime = now
-            decelLastFrameTime = now
-            decelStartOffset = scrollView.contentOffset.y
-            decelFrameCount = 0
-            decelSlowFrameCount = 0
-            #if DEBUG
-            let visibleN = viewController?.collectionView?.visibleCells.count ?? -1
-            // [降噪 2026-09-17] 热路径探针统一由 ScrollMetricsRecorder 哨兵开关控制（默认关、2h 过期、内容写 off 可手动关）
-            if ScrollMetricsRecorder.shared.isEnabled {
-                AppLogger.shared.info("[Decel][BEGIN] offset=\(String(format: "%.0f", decelStartOffset)) target=\(String(format: "%.0f", decelTargetOffset)) decelDist=\(String(format: "%.0f", decelTargetOffset - decelStartOffset)) visibleCells=\(visibleN) deferSelfSizing=\((viewController?.messageListLayout?.deferSelfSizing ?? false) ? 1 : 0)", category: "ChatList.Decel")
-            }
-            startDecelDisplayLink()
-            #endif
-        }
-
         public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
             RowMeasure.noteScrollEnded() // [B1-5]
             // [2026-11-16] 停止后刷新一次：拖动期最后一次采样可能还没到底。
             lastKnownPinned = isNearBottom(80)
-            // [Decel] DECELERATION END — summarize the phase: total
-            if decelStartTime>0 {
-                decelStartTime = 0
-            }
             DispatchQueue.main.async { [weak self] in
                 self?.settleAfterInteraction(scrollView)
             }
         }
-
-        /// [Decel] Called from scrollViewDidScroll. While decelerating,
-        /// measures the gapH since the previous frame; a gapH above the threshold
-        func logDecelFrameIfSlow(_ scrollView: UIScrollView) {
-        }
-
-        //
-        // The existing `[Decel] SLOW-FRAME` log measures the wall-clock gapH
-        // visually change (snap-to-target), so a 250ms "gapH" can happen with the
-        #if DEBUG
-
-        @objc private func decelDisplayLinkTick(_ link: CADisplayLink) {
-            if decelDLLastTimestamp == 0 {
-                decelDLLastTimestamp = link.timestamp
-                decelDLExpectedMs = (link.targetTimestamp-link.timestamp)*1000
-                return
-            }
-            let gapMs = (link.timestamp-decelDLLastTimestamp)*1000
-            decelDLLastTimestamp = link.timestamp
-            decelDLFrames += 1
-            if gapMs<decelDLMinGapMs { decelDLMinGapMs = gapMs }
-            if gapMs>decelDLMaxGapMs { decelDLMaxGapMs = gapMs }
-            // A real dropped frame: gapH exceeds 1.5× the expected vsync interval.
-            let dropThreshold = decelDLExpectedMs*1.5
-            if gapMs>dropThreshold {
-                decelDLDrops += 1
-                // [2026-09-14 降噪] 删除**逐帧**丢帧告警（实测全天 3,356 行 = 全天日志的 16.5%）。
-                // 聚合信号已在 `[DecelDisplayLink][SUMMARY]`：`frames=/drops=/gapRange=[min..max]ms`
-                // —— 最坏那一帧的间隔就落在 gapRange 上界里，逐帧行没有额外信息量。
-            }
-        }
-
-        func startDecelDisplayLink() {
-            stopDecelDisplayLink()
-            decelDLLastTimestamp = 0
-            decelDLFrames = 0
-            decelDLDrops = 0
-            decelDLMinGapMs = .infinity
-            decelDLMaxGapMs = 0
-            let link = CADisplayLink(target: self,selector: #selector(decelDisplayLinkTick(_:)))
-            link.add(to: .main,forMode: .common)
-            decelDisplayLink = link
-        }
-
-        func stopDecelDisplayLink() {
-            decelDisplayLink?.invalidate()
-            decelDisplayLink = nil
-        }
-
-        func logDecelDisplayLinkSummary() {
-            guard decelDLFrames>0 else { return }
-            let dur = (CACurrentMediaTime()-decelStartTime)*1000
-            let actualFps = decelDLFrames>0 ? Double(decelDLFrames)/(dur/1000) : 0
-            let minGap = decelDLMinGapMs.isFinite ? decelDLMinGapMs : 0
-            AppLogger.shared.info("[DecelDisplayLink][SUMMARY] dur=\(String(format: "%.0f", dur))ms frames=\(self.decelDLFrames) drops=\(self.decelDLDrops) actualFps=\(String(format: "%.1f", actualFps)) gapRange=[\(String(format: "%.1f", minGap))..\(String(format: "%.1f", self.decelDLMaxGapMs))]ms expected=\(String(format: "%.1f", self.decelDLExpectedMs))ms", category: "ChatList.Decel")
-        }
-        #endif
-
-        // MARK: - [2026-09-13 空白直接测量]
-        //
-        /// 拖动/惯性期 1Hz 采样**两件直接指向"空白"的事实**（不再测高度条目——上一版
-        /// `[BlankProbe] entryH=nil` 已证否：它只是"cell 配置早于补播"的时序现象，
-        /// 修复后仍存在，与空白无关）：
-        ///   ① 可见矩形内**布局属性是否连续**：`first…last` 里缺号的 index = 布局没给
-        ///      格位 ⇒ 那个区间必然空白（且抬手 settle 失效后才补上）。
-        ///   ② 每个可见 cell 的**分配高 vs 内容实际占用高**：差值 > 8pt = 分了高度却没
-        ///      填内容 ⇒ 也是空白。
-        /// 只读、1Hz、只在拖动/惯性期工作；无异常不打印。
-        /// （extension 不能放实例存储属性，故用 static 节流锚点。）
-        #if DEBUG
-        private static var blankProbeLastAt: CFTimeInterval = 0
-        private func blankHoleProbeIfNeeded(_ sv: UIScrollView) {
-            // [2026-11-15] 诊断关闭时**直接不采样**：此函数在 Release 里也编译，
-            // 原先前置闸门在 #if DEBUG 内 ⇒ Release 每次拖动都以 1Hz 做整视口属性 + 逐格遍历。
-            guard ScrollMetricsRecorder.shared.isEnabled else { return }
-            guard sv.isDragging || sv.isDecelerating else { return }
-            let now = CACurrentMediaTime()
-            guard now - Self.blankProbeLastAt >= 1.0 else { return }
-            Self.blankProbeLastAt = now
-            guard let cv = sv as? UICollectionView else { return }
-            let attrs = cv.collectionViewLayout.layoutAttributesForElements(in: cv.bounds) ?? []
-            let idxs = attrs.map(\.indexPath.item).sorted()
-            var holeTag = ""
-            if let first = idxs.first, let last = idxs.last, first < last {
-                let present = Set(idxs)
-                let missing = (first...last).filter { !present.contains($0) }
-                if !missing.isEmpty {
-                    holeTag = " 洞=\(missing.prefix(24))共\(missing.count)"
-                }
-            }
-            var empties: [String] = []
-            for cell in cv.visibleCells {
-                guard let ip = cv.indexPath(for: cell) else { continue }
-                let contentH = cell.contentView.subviews.map { $0.frame.maxY }.max() ?? 0
-                if cell.bounds.height - contentH > 8 {
-                    empties.append("idx=\(ip.item):cellH=\(Int(cell.bounds.height))/contentH=\(Int(contentH))")
-                }
-            }
-            if !holeTag.isEmpty || !empties.isEmpty {
-                // [2026-09-14 降噪] 挂到既有哨兵 `logs/.scroll-metrics-on`：默认静默
-                //（实测默认态全天 426 行，且 1Hz 反复打印同一批空格）。
-                // 「条目丢失 → 行间空白」仍是**未结案项**（洞= 那一段仍是唯一量化），故保留探针而非删除；
-                // 需要查时 `devicectl copy to` 放哨兵即恢复全量。
-                AppLogger.shared.info("[BlankProbe2] attrIdx=\(idxs.first ?? -1)~\(idxs.last ?? -1) 属性数=\(attrs.count)\(holeTag) 空内容格(\(empties.count)): \(empties.prefix(12).joined(separator: " | "))",
-                                      category: "ChatList.Blank")
-            }
-        }
-
-        #endif
 
         /// [2026-11-16] 该属性的存储声明在 Coordinator 类体（MessageCollectionView.swift）；
         /// 扩展里不能放存储属性。这里只做维护：**仅在用户交互期间**更新。
@@ -986,9 +671,6 @@ extension MessageCollectionView.Coordinator {
             if scrollView.isTracking || scrollView.isDecelerating {
                 lastKnownPinned = isNearBottom(80)
             }
-            // [Decel] Detect dropped frames during the deceleration phase
-            // (cheap: early-returns unless decelerating + frame gapH exceeded).
-            logDecelFrameIfSlow(scrollView)
             if let vm {
                 let nbFlag = isNearBottom()
                 if vm.isNearBottom != nbFlag {
@@ -1000,17 +682,12 @@ extension MessageCollectionView.Coordinator {
             }
         }
 
-        // [Decel] Deceleration-phase instrumentation. Lets us pin a
-        /// A frame gapH above this (seconds) during deceleration is a dropped
-
         public func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
             isAnimatingScrollToBottom = false
             guard let cv = viewController?.collectionView else { return }
             let maxOff = max(0,cv.contentSize.height-cv.bounds.height+cv.adjustedContentInset.bottom)
             if cv.contentOffset.y>maxOff {
-                if HeightTableProbe.inGrowthWindow {
-                    AppLogger.shared.warn("[ManualOffset] src=endScrollAnim skip=1 off=\(cv.contentOffset.y) max=\(maxOff)", category: "Height")
-                } else {
+                if !HeightTableProbe.inGrowthWindow {
                     cv.contentOffset.y = maxOff
                 }
             }
@@ -1059,9 +736,7 @@ extension MessageCollectionView.Coordinator {
             // 各自从兜底 200pt 收缩到真实的 36/39.7pt）。
             let aboveSum = layout.applyDeferredHeights()
             if abs(aboveSum) > 0.5 {
-                if HeightTableProbe.inGrowthWindow {
-                    AppLogger.shared.warn("[ManualOffset] src=settle.deferred skip=1 sum=\(aboveSum) off=\(savedOffset)", category: "Height")
-                } else {
+                if !HeightTableProbe.inGrowthWindow {
                     cv.contentOffset.y = savedOffset + aboveSum
                 }
             }
@@ -1080,17 +755,10 @@ extension MessageCollectionView.Coordinator {
             // 这里把这批量一次性锚回，与 `aboveSum`（延后项）相加，两者互不重叠。
             let settleAbove = layout.takePendingAboveShift()
             if abs(settleAbove) > 0.5 {
-                if HeightTableProbe.inGrowthWindow {
-                    AppLogger.shared.warn("[ManualOffset] src=settle.above skip=1 sum=\(settleAbove) off=\(savedOffset)", category: "Height")
-                } else {
+                if !HeightTableProbe.inGrowthWindow {
                     cv.contentOffset.y = savedOffset + aboveSum + settleAbove
                 }
             }
-            // [2026-09-13] 把 settle 期补偿量打进日志：残留抖动不必再靠截图反推，
-            // 直接看这一行是否为 0 即可判定"停手不再挪动"。
-            AppLogger.shared.info(
-                "[SettleAnchor] deferredΣ=\(String(format: "%+.1f", aboveSum)) pendingΣ=\(String(format: "%+.1f", settleAbove)) applied=\(abs(settleAbove) > 0.5 ? 1 : 0) offset \(String(format: "%.1f", savedOffset))→\(String(format: "%.1f", cv.contentOffset.y))",
-                category: "ChatList.Settle")
             flushingNow = false
 
 
@@ -1099,9 +767,7 @@ extension MessageCollectionView.Coordinator {
                 // 两笔锚定整体丢弃 ⇒ 视口上方的高度变化会 1:1 平移可见内容 = 松手跳一下。
                 // 浏览态同样需要锚定：只补偿"视口上方"的部分，不改变用户当前看的位置语义。
                 // [F48] 增长窗口内让位给 layout 的 contentOffsetAdjustment（否则二次补偿）。
-                if HeightTableProbe.inGrowthWindow {
-                    AppLogger.shared.warn("[ManualOffset] src=settle.browse skip=1 off=\(savedOffset)", category: "Height")
-                } else {
+                if !HeightTableProbe.inGrowthWindow {
                     cv.contentOffset.y = savedOffset + aboveSum + settleAbove
                 }
             }
@@ -1161,22 +827,18 @@ extension MessageCollectionView.Coordinator {
             } else if let attrs = layout.layoutAttributesForItem(at: ip) {
                 minY = attrs.frame.minY
             } else {
-                AppLogger.shared.info("[AttachAnchor] 取不到 frame，放弃锚定（\(reason)）", category: "ChatList.Scroll")
                 return
             }
             let maxOffset = max(0,cv.contentSize.height-cv.bounds.height+cv.adjustedContentInset.bottom)
             let target = min(max(minY-anchor.deltaInViewport,-cv.adjustedContentInset.top),maxOffset)
             let before = cv.contentOffset.y
             guard abs(target-before) > 0.5 else {
-                AppLogger.shared.info("[AttachAnchor] 无需还原（\(reason)）offset=\(String(format: "%.1f", before))", category: "ChatList.Scroll")
                 return
             }
             if HeightTableProbe.inGrowthWindow {
-                AppLogger.shared.warn("[ManualOffset] src=restoreAnchor skip=1 target=\(target) off=\(before) reason=\(reason)", category: "Height")
                 return
             }
             cv.contentOffset.y = target
-            AppLogger.shared.info("[AttachAnchor] 按身份还原（\(reason)）offset \(String(format: "%.1f", before))→\(String(format: "%.1f", target)) delta=\(String(format: "%.1f", anchor.deltaInViewport))", category: "ChatList.Scroll")
         }
 
         /// 冻结的关闭判定（2026-09-13 治本后：由**轮询**驱动，滚动回调只是快路径）。
@@ -1198,9 +860,6 @@ extension MessageCollectionView.Coordinator {
             let grace: CFTimeInterval = 0.05
             let elapsed = CFAbsoluteTimeGetCurrent()-started
             guard elapsed > grace else { return }
-            AppLogger.shared.warning(
-                "[Freeze] 轮询关闭：冻结已 \(Int(elapsed * 1000))ms 且既非 tracking 也非 decelerating ⇒ 滚动回调未到，由轮询触发唯一关闭点 settle（来源 \(reason)）",
-                category: "ChatList.Scroll")
             settleAfterInteraction(cv)
         }
 

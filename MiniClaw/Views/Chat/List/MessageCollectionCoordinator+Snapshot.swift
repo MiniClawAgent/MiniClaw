@@ -40,7 +40,6 @@ extension MessageCollectionView.Coordinator {
         func seedHeights(_ scope: SeedScope, rows: [MessageListItem],
                          messages: [RenderMessage], width: CGFloat, reason: SeedReason) {
             // [H2.5 诊断] 播种是否真的跑了、写了多少行
-            AppLogger.shared.info("[SeedScope] begin scope=\(scope) rows=\(rows.count)", category: "Cache", subsystem: "Height")
             // [H1 · 2026-11-28 采样] 一批播种**结束后**再采：此时 cachedHeight 已是本批写入值，
             // 才是"新口径 vs 当前值"的真实偏差。测量在后台串行队列，主线程只做拷贝。
             defer {
@@ -122,12 +121,10 @@ extension MessageCollectionView.Coordinator {
                             (self.scrollMode == .autoScrolling || self.isNearBottom())
                             ? nil : self.viewportTopAnchor()
                         let visibleIPs = cv.indexPathsForVisibleItems.sorted()
-                        var cleared = 0
                         for ip in visibleIPs {
                             if let cell = cv.cellForItem(at: ip) as? SelfSizingCell {
                                 cell.clearCachedHeight()
                                 layout.invalidateHeight(at: ip.item)
-                                cleared += 1
                             }
                         }
                         // ── 只失效「含该附件的那些行」（全表失效是历史遗留，且**有害**）────────
@@ -188,7 +185,6 @@ extension MessageCollectionView.Coordinator {
                                 self.restoreViewportTopAnchor(topAnchor,reason: "attachmentSize")
                             }
                         }
-                        alog.info("[AttachmentSize] url=\(urlStr) cleared=\(cleared)/\(visibleIPs.count) affected=\(affected.count) clamp=\(self.clampAfterSessionLoad)")
                     }
             }
 
@@ -198,11 +194,9 @@ extension MessageCollectionView.Coordinator {
                     .sink { [weak self] notification in
                         let tlog = AppLogger(category: "ChatList.Collapse")
                         guard let self else {
-                            tlog.warning("[Collapse] sink fired but self gone")
                             return
                         }
                         guard let blockId = notification.object as? UUID else {
-                            tlog.warning("[Collapse] notif object not UUID: \(String(describing: notification.object))")
                             return
                         }
                         guard let cv = self.viewController?.collectionView,
@@ -217,10 +211,8 @@ extension MessageCollectionView.Coordinator {
                         for (i,item) in snapshot.itemIdentifiers.enumerated() {
                             if case .assistantBlock(_,let bid) = item,bid == blockId {
                                 matched = true
-                                let beforeLayout = layout.cachedHeight(at: i)
                                 let ip = IndexPath(item: i,section: 0)
                                 let cellOpt = cv.cellForItem(at: ip) as? SelfSizingCell
-                                let frameH = cellOpt?.frame.size.height ?? -1
                                 if let cell = cellOpt {
                                     cell.clearCachedHeight()
                                 }
@@ -229,14 +221,6 @@ extension MessageCollectionView.Coordinator {
                                 snap.reconfigureItems([item])
                                 self.dataSource?.apply(snap,animatingDifferences: false)
                                 layout.invalidateLayout()
-                                tlog.info("[Collapse] HIT block=\(blockId.uuidString.prefix(8)) idx=\(i) cellFound=\(cellOpt != nil) frameH=\(String(format: "%.1f", frameH)) beforeLayout=\(beforeLayout.map { String(format: "%.1f", $0) } ?? "nil")")
-                                DispatchQueue.main.async { [weak cv, weak layout] in
-                                    let cv = cv
-                                    let layout = layout
-                                    let after = cv?.cellForItem(at: ip)?.frame.size.height ?? -1
-                                    let afterLayout = layout?.cachedHeight(at: i)
-                                    tlog.info("[Collapse] POST block=\(blockId.uuidString.prefix(8)) idx=\(i) frameH=\(String(format: "%.1f", after)) layoutCache=\(afterLayout.map { String(format: "%.1f", $0) } ?? "nil") delta=\(String(format: "%.1f", after - frameH))")
-                                }
                                 break
                             }
                         }
@@ -319,7 +303,6 @@ extension MessageCollectionView.Coordinator {
             if let layout = viewController?.messageListLayout {
                 let w = max(1, (viewController?.collectionView?.bounds.width ?? 390) - 32)
                 let rows = newRows
-                AppLogger.shared.warn("[SnapBuild] rows=\(rows.count) w=\(w)", category: "Height")
                 HeightSelfCheck.run(
                     items: rows,
                     width: w,
@@ -462,7 +445,6 @@ extension MessageCollectionView.Coordinator {
 
             snapshotLayout?.suppressContentOffsetAdjustment = true
             flushingNow = true
-            cellConfigCount = 0
             (viewController?.collectionView as? NoAnimationCollectionView)?.isApplyingSnapshot = true
             dataSource.apply(snapshot,animatingDifferences: false)
             (viewController?.collectionView as? NoAnimationCollectionView)?.isApplyingSnapshot = false
@@ -506,7 +488,6 @@ extension MessageCollectionView.Coordinator {
                     // flushingNow suppresses it. The coalesced scroll (80ms) catches the
                 } else if scrollMode == .autoScrolling && maxOff>0 {
                     // [F48] 增长窗口：贴底跟随交给 layout 的 contentOffsetAdjustment，这里让位
-                    AppLogger.shared.warn("[ManualOffset] src=snapshot.pin skip=1 maxOff=\(maxOff)", category: "Height")
                     scheduleCoalescedScroll()
                 } else {
                     applySubViewportCompensation(caller: "snapshot-subVP")
@@ -516,12 +497,6 @@ extension MessageCollectionView.Coordinator {
                 if let vm = self.vm {
                     let nbFlag = isNearBottom()
                     if vm.isNearBottom != nbFlag {
-                        #if DEBUG
-                        // [Stage 2 · A1 收口·第三轮] 本处是 `applySnapshot` 内的**独立**写点
-                        //（不走 `syncScrollFlags`），且 `applySnapshot` 可经
-                        // `updateUIViewController` → `rebindViewModelIfNeeded` 落在更新事务内。
-                        SwiftUIUpdatePhase.reportIfInUpdate("applySnapshot.isNearBottom")
-                        #endif
                         vm.isNearBottom = nbFlag
                     }
                 }
@@ -708,13 +683,6 @@ extension MessageCollectionView.Coordinator {
                             source: .precalc,
                             provenance: remeasured == nil ? "precalc.unifiedCache" : "precalc.tailHitRemeasure",
                             at: j)
-                        AppLogger.shared.info(
-                            "[Reseed] HIT blk=\(b2.uuidString.prefix(8)) h=\(Int(uH)) idx=\(j)",
-                            category: "ChatList.Heights")
-                    } else {
-                        AppLogger.shared.info(
-                            "[Reseed] MISS-KEEP blk=\(b2.uuidString.prefix(8)) idx=\(j)（保留实测高）",
-                            category: "ChatList.Heights")
                     }
                     return
                 }
@@ -762,11 +730,6 @@ extension MessageCollectionView.Coordinator {
                                                    provenance: remeasured == nil ? "terminal.unifiedCache" : "terminal.tailRemeasure",
                                                    at: j)
                         // [H1 · 2026-11-28 采样·终态] 流式结束后的实测写入，是 measured_trimmed 档的唯一来源。
-                        if let attr = blk.cachedAttributedString, attr.length > 0 {
-                        }
-                        AppLogger.shared.info(
-                            "[Reseed] TAIL-HIT blk=\(bid.uuidString.prefix(8)) cached=\(Int(uH)) measured=\(remeasured.map { String(Int($0)) } ?? "nil") final=\(Int(finalH)) old=\(Int(oldH)) idx=\(j)",
-                            category: "ChatList.Heights")
                         if shrinking, let cv = viewController?.collectionView, isNearBottom() {
                             // 平滑收拢：只影响这一帧的呈现，不改任何高度数值。
                             UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
@@ -785,13 +748,6 @@ extension MessageCollectionView.Coordinator {
                         layout.invalidateHeight(at: j, memo: .indexOnly)
                         // [H3 搬家 · W4] 终态（尾块重测）同样走 applyFinalIfAllowed（纯漏斗，真保护是 ①）
                         layout.applyFinalIfAllowed(measured + 4, provenance: "terminal.tailRemeasure", at: j)
-                        AppLogger.shared.info(
-                            "[Reseed] TAIL-MISS-REMEASURE blk=\(bid.uuidString.prefix(8)) idx=\(j) h=\(Int(measured))",
-                            category: "ChatList.Heights")
-                    } else {
-                        AppLogger.shared.info(
-                            "[Reseed] TAIL-MISS-KEEP blk=\(bid.uuidString.prefix(8)) idx=\(j)（保留实测高）",
-                            category: "ChatList.Heights")
                     }
                     // 终态这次不会走 layoutIfNeeded（身份集合未变时早退）→ 主动失效布局，
                     // 推到下一 runloop 与项目既有惯例一致（避免 view update 事务内改布局）。
@@ -908,14 +864,12 @@ extension MessageCollectionView.Coordinator {
                 guard let msgIdx = messageIndex[msgId],msgIdx<messages.count else {
                     let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
                     layout.applyIfAllowed(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
-                    AppLogger.shared.info("[Seed] messageIndex 无 \(msgId.uuidString.prefix(8)) → 兜底估高 \(Int(est))pt idx=\(i) reseed=\(isReseed ? 1 : 0)（原为静默留空 ⇒ 该格位无高度条目，prepare 退到块间通用常量）", category: "ChatList.Heights")
                     return
                 }
                 let msg = messages[msgIdx]
                 guard let block = msg.blocks.first(where: { $0.id == blockId }) else {
                     let est = Self.estimateItemHeight(item,messages: messages,width: cvWidth)
                     layout.applyIfAllowed(est, source: .estimated, provenance: "est.estimateItemHeight",at: i)
-                    AppLogger.shared.info("[Seed] 消息 \(msgId.uuidString.prefix(8)) 无块 \(blockId.uuidString.prefix(8)) → 兜底估高 \(Int(est))pt idx=\(i) reseed=\(isReseed ? 1 : 0)", category: "ChatList.Heights")
                     return
                 }
 

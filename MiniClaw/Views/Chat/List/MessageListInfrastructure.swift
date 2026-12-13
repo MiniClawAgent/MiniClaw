@@ -57,24 +57,6 @@ final class CellStateBridge: ObservableObject {
     var onShowCompactSummary: ((String) -> Void)?
 }
 
-#if DEBUG
-/// [Stage 2 · A1] SwiftUI view-update 事务深度计数（只用于定位 @Published 写入告警）。
-@MainActor
-enum SwiftUIUpdatePhase {
-    private static var depth = 0
-    private static var lastLogAt: [String: CFAbsoluteTime] = [:]
-    static func enter() { depth &+= 1 }
-    static func exit() { depth = depth > 0 ? depth-1 : 0 }
-    static func reportIfInUpdate(_ site: String) {
-        guard depth > 0 else { return }
-        let now = CFAbsoluteTimeGetCurrent()
-        if let t = lastLogAt[site],now-t < 1.0 { return }
-        lastLogAt[site] = now
-        AppLogger.shared.warning("[Stage2][A1] ⚠️ @Published 写点命中 SwiftUI view update 事务 site=\(site) depth=\(depth) — 这就是 fault 的来源", category: "ChatList.CellMetrics")
-    }
-}
-#endif
-
 /// 顶栏总高（状态栏 + 导航栏）的**稳定常量**。
 ///
 /// 用途：顶部磨砂（第三版）要求列表**穿过顶栏**（内容才能滑到栏下、系统才会换栏背景），
@@ -303,8 +285,6 @@ final class NoAnimationCollectionView: UICollectionView {
             // 只要有内容变高就会把视口拉到底（实测 offset 1782 → 4015，跨 30 行）。
             let oldMaxOff = contentSize.height - bounds.height + adjustedContentInset.bottom
             let atBottom = contentOffset.y + bounds.height >= oldMaxOff - 1.0
-            AppLogger.shared.warn(String(format: "[Grow1] streaming=1 atBottom=%d follow=%d offBefore=%.1f oldMaxOff=%.1f",
-                atBottom ? 1 : 0, atBottom ? 1 : 0, contentOffset.y, oldMaxOff), category: "ScrollGrow")
             guard atBottom else {
                 UIView.performWithoutAnimation { super.layoutSubviews() }
                 return
@@ -322,27 +302,18 @@ final class NoAnimationCollectionView: UICollectionView {
                 super.layoutSubviews()
                 finalOffset = self.contentOffset
             }
-            let preWrappedY = preOffset.y, postSuperY = finalOffset.y
             let delta = finalOffset.y-preOffset.y
             if delta.isFinite && finalOffset.y.isFinite && abs(delta)>0.5 {
                 // [抖动诊断 2026-09-12] 只在本分支**真的触发 offset 动画**时打（低频）。
                 // 本分支会用 0.2s 动画**主动改 contentOffset**；若「并非真正流式」时
                 // `streamingCellIndex` 仍非 nil（状态陈旧），就会在手指间隙反复触发 ⇒ 可见抖动。
                 // 真机判据：抖动若源于此，日志将成串出现本行；且 `tracking=0 decel=0`。
-                AppLogger.shared.info(
-                    "[ScrollGrow] animateOffset \(String(format: "%.1f", preOffset.y))→\(String(format: "%.1f", finalOffset.y)) delta=\(String(format: "%+.1f", delta)) tracking=\(isTracking ? 1 : 0) decel=\(isDecelerating ? 1 : 0) streamingIdx=\((collectionViewLayout as? MessageListLayout)?.streamingCellIndex.map(String.init) ?? "nil") contentH=\(String(format: "%.0f", contentSize.height))",
-                    category: "ScrollGrow")
                 setContentOffset(preOffset,animated: false)
                 UIView.animate(withDuration: 0.20,
                                delay: 0,
                                options: [.curveEaseOut,.beginFromCurrentState,.allowUserInteraction]) {
                     // [F42] 看清这个闭包到底想干什么：意图 = 「流式跟随时把 offset 动画到
                     // super.layoutSubviews() 之后 UIKit 自己算出的位置」（不是绝对 y，是跟随结果）
-                    if abs(finalOffset.y - self.contentOffset.y) > 2 {
-                        AppLogger.shared.warn(String(format: "[LSub2] tag=anim from=%.1f to=%.1f d=%.1f preWrapped=%.1f postSuper=%.1f",
-                            self.contentOffset.y, finalOffset.y, finalOffset.y - self.contentOffset.y,
-                            preWrappedY, postSuperY), category: "ScrollGrow")
-                    }
                     self.setContentOffset(finalOffset,animated: false)
                 }
             } else if finalOffset.y.isFinite && finalOffset.x.isFinite && finalOffset != contentOffset {
@@ -537,18 +508,10 @@ class SelfSizingCell: UICollectionViewCell {
     var engineTextContentKey: String?
     var engineTextValid: Bool = false
 
-    /// [抖动诊断 2026-09-12] 上一次提交的高度 + 对应的完整内容键。
-    /// **按 key 变化重置**（不挂在 `applyContentConfiguration`：滑动时每 pass 都重新配置，
-    /// 会每次清零导致探针恒不触发 —— 真机实证 0 条）。
-    private var jitterPrevH: CGFloat = 0
-    private var jitterPrevKey: String?
-
-
     func seedMeasuredHeight(_ height: CGFloat,width: CGFloat) {
         guard height >= 4,width>1 else { return }
         seedH = height
         seedW = width
-        traceSet("configureCell→seed", height, width)
     }
 
     func applyContentConfiguration(_ config: any UIContentConfiguration) {
@@ -596,81 +559,6 @@ class SelfSizingCell: UICollectionViewCell {
     }
 
     private static let sizingLogger = AppLogger(category: "ChatList.CellMetrics")
-
-    /// [PLAF 诊断 2026-09-12] 只读探针：标记本次 cell 高度来自哪条短路分支。
-    /// 用于定位「cell 提交高度恒为 1703.0 而实测 1711.3 → 尾部半行被裁」。
-    /// 只读、不写任何状态，不可能引发循环；定位完成后删除。
-    private func tracePLAF(_ branch: String,_ h: CGFloat,_ w: CGFloat,_ reqW: CGFloat? = nil) {
-        let r = reqW.map { String(format: " reqW=%.1f", $0) } ?? ""
-        let full = contentKey ?? "nil"
-        // key 放宽到 90 字符：`b:<mid>:<bid>:<n>` 全长 > 76，截断到 20 就看不到内容长度 `n`，
-        // 而「内容在两版之间来回」正是抖动的一种根因 —— 必须能看到 n。
-        // 探针静默由本函数开头的 `#if DEBUG` + 哨兵 guard 负责（见上），此处无需再包一层。
-        Self.sizingLogger.info("[PLAF] branch=\(branch) h=\(String(format: "%.1f", h)) w=\(String(format: "%.1f", w))\(r)\(Self.scrollPhaseTag(from: self)) key=\(String(full.prefix(90)))")
-        // [抖动专报 2026-09-12 修正版] **按内容键变化重置**（旧版挂在 applyContentConfiguration，
-        // 而滑动时每个 pass 都重新配置 cell ⇒ 每次清零 ⇒ 永远没有「上一次」可比 ⇒ 0 条）。
-        // 不再限制在 drag/decel：真机实证该抖动在 `scroll=idle off=0` 时同样发生。
-        // [2026-09-14 误报修复] **流式 cell 没有内容身份可比** —— 它的 `contentKey` 恒为 nil
-        //（内容每 chunk 都在变，长度是刻意排除的），于是 `full` 恒为 "nil" ⇒
-        // `jitterPrevKey == full` 恒成立 ⇒ **每一次正常的流式增长都被判成抖动**。
-        // 真机实录（G26 装机后）：25 条 `[JITTER]` 的高度序列**严格单调递增**（32→79.3→245.7
-        // →…→1036.3，与内容增长同步），全属误报 —— 与 skill「先怀疑探针」同一条教训。
-        // 修法：只有**存在内容键**时才做比较（键 = "同一版内容"的身份，nil 不构成身份）。
-        // `else` 分支照旧写 `jitterPrevKey`，故从 nil 段切到真实键时不会跨段比较。
-        if contentKey != nil,jitterPrevKey == full {
-            if jitterPrevH > 1, abs(h - jitterPrevH) > 0.5 {
-                // [±34 归因探针 2026-09-12] 真机实证「同一 key 高度恰好差 34.0」（34 = home
-                // indicator 安全区高）。假设：cell 落入底部安全区带时，其 contentView 的
-                // safeAreaInsets.bottom 变 34，而宿主 SwiftUI 自 sizing 把它计进了内容高。
-                // 三者必须同时打印才能证伪：`cvSafeB`（cell 实际看到的底部安全区）、
-                // `cellBot`（cell 底边在 CV 内容坐标中的位置）、`cvH`（CV 视口高）。
-                // 若 `cvSafeB` 与 h 的 +34 同相 ⇒ 假设成立；若恒为 0 ⇒ 另寻来源。
-                let cvSafeB: CGFloat
-                let cvMarginB: CGFloat
-                let cellBot: CGFloat
-                let cvH: CGFloat
-                if let cv = self.superview as? UICollectionView {
-                    cvSafeB = self.contentView.safeAreaInsets.bottom
-                    // `UICollectionViewCell.contentView.insetsLayoutMarginsFromSafeArea` 默认 true：
-                    // 落在 home indicator 区带的 cell，其 layoutMargins.bottom 会被自动 +34，
-                    // 任何锚到 layoutMarginsGuide 的约束即多 34pt。这是自 sizing 的经典坑。
-                    cvMarginB = self.contentView.layoutMargins.bottom
-                    cellBot = self.frame.maxY - cv.contentOffset.y
-                    cvH = cv.bounds.height
-                } else {
-                    cvSafeB = -1; cvMarginB = -1; cellBot = -1; cvH = -1
-                }
-                Self.sizingLogger.warning("[JITTER] key=\(full) prevH=\(String(format: "%.1f", jitterPrevH)) newH=\(String(format: "%.1f", h)) delta=\(String(format: "%+.1f", h - jitterPrevH)) branch=\(branch)\(Self.scrollPhaseTag(from: self)) cvSafeB=\(String(format: "%.1f", cvSafeB)) cvMarginB=\(String(format: "%.1f", cvMarginB)) cellBot=\(String(format: "%.1f", cellBot)) cvH=\(String(format: "%.1f", cvH))")
-            }
-        } else {
-            jitterPrevKey = full
-        }
-        jitterPrevH = h
-    }
-
-    /// [抖动诊断 2026-09-12] 滚动状态标签。抖动 = **滑动期间**同一 cell 被反复提交不同高度，
-    /// 故必须把「当时是否在拖动/惯性」写进台账，才能从日志里筛出滑动窗口内的震荡序列。
-    /// 取 cpuType 无开销；只读。
-    static func scrollPhaseTag(from view: UIView) -> String {
-        guard let cv = view.superview as? UICollectionView else { return " scroll=none" }
-        let phase = cv.isDragging ? "drag" : (cv.isDecelerating ? "decel" : "idle")
-        return " scroll=\(phase) off=\(Int(cv.contentOffset.y))"
-    }
-
-    /// [PLAF 写入台账 2026-09-12] 记录每个「高度缓存被写入」的时刻与当时的宽度，
-    /// 用于定位「height 在宽度 A 测出、却在宽度 B 被使用」的张冠李戴。
-    /// 只读、不写状态。
-    ///
-    /// [2026-09-13 空白定位] 增补 `idx` 与**内容键尾部**：原键被 `prefix(20)` 截断，
-    /// 恰好切掉了 `b:<mid>:<bid>:<n>` 里的 `:n`（内容长度），而「小内容配大高度」
-    /// （如 `:4` 的块拿到 1000+ 高度）正是「消息中间大块空白」的判别特征。
-    private func traceSet(_ src: String,_ h: CGFloat,_ w: CGFloat) {
-        let idxTag = (superview as? UICollectionView)?.indexPath(for: self).map { " idx=\($0.item)" } ?? ""
-        let keyTag = contentKey.map { "\($0.prefix(14))…\($0.suffix(8))" } ?? "nil"
-        // 探针静默由本函数开头的 `#if DEBUG` + 哨兵 guard 负责（见上），此处无需再包一层。
-        Self.sizingLogger.info("[PLAF-SET] src=\(src) h=\(String(format: "%.1f", h)) w=\(String(format: "%.1f", w))\(Self.scrollPhaseTag(from: self))\(idxTag) key=\(keyTag)")
-    }
-
 
     /// [Single height source] 本 cell **已提交**的正文高度（= cell 提交高 − assistantBlockVerticalChrome）。
     /// 正文侧（`MarkdownView.sizeThatFits`）读它并原样返回 ⇒ 宿主据此写 textView 的 frame ⇒
@@ -754,17 +642,14 @@ class SelfSizingCell: UICollectionViewCell {
                 let copy = layoutAttributes.copy() as! UICollectionViewLayoutAttributes
                 copy.size.width = cachedW
                 _ = commitHeight(cached, into: copy)
-                tracePLAF("dedup", cached, cachedW, layoutAttributes.size.width)
                 return copy
             }
-            tracePLAF("dedup-bypass(content-grew)", cached, cachedW, layoutAttributes.size.width)
         }
 
         //
         //
         // neither write lastCalcH nor mutate the height (which previously
         guard superview is UICollectionView,window != nil,contentConfiguration != nil else {
-            tracePLAF("guard-fail", layoutAttributes.size.height, layoutAttributes.size.width)
             return layoutAttributes
         }
 
@@ -804,7 +689,6 @@ class SelfSizingCell: UICollectionViewCell {
                 let copy = layoutAttributes.copy() as! UICollectionViewLayoutAttributes
                 copy.size.width = cachedW
                 _ = commitHeight(max(cached, engineFloor), into: copy)
-                tracePLAF("defer-cached", copy.size.height, cachedW, layoutAttributes.size.width)
                 return copy
             }
             if isStreamingItem,
@@ -820,7 +704,6 @@ class SelfSizingCell: UICollectionViewCell {
                 // [2026-09-12 裁尾修复] 流式 cell 走这条短路；precalc 由每个 chunk 重新播种，
                 // 但播种值可能滞后于引擎实测（含附件块尤其），故同样取引擎下限。
                 _ = commitHeight(max(precalc, engineFloor), into: copy)
-                tracePLAF("precalc", copy.size.height, layoutAttributes.size.width, layoutAttributes.size.width)
                 return copy
             }
         }
@@ -841,15 +724,10 @@ class SelfSizingCell: UICollectionViewCell {
         // `UNDER-HEIGHT cellH=91.3 textNeed=184.7` 即此类），用之抬升会虚高。
         let engineMinCell = engineFloor
             let seededH = max(sh, engineMinCell)
-            if seededH > sh + 0.5 {
-                Self.sizingLogger.info("[PLAF] SEED-FLOOR seed=\(String(format: "%.1f", sh))→\(String(format: "%.1f", seededH)) textH=\(String(format: "%.1f", engineTextHeight)) key=\(contentKey ?? "nil") — 播种值低于引擎实测，按同源下限抬高")
-            }
             lastCalcH = seededH
             lastCalcW = layoutAttributes.size.width
-            traceSet("seed→lastCalc", seededH, layoutAttributes.size.width)
             let copy = layoutAttributes.copy() as! UICollectionViewLayoutAttributes
             _ = commitHeight(seededH, into: copy)
-            tracePLAF("seed", seededH, layoutAttributes.size.width, layoutAttributes.size.width)
             return copy
         }
 
@@ -867,10 +745,8 @@ class SelfSizingCell: UICollectionViewCell {
             if let cached = lastCalcH {
                 let copy = layoutAttributes.copy() as! UICollectionViewLayoutAttributes
                 _ = commitHeight(cached, into: copy)
-                tracePLAF("super-throw-cached", cached, copy.size.width)
                 return copy
             }
-            tracePLAF("super-throw-none", layoutAttributes.size.height, layoutAttributes.size.width)
             return layoutAttributes
         }
         let attrs = superAttrs
@@ -892,7 +768,6 @@ class SelfSizingCell: UICollectionViewCell {
             let measured = attrs.size.height
             guard measured.isFinite,measured >= 0,cached.isFinite,cached >= 0 else {
                 _ = commitHeight(max(cached.isFinite ? cached : 0,0), into: attrs)
-                tracePLAF("nonfinite-clamp", attrs.size.height, attrs.size.width, layoutAttributes.size.width)
                 return attrs
             }
             // [回看裁剪修复 2026-09-10] lastCalcH 只做 ≤2pt 微差平滑；实测与缓存差
@@ -913,20 +788,16 @@ class SelfSizingCell: UICollectionViewCell {
                 // 其中 `cfgGen == gen` 恒真（见本函数上方说明）⇒ 等价于当前的纯条件。
                 if measured < cached - 2 {
                     _ = commitHeight(cached, into: attrs)
-                    tracePLAF("smooth-keep-shorter", cached, attrs.size.width, layoutAttributes.size.width)
                     return attrs
                 }
                 lastCalcH = measured
-                traceSet("smooth→lastCalc(lastCalcW未更新)", measured, -1)
             } else {
                 _ = commitHeight(cached, into: attrs)
             }
-            tracePLAF("smooth", attrs.size.height, attrs.size.width, layoutAttributes.size.width)
             return attrs
         }
 
         let targetSize = CGSize(width: layoutAttributes.size.width,height: UIView.layoutFittingCompressedSize.height)
-        let start = CACurrentMediaTime()
         //
         //
         var fittingSize = CGSize(width: targetSize.width,height: attrs.size.height)
@@ -943,23 +814,7 @@ class SelfSizingCell: UICollectionViewCell {
             Self.sizingLogger.info("[CellSizing] ⚠️ systemLayoutSizeFitting threw — using fallback height \(String(format: "%.0f", attrs.size.height))")
             return attrs
         }
-        let elapsed = (CACurrentMediaTime()-start)*1000
-        let sinceAppear = (CFAbsoluteTimeGetCurrent()-MessageListModel.onAppearTimestamp)*1000
         let idx = (superview as? UICollectionView)?.indexPath(for: self)?.item ?? -1
-        // [Stall] Only log measurements that actually cost time. Streaming
-        let est = layoutAttributes.size.height
-        let fit = fittingSize.height
-        if elapsed >= 5 {
-            Self.sizingLogger.info("[SessionLoad] sizing idx=\(idx) \(String(format: "%.1f", elapsed))ms T+\(String(format: "%.0f", sinceAppear))ms est=\(String(format: "%.0f", est))→\(String(format: "%.0f", fit))")
-        }
-        if elapsed>50 {
-            let cfg = self.contentConfiguration
-            let cfgKind = cfg.map { String(describing: type(of: $0)) } ?? "nil"
-            Self.sizingLogger.info("[CellSizing] ⚠️ SLOW MEASURE \(String(format: "%.0f", elapsed))ms idx=\(idx) width=\(String(format: "%.0f", layoutAttributes.size.width)) est=\(String(format: "%.0f", layoutAttributes.size.height))→\(String(format: "%.0f", fittingSize.height)) cfg=\(cfgKind)")
-        }
-        if layoutAttributes.size.height<4 && fittingSize.height>20 {
-            Self.sizingLogger.info("[TextDrift] ⚠️ CELL GREW FROM ~0: idx=\(idx) \(String(format: "%.0f", layoutAttributes.size.height))→\(String(format: "%.0f", fittingSize.height))pt — potential text overlap during this transition")
-        }
         // [Stage 1 · 死条件删除] 此处原有：
         //     guard cfgGen == gen else {
         //         tracePLAF("cfggen-changed", attrs.size.height, attrs.size.width)
@@ -993,14 +848,10 @@ class SelfSizingCell: UICollectionViewCell {
         // 本式增量恒定 ⇒ 必然收敛。守卫 `contentKey != nil` 防复用态用旧内容实测虚抬。
         let engineMinCell = engineFloor
         let flooredFit = engineMinCell > 0 ? max(clampedFit, engineMinCell) : clampedFit
-        if flooredFit > clampedFit + 0.5 {
-            Self.sizingLogger.info("[PLAF] HOST-FLOOR idx=\(idx) host=\(String(format: "%.1f", clampedFit))→\(String(format: "%.1f", flooredFit)) textH=\(String(format: "%.1f", engineTextHeight)) key=\(contentKey ?? "nil") — 宿主实测低于引擎实测，按同源下限抬高")
-        }
         _ = commitHeight(flooredFit, into: attrs)
         if fittingSize.height >= 4 {
             lastCalcH = flooredFit
             lastCalcW = layoutAttributes.size.width
-            traceSet("live→lastCalc req=\(String(format: "%.1f", layoutAttributes.size.width)) actual=W", flooredFit, fittingSize.width)
             // Memoize the real height under the
             if let key = contentKey,
                let cv = superview as? UICollectionView,
@@ -1019,7 +870,6 @@ class SelfSizingCell: UICollectionViewCell {
         // pbxproj **不一致**。按纪律 B4 不跑 `xcodegen generate`（它会产出编不过的工程），
         // 但一旦有人跑了，Debug 的 `DEBUG` 会消失 ⇒ 约 46 处 `#if DEBUG` 整块静默消失
         //（含 ScrollMetricsRecorder、metricsTagByIndex 与布局 Stage 0 全部探针）。
-        tracePLAF("live", attrs.size.height, attrs.size.width, layoutAttributes.size.width)
         return attrs
     }
 

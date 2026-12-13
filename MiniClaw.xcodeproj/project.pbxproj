@@ -357,7 +357,6 @@
 		EB75916630BED8D6005DD53C /* AttributedStringFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB75916530BED8D6005DD53C /* AttributedStringFactory.swift */; };
 		EB9E47FF30B20792008B453F /* SubagentMirrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */; };
 		EB9E480130B23660008B453F /* SubagentBlockListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480030B23660008B453F /* SubagentBlockListView.swift */; };
-		EB9E480330B23AC2008B453F /* DiagnosticsGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */; };
 		EB9E4B0100000000000000A3 /* FramePacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A4 /* FramePacer.swift */; };
 		EB9E4B0100000000000000A5 /* FaultInjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A6 /* FaultInjection.swift */; };
 		EB9E4B0100000000000000A7 /* MessageErrorKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A8 /* MessageErrorKind.swift */; };
@@ -848,7 +847,6 @@
 		EB75916530BED8D6005DD53C /* AttributedStringFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttributedStringFactory.swift; sourceTree = "<group>"; };
 		EB9E47FE30B20792008B453F /* SubagentMirrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentMirrorTests.swift; sourceTree = "<group>"; };
 		EB9E480030B23660008B453F /* SubagentBlockListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentBlockListView.swift; sourceTree = "<group>"; };
-		EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsGate.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A4 /* FramePacer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FramePacer.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A6 /* FaultInjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaultInjection.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A8 /* MessageErrorKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageErrorKind.swift; sourceTree = "<group>"; };
@@ -1419,7 +1417,6 @@
 				2C8A3C99B51DE514984EFD57F1B0E4D5 /* Sync */,
 				811A7F3EF426FB44BD1C79C0CB8B436A /* Theme */,
 				EB9E47F530B1B494008B453F /* Layout */,
-				EB9E480230B23AC2008B453F /* DiagnosticsGate.swift */,
 				EB758DFB30B31741005DD53C /* StreamCoalescer.swift */,
 				EB758E1330B361F2005DD53C /* ConversationRuntime.swift */,
 				EB758E1130B361F2005DD53C /* ConversationLifecycle.swift */,
@@ -2243,7 +2240,6 @@
 				F94C56FFB0A3374E71A6558141AA2C5D /* SyncStorageUsageModels.swift in Sources */,
 				960DBB18682383341B75D57D910BF6AD /* SyncTransport.swift in Sources */,
 				76B7DAE8978AF8ECD5B639C191F2E73E /* Syncable.swift in Sources */,
-				EB9E480330B23AC2008B453F /* DiagnosticsGate.swift in Sources */,
 				A108839F8A227FCA17B976270FAAAF3A /* SyncedChat.swift in Sources */,
 				7587133D9DECAA303789AA443E7EA8B0 /* SystemProxyStore.swift in Sources */,
 				AB5B839AF6E711BAB0F53E2F4C794423 /* TaskPipController.swift in Sources */,

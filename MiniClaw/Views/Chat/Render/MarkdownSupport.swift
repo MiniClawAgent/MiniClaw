@@ -516,30 +516,15 @@ final class MarkdownNSRenderer: @unchecked Sendable {
         let blockId: UUID?
     }
     private var blockMemo: [BlockNode: BlockMemoEntry] = [:]
-    private static func ms(_ v: Double) -> String { String(format: "%.1f", v) }
 
     func render(blocks: [BlockNode]) -> NSAttributedString {
         codeBlockIndex = 0
         tableIndex = 0
-        let t0 = CFAbsoluteTimeGetCurrent()
-        let tableCountBefore = tableAttachmentCache.count
 
         // 与 `renderBlockSeq(blocks,listDepth:0,quoteDepth:0,tightSpacing:false)` **等价展开**
-        // （该函数体就是下面这两句）：逐块渲染走 memo，并把「逐块」与「合并」分开计时。
+        // （该函数体就是下面这两句）：逐块渲染走 memo，再合并。
         let renderedBlocks = blocks.map { renderTopLevelBlock($0) }
-        let t1 = CFAbsoluteTimeGetCurrent()
         let result = mergeRenderedBlocksNow(renderedBlocks,tightSpacing: false).attributed
-        let t2 = CFAbsoluteTimeGetCurrent()
-        let elapsed = (t2-t0)*1000
-        let blockMs = (t1-t0)*1000
-        let mergeMs = (t2-t1)*1000
-
-        if elapsed >= 20 || tableIndex>0 {
-            let level = elapsed >= 100 ? "🔥" : ""
-            let mid = messageId?.uuidString.prefix(8) ?? "?"
-            let rId = String(ObjectIdentifier(self).hashValue&0xFFFFFF,radix: 16)
-            let msg = "[RND]\(level) mid=\(mid) rnd=\(rId) blocks=\(blocks.count) tables=\(tableIndex) codeBlocks=\(codeBlockIndex) attrLen=\(result.length) \(Self.ms(elapsed))ms 拆分[逐块=\(Self.ms(blockMs))ms 合并=\(Self.ms(mergeMs))ms] tableCache=\(tableCountBefore)→\(tableAttachmentCache.count)"
-        }
         return result
     }
 
@@ -570,7 +555,7 @@ final class MarkdownNSRenderer: @unchecked Sendable {
     }
 
     // [C2c · 2026-11-24] 此处原有 [RNDΣ] 累计成本/memo 归因探针（5s 节流 warn）。
-    // 它和 §10 的 RenderHealth 指标重复，且只在 DiagnosticsGate 打开时才统计 ⇒ 删除。
+    // 它和 §10 的 RenderHealth 指标重复，且只在诊断开关打开时才统计 ⇒ 删除。
 
     fileprivate static let rendererLogger = AppLogger(category: "MarkdownRenderer")
 
@@ -1325,7 +1310,7 @@ final class MarkdownNSRenderer: @unchecked Sendable {
 //   收益侧也不成立：表格 MISS 的实际开销（`computeLayout`）已由进程级
 //   `TableAttachment.sharedLayoutCache` 承担，重建 TableAttachment 实例本身很廉价。
 // [C2c · 2026-11-24] 此处原有 `BridgeRenderProbe`（M7/M7b：Bridge 同步 render 的频次与耗时）。
-// 它只在 DiagnosticsGate 打开时统计；每次渲染都要取两次时戳。逐层渲染耗时留到性能阶段
+// 它只在诊断开关打开时统计；每次渲染都要取两次时戳。逐层渲染耗时留到性能阶段
 // 用新探针重新量（那时会有明确口径），不在这里继续背一份旧实现。
 
 @MainActor
@@ -1406,7 +1391,6 @@ extension UITextView {
     }
 }
 
-let attachLogger = AppLogger(category: "AttachDebug")
 
 // MARK: - miniclaw:// URL encoding
 

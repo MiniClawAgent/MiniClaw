@@ -101,9 +101,6 @@ final class SessionManager: ObservableObject {
                 self.sessions = createdDuringLoad + sourced
                 self.isLoaded = true
                 self.isLoading = false
-                #if DEBUG
-                MainThreadStallProbe.mark("sessionsLoaded")
-                #endif
                 self.objectWillChange.send()
 
                 let messageCount = conversations.reduce(0) { $0 + $1.messages.count }

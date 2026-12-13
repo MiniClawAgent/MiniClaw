@@ -1326,9 +1326,6 @@ final class TableAttachment: NSTextAttachment {
     nonisolated(unsafe) private static var sharedLayoutCache: [LayoutCacheKey: TableLayout] = [:]
     nonisolated(unsafe) private static var sharedLayoutLRU: [LayoutCacheKey] = []
     private static let sharedLayoutCacheCap = 256
-    nonisolated(unsafe) private static var sharedLayoutHits: Int = 0
-    nonisolated(unsafe) private static var sharedLayoutMisses: Int = 0
-    nonisolated(unsafe) private static var sharedLayoutLastFlush: CFAbsoluteTime = 0
 
     private var layoutContentSignature: Int {
         var h = Hasher()
@@ -1378,7 +1375,6 @@ final class TableAttachment: NSTextAttachment {
         // Per-instance cachedLayout missed
         let sharedKey = Self.LayoutCacheKey(contentSig: layoutContentSignature,widthBucket: Int((width/4).rounded()))
         if let shared = Self.cachedSharedLayout(sharedKey) {
-            Self.flushSharedLayoutStatsIfNeeded()
             let reused = TableLayout(width: width,columnWidths: shared.columnWidths,rowHeights: shared.rowHeights,tableWidth: shared.tableWidth)
             if persist {
                 cachedLayout = reused
@@ -1439,7 +1435,6 @@ final class TableAttachment: NSTextAttachment {
             // Populate the process-wide cache
             Self.storeSharedLayout(layout,key: sharedKey)
         }
-        Self.flushSharedLayoutStatsIfNeeded()
         return layout
     }
 
@@ -1461,9 +1456,7 @@ final class TableAttachment: NSTextAttachment {
 
     private static func cachedSharedLayout(_ key: LayoutCacheKey) -> TableLayout? {
         sharedLayoutLock.lock(); defer { sharedLayoutLock.unlock() }
-        guard let hit = sharedLayoutCache[key] else { sharedLayoutMisses &+= 1; return nil }
-        sharedLayoutHits &+= 1
-        return hit
+        return sharedLayoutCache[key]
     }
 
     private static func touchSharedLayoutLRU(_ key: LayoutCacheKey) {
@@ -1485,25 +1478,6 @@ final class TableAttachment: NSTextAttachment {
             sharedLayoutLRU.removeFirst()
             sharedLayoutCache.removeValue(forKey: oldest)
         }
-    }
-
-    /// 1Hz hit/miss summary so we can confirm
-    private static func flushSharedLayoutStatsIfNeeded() {
-        #if DEBUG
-        let now = CACurrentMediaTime()
-        // 统计量与被计数的容器同锁保护：无锁读 `sharedLayoutCache.count`
-        // 会与另一线程的写入竞争。快照后立刻出锁，日志在锁外打。
-        sharedLayoutLock.lock()
-        guard now-sharedLayoutLastFlush>1.0,(sharedLayoutHits+sharedLayoutMisses)>0 else {
-            sharedLayoutLock.unlock(); return
-        }
-        let hits = sharedLayoutHits,misses = sharedLayoutMisses,size = sharedLayoutCache.count
-        sharedLayoutHits = 0
-        sharedLayoutMisses = 0
-        sharedLayoutLastFlush = now
-        sharedLayoutLock.unlock()
-        AppLogger.shared.info("[SharedLayoutCache] last1s hits=\(hits) misses=\(misses) size=\(size)/\(sharedLayoutCacheCap)", category: "AttachBoundsHot")
-        #endif
     }
 
     override func attachmentBounds(for textContainer: NSTextContainer?,proposedLineFragment lineFrag: CGRect,glyphPosition position: CGPoint,characterIndex charIndex: Int) -> CGRect {
@@ -1539,10 +1513,6 @@ final class TableAttachment: NSTextAttachment {
         let t0 = CACurrentMediaTime()
         let _diagCacheHit = (cachedLayout?.width == heightWidth)
         let layout = computeLayout(for: heightWidth,persist: !isOversizedProbe)
-        AppLogger.shared.warn(String(format: "[TableW] lineFrag=%.1f heightWidth=%.1f total=%.1f m=%d probe=%d rows=%d",
-            lineFrag.width, heightWidth, layout.totalHeight,
-            Thread.current.threadDictionary["MCHeightMeasure"] == nil ? 0 : 1,
-            isOversizedProbe ? 1 : 0, rows.count), category: "Height")
         let elapsed = CACurrentMediaTime()-t0
         Self.attachBoundsHotPath_record(elapsed: elapsed,cacheHit: _diagCacheHit,rows: rows.count,cols: alignments.count)
         let height = layout.totalHeight+Self.verticalMargin*2
@@ -1562,8 +1532,6 @@ final class TableAttachment: NSTextAttachment {
     nonisolated(unsafe) private static var hotSlowEmittedThisSec: Int = 0
     static func attachBoundsHotPath_record(elapsed: CFTimeInterval,cacheHit: Bool = false,rows: Int = 0,cols: Int = 0) {
         let ms = elapsed*1000
-        var slowLine: String?
-        var flushLine: String?
         hotPathLock.lock()
         hotCallCount &+= 1
         hotTotalMs += ms
@@ -1571,16 +1539,9 @@ final class TableAttachment: NSTextAttachment {
         if cacheHit { hotCacheHits &+= 1 } else { hotCacheMisses &+= 1 }
         if ms >= 5 && hotSlowEmittedThisSec<8 {
             hotSlowEmittedThisSec &+= 1
-            slowLine = "[TEMP-DIAG][AttachBoundsSlow] ms=\(String(format: "%.2f", ms)) cacheHit=\(cacheHit) rows=\(rows) cols=\(cols)"
         }
         let now = CFAbsoluteTimeGetCurrent()
         if now-hotLastFlush >= 1.0,hotCallCount>0 {
-            // [2026-09-11 降噪] 只在**真慢**（1s 内累计 ≥30ms）时输出汇总行。
-            // 原条件 `hotCallCount >= 20 ||` 让常态（totalMs=0.0）也每秒刷一条，
-            // 属 HangFix 排查期插桩的遗留噪音——表格附件性能问题已解，保留阈值触发即可。
-            if hotTotalMs >= 30 {
-                flushLine = "[HangFix][AttachBounds] TableAttachment.attachmentBounds calls=\(hotCallCount) totalMs=\(String(format: "%.1f", hotTotalMs)) avg=\(String(format: "%.2f", hotTotalMs / Double(hotCallCount)))ms max=\(String(format: "%.2f", hotMaxMs))ms hit=\(hotCacheHits) miss=\(hotCacheMisses) in last \(String(format: "%.1f", now - hotLastFlush))s"
-            }
             hotCallCount = 0
             hotTotalMs = 0
             hotMaxMs = 0
@@ -1590,14 +1551,6 @@ final class TableAttachment: NSTextAttachment {
             hotLastFlush = now
         }
         hotPathLock.unlock()
-        // 日志在锁外写（落盘 IO 不应持锁）。
-        if let slowLine {
-            LoggingManager.shared.writeRawLine(category: "AttachBoundsHot",level: "WARN",message: slowLine)
-        }
-        if let flushLine {
-            LoggingManager.shared.writeRawLine(category: "AttachBoundsHot",level: "WARN",message: flushLine)
-            LoggingManager.shared.flush()
-        }
     }
 
     private func renderCellInlinesNow(_ inlines: [InlineNode],baseFont: UIFont) -> NSAttributedString {

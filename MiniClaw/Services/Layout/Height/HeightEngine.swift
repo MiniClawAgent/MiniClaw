@@ -19,79 +19,24 @@ import UIKit
 
 enum HeightEngine {
 
-    #if DEBUG
-    private static let lineDumpLock = NSLock()
-    nonisolated(unsafe) private static var lineDumpedBlocks = Set<String>()
-    /// 每块只 dump 一次；返回 true 表示这次该打。
-    private static func markLineDumpNeeded(_ blk: String) -> Bool {
-        lineDumpLock.lock(); defer { lineDumpLock.unlock() }
-        return lineDumpedBlocks.insert(blk).inserted
-    }
-    #endif
-
     /// 单行测量。`content` 为空时返回 `insetTop + insetBottom + chrome`（结构性 0 + 留白）。
     static func height(for content: NSAttributedString,
                        width: CGFloat,
-                       params: HeightLayoutParams,
-                       debug: (blk: String, md: String)? = nil) -> CGFloat {
+                       params: HeightLayoutParams) -> CGFloat {
         let usableWidth = max(width, 1)
         guard content.length > 0 else {
             return params.insetTop + params.insetBottom + params.chrome
         }
-        // [F17] 三段计时：建栈 / 排版 / 取矩形。>20ms 才打，避免刷屏。
-        let _t0 = CFAbsoluteTimeGetCurrent()
         let stack = RowTextHost.makeStackOffMain()
-        let _t1 = CFAbsoluteTimeGetCurrent()
         stack.storage.setAttributedString(content)
         let container = stack.container
         container.lineFragmentPadding = params.lineFragmentPadding
         container.size = CGSize(width: usableWidth, height: .greatestFiniteMagnitude)
         stack.layoutManager.ensureLayout(for: container)
-        let _t2 = CFAbsoluteTimeGetCurrent()
         // [F7] usedRect 不计尾部空行；改按字形范围取包围盒（含最后一行）
         let glyphRange = stack.layoutManager.glyphRange(for: container)
         let used = stack.layoutManager.boundingRect(forGlyphRange: glyphRange, in: container).height
-        let _t3 = CFAbsoluteTimeGetCurrent()
-        if (_t3 - _t0) * 1000 > 20 {
-            AppLogger.shared.warn(String(format: "[EngineT] stack=%.1f layout=%.1f rect=%.1f total=%.1f len=%d",
-                (_t1 - _t0) * 1000, (_t2 - _t1) * 1000, (_t3 - _t2) * 1000, (_t3 - _t0) * 1000, content.length),
-                category: "Height")
-        }
-        #if DEBUG
-        // [F12] 表格块的行片段 dump（每块只打一次）：与渲染侧 `[LineR]` 对齐，
-        // 用来判断 15.3 是「行数不同」还是「某一行高度不同」。
-        if let d = debug, d.md.contains("|---|"), markLineDumpNeeded(d.blk) {
-            let lm = stack.layoutManager
-            var gi = 0
-            while gi < lm.numberOfGlyphs {
-                var r = NSRange()
-                let rect = lm.lineFragmentRect(forGlyphAt: gi, effectiveRange: &r)
-                AppLogger.shared.warn(String(format: "[LineE] blk=%@ i=%d y=%.1f h=%.1f len=%d n=%d",
-                    d.blk, gi, rect.minY, rect.height, r.length, lm.numberOfGlyphs), category: "Height")
-                gi = NSMaxRange(r)
-            }
-        }
-        #endif
         let result = ceil(max(used, 1)) + params.insetTop + params.insetBottom + params.chrome
-        #if DEBUG
-        var attachSum: CGFloat = 0
-        var kinds: [String] = []
-        content.enumerateAttribute(.attachment, in: NSRange(location: 0, length: content.length)) { v, _, _ in
-            guard let a = v as? NSTextAttachment else { return }
-            kinds.append(String(describing: type(of: a)))
-            attachSum += a.bounds.height
-        }
-        if !kinds.isEmpty {
-            AppLogger.shared.warn(String(format: "[AttachH] n=%d sum=%.1f kinds=%@ used=%.1f height=%.1f width=%.0f",
-                kinds.count, attachSum, kinds.joined(separator: ","), used, result, usableWidth), category: "Height")
-            // [F10] 带附件块的测量明细：与渲染侧 `[TruncL] … md=` 按内容对齐，
-            // 用来判断 15.3 落在「附件行之后漏算一行」还是「表 → itemAttributes」。
-            if let d = debug {
-                AppLogger.shared.warn(String(format: "[BlockH] blk=%@ md=%@ attachN=%d used=%.1f height=%.1f width=%.0f len=%d",
-                    d.blk, d.md, kinds.count, used, result, usableWidth, content.length), category: "Height")
-            }
-        }
-        #endif
         return result
     }
 

@@ -429,7 +429,6 @@ public final class MessageListLayout: UICollectionViewLayout {
             let newH = table.heights[i]
             if abs(newH - oldH) > 0.001 { deltaSum += newH - oldH }
             itemAttributes[i].frame.size.height = newH
-            HeightTableProbe.attrWrite[i] = (newH, "publish", HeightTableProbe.tableGen)
         }
         heightDeltaSincePrepare += deltaSum
         HeightTableProbe.tableGen += 1
@@ -626,14 +625,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                     diffSum += d
                     if abs(d) > 0.01 {
                         diffN += 1
-                        #if DEBUG
-                        if diffN <= 8 {
-                            AppLogger.shared.info(String(format: "[S3Row] row=%d legacySrc=%@ legacyH=%.1f storeH=%.1f Δ=%.1f src=%@",
-                                                         i, debugHeightSource(at: i), l, rec.committed, d,
-                                                         String(describing: rec.source)),
-                                                  category: "Cache", subsystem: "Height")
-                        }
-                        #endif
                     }
                 }
                 storeFilled += 1
@@ -667,8 +658,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                 // [H2 · 2026-11-28 可见兜底] 常量兜底保留，但必须计数 + 打日志（不许静默）。
                 if let sk = storeKey(at: i, width: width) { Self.probeStore(sk, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind) }
                 RowHeightStore.shared.noteFallback()
-                #if DEBUG
-                #endif
                 // 首次见到该内容键（连记忆都没有）才用类型化常量兜底。
                 // [2026-09-13 实测校准] 像素级量测（3× 截图）：胶囊**高度是 36.0pt**，
                 // 正常态项间距 10.3pt、异常态 16.3pt —— 差值 6.0pt 恰好是"兜底 44 与真实 36/40 之差"。
@@ -761,7 +750,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                 itemAttributes[i].frame.origin.y = ty
                 let oldH = itemAttributes[i].frame.height
                 itemAttributes[i].frame.size.height = table.heights[i]
-                HeightTableProbe.attrWrite[i] = (table.heights[i], "prepare", HeightTableProbe.tableGen)
                 ty += table.heights[i]
                 if i + 1 < table.count { ty += 6 }
             }
@@ -1027,10 +1015,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         let newH = preferredAttributes.size.height
         let delta = newH-oldH
 
-        // [Stage 1 · §6.3 A16] 原 `let estimateSrc = …` 声明在此处（**#if DEBUG 之外**），
-        // 而它唯一的消费者是下方 `#if DEBUG` 里的 `ScrollMetricsRecorder.record(src:)`
-        // ⇒ Release 构建里它是一次**纯浪费**的字典查表 + 字符串拼接。已随其消费者移入 `#if DEBUG`。
-
         // [NegMeasure 2026-09-10] 与 SelfSizingCell 的负测量闸门配对：PLAF 返回的
         // preferred 高度必须有限且非负才允许写 .measured。9-09 的 NaN 闸门只盖住了
         // setEntry 三个写入口，这里是**第四写入口**（直接字典赋值），曾放进过 -40
@@ -1238,7 +1222,7 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     // [2026-09-13 出入口统一·删除冗余实现] 此处原有 `updateCacheForSnapshot(oldIds:newIds:)`：
     // 与下方 `remapHeights(oldIds:newIds:)` 做**同一件事**（按 item 身份搬 index 条目），
-    // 而后者是其**严格超集**（额外搬 contentKeyByIndex / footerHugByIndex / metricsTagByIndex）。
+    // 而后者是其**严格超集**（额外搬 contentKeyByIndex / footerHugByIndex）。
     // 二者原本在 `applySnapshot` 里对**同一映射连跑两次**，前者结果被后者完全覆盖。
     // 按「一个功能一个出入口」删除本方法 —— 重映射只保留 `remapHeights` 一处。
 
@@ -1428,79 +1412,6 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     public var debugCachedHeightCount: Int { orderedItems.count }
 }
-
-// MARK: - In-memory scroll diagnostics ring buffer
-
-
-/// 滚动抖动分析器：**纯函数**，输入 = `ScrollMetricsRecorder` 落盘的 JSON 事件数组，
-/// 输出 = 发现项。让「抖」从肉眼判断变成可断言的结果 —— 取一次导出即可回归。
-///
-/// 判据全部来自本项目真实事故，只报**结构性异常**，不报正常流式增长：
-///  1. `flapping`    —— 同一 key 的高度被反复改成不同值（≥3 次且极差 >0.5pt）。
-///                      对应「同一块在滑动中被反复提交不同高度」。
-///  2. `aboveShift`  —— 视口**上方**的高度变化合计非零。解冻后 offset 是数值恢复的，
-///                      故上方变化会 1:1 平移可见内容（这是「整屏位移」的量化判据）。
-///  3. `liveShrink`  —— drag/decel 相位内发生高度**收缩**。增长属正常（流式），
-///                      收缩意味着手势中旧高帧被撤掉 ⇒ 内容在手势里跳动。
-///
-/// 不判「延后项被丢弃」：被丢弃的条目不会产生 flush 事件，导出里没有痕迹
-/// （该缺陷由 `applyDeferredHeights` 的条件本身保证，见其注释）。
-enum ScrollMetricsAnalyzer {
-    struct Finding {
-        let kind: String
-        let detail: String
-    }
-
-    static func analyze(events: [[String: Any]]) -> [Finding] {
-        var findings: [Finding] = []
-
-        // 1) 同一 key 反复改高
-        var heightsByKey: [String: [Double]] = [:]
-        for e in events {
-            guard let kind = e["kind"] as? String, kind == "inv" || kind == "flush",
-                  let b = e["b"] as? Double else { continue }
-            heightsByKey[(e["key"] as? String) ?? "?", default: []].append(b)
-        }
-        for (key, hs) in heightsByKey.sorted(by: { $0.key < $1.key }) where hs.count >= 3 {
-            let span = (hs.max() ?? 0) - (hs.min() ?? 0)
-            if span > 0.5 {
-                findings.append(Finding(
-                    kind: "flapping",
-                    detail: "key=\(key) 高度被改 \(hs.count) 次，极差 \(fmt(span))pt（\(fmt(hs.min() ?? 0))~\(fmt(hs.max() ?? 0))）"))
-            }
-        }
-
-        // 2) 视口上方变化合计
-        var aboveSum: Double = 0
-        for e in events {
-            guard let kind = e["kind"] as? String, kind == "inv" || kind == "flush",
-                  (e["pos"] as? String) == "above",
-                  let a = e["a"] as? Double, let b = e["b"] as? Double else { continue }
-            aboveSum += b - a
-        }
-        if abs(aboveSum) > 0.5 {
-            findings.append(Finding(
-                kind: "aboveShift",
-                detail: "视口上方高度变化合计 \(fmt(aboveSum))pt — 解冻后会 1:1 平移可见内容"))
-        }
-
-        // 3) 手势相位内的收缩
-        for e in events {
-            guard let kind = e["kind"] as? String, kind == "inv",
-                  let phase = e["note"] as? String, phase == "drag" || phase == "decel",
-                  let a = e["a"] as? Double, let b = e["b"] as? Double,
-                  a - b > 0.5 else { continue }
-            findings.append(Finding(
-                kind: "liveShrink",
-                detail: "\(phase) 中高度收缩 \(fmt(b - a))pt idx=\(e["idx"] ?? "?") key=\((e["key"] as? String) ?? "?")"))
-        }
-
-        return findings
-    }
-
-    private static func fmt(_ v: Double) -> String { String(format: "%.1f", v) }
-}
-
 
 // MARK: - [D] step6：原 MessageListLayout+H3.swift 的内容整体搬入（文件已删）
 //

@@ -361,13 +361,6 @@ struct MarkdownView: UIViewRepresentable {
     //   attrStringMemo 零散缓存已删除，不再维护多套。）
 
     func makeUIView(context: Context) -> MarkdownTextView {
-        #if DEBUG
-        // [Stage 2 · A1 收口·第三轮 补窗] SwiftUI 的**布局相**同样属于 view update 事务；
-        // 上轮机排除了 7 个嫌疑点后，这里是最可能的剩余落点（`onRendered` 就在本函数内触发）。
-        SwiftUIUpdatePhase.enter()
-        defer { SwiftUIUpdatePhase.exit() }
-        #endif
-
         let textView = MarkdownTextView()
         textView.suppressUsedRectTrim = isStreaming
         textView.delegate = context.coordinator
@@ -383,14 +376,6 @@ struct MarkdownView: UIViewRepresentable {
     }
 
     func updateUIView(_ textView: MarkdownTextView,context: Context) {
-        #if DEBUG
-        // [Stage 2 · A1 收口·第三轮] 本函数同样在 SwiftUI **update 事务内**被调用；
-        // 窗内的 `@Published` 写会指名报点（见 `SwiftUIUpdatePhase` 说明）。
-        SwiftUIUpdatePhase.enter()
-        defer { SwiftUIUpdatePhase.exit() }
-        #endif
-        // [PerfTrace 2026-09-08] 渲染路径计时（此前只给测量侧打点，渲染侧是空白）
-        let updateStart = CFAbsoluteTimeGetCurrent()
         context.coordinator.openURL = openURL
         textView.onTapBlank = onTapBlank
         textView.onCopyScreenshot = onCopyScreenshot
@@ -472,13 +457,6 @@ struct MarkdownView: UIViewRepresentable {
         let prevRenderedMarkdown = context.coordinator.lastMarkdown
         if !markdown.isEmpty, markdown.count < prevRenderedMarkdown.count,
            prevRenderedMarkdown.hasPrefix(markdown) {
-            let now = CACurrentMediaTime()
-            if now - context.coordinator.lastStaleLogAt > 1.0 {
-                context.coordinator.lastStaleLogAt = now
-                AppLogger.shared.warning(
-                    "[StaleRender] 拒绝更短的旧快照 mdCnt=\(markdown.count) lastCnt=\(prevRenderedMarkdown.count) blk=\(blockId?.uuidString.prefix(8) ?? "?") — 不覆盖已渲染的更长内容",
-                    category: "RenderProbe")
-            }
             return
         }
         guard markdown != context.coordinator.lastMarkdown || fontChanged
@@ -666,30 +644,6 @@ struct MarkdownView: UIViewRepresentable {
         let renderedBody = autoreleasepool {
             renderer.render(blocks: content.blocks)
         }
-        // [2026-09-09 渲染输入观测] 全量渲染路径的判凶观测。probe 只取**纯散文行**
-        //（完全不含语法符 *|`#~[]()>+-· 与数字的行）末 12 字做包含判定——
-        // 此前「过滤后比对」有两类系统性误报（20:19 日志 9 条 TAIL-MISS 全误报）：
-        // ① 数字在 markdown 侧被滤掉但渲染输出里还在（「按 17:45 确立」）；
-        // ② 行内代码渲染为 \u{200A}code\u{200A}（发丝空格包裹），普通空格匹配不上。
-        // 找不到纯散文行 → probe 置空跳过判凶（宁漏不误）。
-        var _probe = ""
-        var _mdTailLine = ""
-        let _syntaxChars = "*|`#~[]()>+-·0123456789"
-        for line in markdown.split(whereSeparator: { $0.isNewline }).reversed() {
-            let t = line.trimmingCharacters(in: .whitespaces)
-            if t.isEmpty { continue }
-            guard !t.contains(where: { _syntaxChars.contains($0) }) else { continue }
-            if t.count >= 6 {
-                _probe = String(t.suffix(12))
-                _mdTailLine = String(t.suffix(40))
-                break
-            }
-        }
-        let _tailHit = _probe.isEmpty || renderedBody.string.contains(_probe)
-        if !_tailHit {
-            AppLogger.shared.warning(
-                "[Render] TAIL-MISS block=\(blockId?.uuidString.prefix(8) ?? "?") mdCnt=\(markdown.count) attrCnt=\(renderedBody.length) — 渲染输出缺少 markdown 结尾（截短实锤）mdTail=\"\(_mdTailLine)\" probe=\"\(_probe)\"", category: "MarkdownSTF")
-        }
         // 全量渲染落地 = storage 追平内容，脏标记清除。
         if _hasPlainSuffix {
             let mut = NSMutableAttributedString(attributedString: renderedBody)
@@ -798,11 +752,6 @@ struct MarkdownView: UIViewRepresentable {
                 textView.attributedText = attributed
             }
         }
-        // [Diag 修正 2026-09-14] 赋值后**同步**读一次存储长度。此前探针是在异步块里读
-        // `textStorage.length`，却与**同步捕获**的 `attrLen` 相比 ⇒ **两帧混读**，
-        // 会把"另一轮更新的结果"记成本轮的落差（12:34 那条 `storageLen=257 < attrLen=269`
-        // 有可能是这么来的）。改为同刻取值，`storageBehind` 才可信。
-        let storageLenAfterAssign = textView.textStorage.length
 
         if let revealRange = fadeRevealRange {
             context.coordinator.fadeTextView = textView
@@ -828,125 +777,11 @@ struct MarkdownView: UIViewRepresentable {
             path: fastPathTaken ? "fast-append" : "full-assign",
             isStreaming: isStreaming
         )
-        // [Diag 2026-09-13 截断定位 · 不影响功能，直接加不作询问] 每次渲染后量一遍几何。
-        // ⚠️ 关键：**必须量到 cell 的 frame**。上一版探针只量到 textView 的**内部容器**
-        //（那一层的高度永远等于内容高，所以"看起来没被裁"，看不出真凶）；
-        // 若 cellH 明显小于 tvContentH，即 **cell 裁掉了尾部文字**，而不是渲染没上屏。
-        // 降频：终态每次打；流式期只在滚动哨兵开启时打（避免刷屏）。
-        // [Diag 2026-09-13 截断定位] 每次渲染后**延到下一帧**（布局已完成）量四层：
-        // 存储 / 渲染 / cell 几何 / 字形可见范围。
-        // **流式期只在"异常"时打**（防刷屏）：异常 = `storageLen≠attrLen`、或 `cellH<tvContentH`、
-        // 或 `tailCut=1`。此前只打非流式帧 ⇒ **流式中途那一窗口完全没被记录**（正是唯一没量到的窗口）。
-        let mdCntSnap = markdown.count
-        // [F10] 前 40 字（去换行）：与测量侧 `[BlockH] … md=` 按内容对齐，不用再猜块归属。
-        let mdHeadSnap = String(markdown
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
-            .prefix(40))
-        let attrLenSnap = attributed.length
-        let streamSnap = isStreaming
-        let pathSnap = fastPathTaken ? "fast" : "full"
-        let blkSnap = blockId?.uuidString.prefix(8) ?? "?"
-        // 降频：非流式（含"流刚刚结束"那一帧）必打；流式期只在滚动哨兵开启时打。
-        DispatchQueue.main.async { [weak textView] in
-            guard let textView else { return }
-            var cellH: CGFloat = -1
-            var cellRef: SelfSizingCell?
-            var probeView: UIView? = textView
-            while let cur = probeView {
-                if let cell = cur as? SelfSizingCell { cellH = cell.frame.height; cellRef = cell; break }
-                probeView = cur.superview
-            }
-            let contentH = textView.contentSize.height
-            let lm = textView.layoutManager
-            let total = lm.numberOfGlyphs
-            // `glyphRange(forBoundingRect:in:)` 要的是 **textContainer 坐标**；此前直接传 view 的
-            // `bounds`（未扣 `textContainerInset`）⇒ 量到的是**超集**，数值偏乐观。
-            // 查询前先 `ensureLayout`，否则数值随布局时机飘。
-            let visEnd: Int
-            if total > 0, textView.bounds.height > 1 {
-                lm.ensureLayout(for: textView.textContainer)
-                let containerRect = textView.bounds.offsetBy(
-                    dx: -textView.textContainerInset.left,
-                    dy: -textView.textContainerInset.top)
-                visEnd = NSMaxRange(lm.glyphRange(forBoundingRect: containerRect, in: textView.textContainer))
-            } else {
-                visEnd = total
-            }
-            let tailCut = visEnd < total
-            let storageBehind = storageLenAfterAssign != attrLenSnap
-            // [F14] 判据改用「真正需要的排版高」= usedRect + 上下 inset，不再用 `contentSize`：
-            // 后者会跟着**陈旧的 frame** 走（实测同一块 contentSize=173.3 而 thatFits=154.0）。
-            let needH = lm.usedRect(for: textView.textContainer).height
-                + textView.textContainerInset.top + textView.textContainerInset.bottom
-            let cellTooShort = cellH > 0 && cellH < needH - 0.5
-            // [判据可信度 2026-09-14] 流式期"视图比内容晚一帧"是**正常**的（下一帧自然追上），
-            // 故 `tailCut` 只在**终态帧**参与异常判定；流式期只认下面三个更可靠的量。
-            // 教训：`tailCut` 在流式期大量为 1，却与用户看到的截断**无关**（真因是 `[StaleRender]`），
-            // 不收紧它就会持续把人往几何层引（本轮为此白追了好几轮）。
-            let clippedNow: Bool = {
-                guard let cell = cellRef else { return false }
-                // [F14] 比「内容末端」而不是 textView.frame（frame 会停在陈旧高度上）
-                return needH > cell.contentView.bounds.height + 0.5
-            }()
-            // [Stage 2 · 症状 2 · 假阳修正 2026-09-17 11:38] **只在"挂进 cell"（即真的会上屏）的
-            // 正文视图上判定。** 真机实证两条 `⚠BAD` 的 `cellH=-1.0`（向上找不到 `SelfSizingCell`）
-            // 且 `clipped=n/a`、`bad_?` ⇒ 它们是**离屏测量实例**（`coord.measureTextView` / 正在回收的
-            // 视图）。四个构成项里 `cellTooShort` 与 `clippedNow` 本来就带 cell 前置条件，
-            // **只有 `tailCut && !streamSnap` 没有** ⇒ 它在离屏实例上照样成立，于是报出"被裁"。
-            // 而离屏实例不上屏，"被裁"对它没有意义。⇒ `bad` 与 M20 的计数都要求 `attached`。
-            let attached = (cellRef != nil)
-            let bad = attached && (storageBehind || cellTooShort || clippedNow || (tailCut && !streamSnap))
-            // [Fix 2026-09-13 「尾行被裁」根治] 真机签名：`storageLen == attrLen`（内容完整、已上屏）
-            // 且 `cellShort=0`（cell 够高），**但 `tailCut=1`** —— 可见字形区间只覆盖到
-            // `visEnd=28/89`、`121/132`、`165/252` ⇒ **尾部字形没进 textView 自己的可见范围**。
-            // 即：内容与 cell 都对，**是 `MarkdownTextView` 自身高度没跟上内容**（cell 变高了，
-            // textView 的 frame/intrinsic 尺寸没同步）⇒ 末行被 textView 自己裁掉。
-            // 修法：内容完整却出现 tailCut 时，强制重算固有尺寸并排队布局，让末行回到可见区。
-            // （只在"内容完整"时触发 ⇒ 不会与正常的"流式期还没长完"混淆。）
-            // [Fix 2026-09-14 第二版·按排版结果直接定高（社区配套做法）]
-            // 真机签名：`glyphs == storageLen`（120/120、173/173）⇒ **全部字形都已排好**，
-            // 但 `visEnd` 恰好少一行（两次都是少 17 个字形），而 `tvFrameH == tvContentH`、`clipped=0`。
-            // ⇒ **尾部那一行被排到了 textView 自己的 `contentSize/bounds` 之外**（textView 高度落后一行）
-            // ⇒ 排完不画；而 cell 高度来自另一条路径（正确）⇒ 那个位置留下空白。
-            // 标准解法（同资料）：**不要信 `contentSize`，直接用排版结果（`usedRect + inset`）定高**。
-            // ⚠️ [2026-09-14 撤销 FIX3/FIX4] 这里曾用 `usedRect` 直接改写 textView 的 frame、并把
-            // 同一测量值写进该行高度条目。**那是错的，已撤销**，真机后果：
-            //   · 条件写成"只增不减"（`usedH > frame.height`）⇒ **跨 cell 复用时代代累积**，
-            //     textView 被撑到 495pt 而当前内容只需 28pt（真机 `tvFrameH=495.1 / tvContentH=28.0
-            //     / cellH=32.0 / clipped=1`），把高度体系搞乱；
-            //   · 在**诊断探针里**改几何，本身就是"打补丁"而不是"算准"。
-            // 结论：这块几何必须由**布局路径**（cell 的高度提交处）统一驱动，不能在探针里各改各的。
-            // 保留的两处修复是**有证据支持**的：① 关 `allowsNonContiguousLayout`（字形全排好，
-            // `glyphs == storageLen` 实证）；② 终态收敛（终态签名全绿实证）。
-            guard bad else { return }
-            // [Diag] 不依赖时机的**裁剪**判据：textView 的 frame 底边是否超出 cell 内容区底边。
-            // 这比 `visEnd`（依赖 textView.bounds，会受"布局还没跑"的时机影响）可靠得多：
-            // 若 `clipped=1` ⇒ 末行**确实**被 cell 裁掉（真病灶）；
-            // 若 `clipped=0` 而 `visEnd` 仍小 ⇒ 只是我量早了（测量假象，不该再当病灶修）。
-            var geomInfo = "clipped=n/a"
-            if let cell = cellRef {
-                // [Diag 2026-09-14] 补 `scroll=`：`streaming=1` 只表示"该块被判流式"，
-                // **不代表"用户正在滚动"**（`deferSelfSizing` 才代表）。
-                // 没有这个字段，就无法区分 cellShort 是"滚动期零测量导致的"还是"非滚动流式期也落后" ——
-                // 前者该冻渲染、后者该修流式高度链路，改错层会白做工。
-                let cv = cell.superview as? UICollectionView
-                let scrollTag = (cv?.isDragging ?? false) ? "drag"
-                    : ((cv?.isDecelerating ?? false) ? "decel" : "idle")
-                geomInfo = "clipped=\(clippedNow ? 1 : 0) scroll=\(scrollTag)"
-            }
-            // [Obs 2026-09-13] `cellShort=1` 且**内容已定型**（storage 完整）⇒ 该行的实测高度条目
-            // 陈旧（内容长了约一行、条目没跟着更新），末行被 cell 裁掉 =「少一行字」。
-            // ⚠️ 此处**只观测、不改几何**：曾在探针里调用 `clearCachedHeight()` /
-            // `invalidateHeight(at:)` / `invalidateLayout()`，那是"在诊断探针里改几何"（历史事故：
-            // 跨 cell 复用代代累积，textView 被撑到 495pt）—— 已删，几何只能由布局路径统一驱动。
-            // [2026-09-14 降噪] 此处原有 `[TruncL-FIX2] cellShort 观测（不改几何）…`（全天 188 行），
-            // 它与**紧随其后**的 `[TruncL]` 行完全重复（blk / cellH / contentH 三者都在那行里，
-            // 且那行还带 `cellShort=` 标志本身）⇒ 纯冗余，删除。
-            AppLogger.shared.warning(
-                "[TruncL]\(bad ? " ⚠BAD" : "") blk=\(blkSnap) storageLen=\(storageLenAfterAssign) attrLen=\(attrLenSnap) mdCnt=\(mdCntSnap) md=\(mdHeadSnap) need=\(String(format: "%.1f", needH)) tvContentH=\(String(format: "%.1f", contentH)) cellH=\(String(format: "%.1f", cellH)) path=\(pathSnap) streaming=\(streamSnap ? 1 : 0) glyphs=\(total) visEnd=\(visEnd) tailCut=\(tailCut ? 1 : 0) storageBehind=\(storageBehind ? 1 : 0) cellShort=\(cellTooShort ? 1 : 0) \(geomInfo)",
-                category: "RenderProbe")
-        }
+        // [2026-09-14 撤销 FIX3/FIX4 + 删除 `[TruncL]` 几何探针] 这里曾用 `usedRect` 直接改写
+        // textView 的 frame、并把同一测量值写进该行高度条目，**已撤销**：跨 cell 复用会把 frame
+        // 代代撑高（真机 textView 被撑到 495pt，而内容只需 28pt）；随后挂的 `[TruncL]` 判据
+        // （`storageBehind || cellTooShort || clippedNow || (tailCut && !streamSnap)`）同样只是观测。
+        // 结论：几何只能由布局路径（cell 高度提交处）统一驱动，不要在渲染路径/探针里各改各的。
         let storage = textView.textStorage
         let storageLen = storage.length
         if storageLen>0 {
@@ -984,7 +819,6 @@ struct MarkdownView: UIViewRepresentable {
         textView.setNeedsDisplay()
         textView.invalidateCellSizeIfChanged()
 
-        let attachStart = CFAbsoluteTimeGetCurrent()
         // refreshAttachViews enumeration. If a new attachment did appear
         let skipAttachUpdate = fastPathTaken && newAttachInTail == 0
         if skipAttachUpdate {
@@ -1000,10 +834,6 @@ struct MarkdownView: UIViewRepresentable {
                 textView.invalidateCellSizeIfChanged()
             }
         }
-        _ = (CFAbsoluteTimeGetCurrent()-attachStart)*1000
-        let updateElapsed = (CFAbsoluteTimeGetCurrent()-updateStart)*1000
-
-
         if textView.textContainer.size.height<CGFloat.greatestFiniteMagnitude {
             textView.textContainer.size.height = CGFloat.greatestFiniteMagnitude
         }
@@ -1093,13 +923,6 @@ struct MarkdownView: UIViewRepresentable {
 
     @available(iOS 16.0,*)
     func sizeThatFits(_ proposal: ProposedViewSize,uiView: MarkdownTextView,context: Context) -> CGSize? {
-        #if DEBUG
-        // [Stage 2 · A1 收口·第三轮 补窗] SwiftUI 的**布局相**同样属于 view update 事务；
-        // 上轮机排除了 7 个嫌疑点后，这里是最可能的剩余落点（`onRendered` 就在本函数内触发）。
-        SwiftUIUpdatePhase.enter()
-        defer { SwiftUIUpdatePhase.exit() }
-        #endif
-
         // [2026-09-12 测量宽度同源修复] SwiftUI 会在**不同的 pass** 里以不同宽度询问本视图：
         // ① 布局 pass：cell 宽 402（边界宽）；② 内容 pass：370（= 402 − 2×16 块内边距）；
         // ③ **理想尺寸 pass：宽度未指定**（`.fixedSize(vertical: true)` 会拿这次答案当高度钉死），
@@ -1451,7 +1274,7 @@ struct MarkdownView: UIViewRepresentable {
     private static let stfLogger = AppLogger(category: "MarkdownSTF")
 
     // [C2 · 2026-11-24] 此处原有 318 行 DEBUG 探针机器（M1/M2/M5/M6/M6b/M20/recordSTF/窗口观测）。
-    // 它们只在 `DiagnosticsGate`（哨兵或环境变量）打开时累加，且与 §10 的 RenderHealth 看同一批事实
+    // 它们只在诊断开关（哨兵或环境变量）打开时累加，且与 §10 的 RenderHealth 看同一批事实
     // ⇒ 整套删除。保留的是**行为性** DEBUG 块（SwiftUI 事务/动画等），那不是探针。
 
     final class Coordinator: NSObject,UITextViewDelegate {
@@ -1460,8 +1283,6 @@ struct MarkdownView: UIViewRepresentable {
         /// （`isStreaming` true→false 是入参变化，必然带来一次 `updateUIView`）。
         var lastWasStreaming: Bool?
         var lastMarkdown: String = ""
-        /// [StaleRender 限流] 上一次打印"拒绝更短的旧快照"的时间（1s 节流，防流式期刷屏）。
-        var lastStaleLogAt: CFTimeInterval = 0
         /// [FastAppend 限流] 上一次打印"增量路径未命中原因"的时间（2s 节流）。
         var lastFastAppendMissLogAt: CFTimeInterval = 0
         var lastRenderedContentHash: Int? = nil

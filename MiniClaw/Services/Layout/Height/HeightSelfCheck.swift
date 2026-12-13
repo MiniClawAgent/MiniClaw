@@ -67,17 +67,6 @@ enum HeightTableAsync {
             }
             lastHashes = p.hashes
             let buildMS = (CFAbsoluteTimeGetCurrent() - t0) * 1000
-            // [F49] 校验：patch 出的表必须与整表重建逐行一致
-            if HeightSelfCheck.verifyFullTable, canPatch {
-                var full = [CGFloat](repeating: 0, count: p.attrs.count)
-                for (i, a) in p.attrs.enumerated() {
-                    if let a, a.length > 0 {
-                        full[i] = HeightEngine.height(for: a, width: p.width, params: p.params)
-                    } else { full[i] = p.constants[i] }
-                }
-                let same = full == heights
-                AppLogger.shared.warn("[TableHashFull] same=\(same ? 1 : 0) reused=\(reused) measured=\(measuredN)", category: "Height")
-            }
             let table = HeightTable(ids: p.ids, heights: heights, spacing: 6)
             Task { @MainActor in
                 let p0 = CFAbsoluteTimeGetCurrent()
@@ -111,11 +100,6 @@ enum HeightTableAsync {
                         }
                     }
                 }
-                // [F31] key 唯一性检查：重复键会让「按 key 查行」命中错行
-                var seenKeys = Set<String>()
-                var dupKeys: [String] = []
-                for k in table.ids where !seenKeys.insert(k).inserted { dupKeys.append(k) }
-                AppLogger.shared.warn("[KeyDup] rows=\(table.count) uniqueKeys=\(seenKeys.count) dupCount=\(dupKeys.count) sample=\(dupKeys.prefix(3).map { String($0.prefix(12)) })", category: "Height")
                 // [F46] 发布只做两件事：更新 layout 的 itemAttributes + heightDeltaSincePrepare，
                 // 补偿只由 layout 的 invalidation context 给出（不再在布局外写 offset / 不再 Fix2）。
                 let preOff = cv?.contentOffset.y ?? -1
@@ -136,18 +120,6 @@ enum HeightTableAsync {
                     return
                 }
                 HeightSelfCheck.placeholderSkips = 0
-                // [F39] 行序/身份检查
-                if let oldT = oldTable {
-                    var diffIdx = -1
-                    let n = min(oldT.count, table.count)
-                    for i in 0..<n where oldT.ids[i] != table.ids[i] { diffIdx = i; break }
-                    if diffIdx == -1 && oldT.count != table.count { diffIdx = n }
-                    if cycle <= 3 || diffIdx >= 0 {
-                        let of3 = oldT.ids.prefix(3).map { String($0.prefix(10)) }
-                        let nf3 = table.ids.prefix(3).map { String($0.prefix(10)) }
-                        AppLogger.shared.warn("[Order] n=\(table.count) oldN=\(oldT.count) diffIdx=\(diffIdx)", category: "Height")
-                    }
-                }
                 HeightTableProbe.lastTable = table
                 if HeightSelfCheck.dumpCorpus, !HeightSelfCheck.corpusDumped, table.count == p.ids.count {
                     HeightSelfCheck.corpusDumped = true
@@ -192,11 +164,6 @@ enum HeightTableAsync {
 
 enum HeightSelfCheck {
 
-    // MARK: - [F18] 对照实验：A 同一块连测 10 次 / B 整表连建两遍
-
-    nonisolated(unsafe) private static var benchMarkdowns: [String] = []
-    nonisolated(unsafe) private static var benchWidth: CGFloat = 0
-    nonisolated(unsafe) private static var benchDone = false
     /// [F20] 最近一次建表的内容指纹（ids + markdown + width）。
     nonisolated(unsafe) private static var lastSignature: UInt64 = 0
     /// [F23] 冷启动时落盘表给出的首帧 total（-1 = 没装上）。
@@ -205,8 +172,6 @@ enum HeightSelfCheck {
     nonisolated(unsafe) static var publishCount = 0
     /// [F45-4] 连续跳过占位表的次数（上限 5，避免 attr 永远不来时死等）。
     nonisolated(unsafe) static var placeholderSkips = 0
-    /// [F49] 置 1 时，patch 建表会同时做一遍整表重建并比对（验收用，默认关）
-    nonisolated(unsafe) static var verifyFullTable = false
     /// [F51] 验收：publish 时把当前表导出成 corpus.json（{id,markdown,height,kind} + params 快照）
     nonisolated(unsafe) static var dumpCorpus = false
     nonisolated(unsafe) static var lastMarkdown: [String: String] = [:]
@@ -330,66 +295,9 @@ enum HeightSelfCheck {
         }
     }
 
-    /// 由 `run()` 记录最近一次的输入，供夹具在**静置后**调用 `runBench()`。
-    static func prepareBench(items: [MessageListItem], width: CGFloat,
-                             markdown: (MessageListItem) -> String?) {
-        benchWidth = width
-        benchMarkdowns = items.compactMap { markdown($0) }
-    }
-
-    @MainActor
-    static func runBench() {
-        guard !benchDone, !benchMarkdowns.isEmpty else { return }
-        benchDone = true
-        var params = HeightLayoutParams()
-        params.chrome = RowStyle.chrome(for: .assistantText)
-
-        // A：挑 attr 最长的文本块，同一份 attr 连测 10 次（每次 HeightEngine 内部新建栈）
-        var target: (md: String, attr: NSAttributedString)?
-        for m in benchMarkdowns {
-            let a = AttributedStringFactory.build(markdown: m)
-            guard a.length > 300 else { continue }
-            if target == nil || a.length > target!.attr.length { target = (m, a) }
-        }
-        if let t = target {
-            AppLogger.shared.warn("[Rep] start len=\(t.attr.length) width=\(Int(benchWidth))", category: "Height")
-            for n in 1...10 {
-                let t0 = CFAbsoluteTimeGetCurrent()
-                _ = HeightEngine.height(for: t.attr, width: benchWidth, params: params)
-                AppLogger.shared.warn(String(format: "[Rep] n=%d ms=%.1f", n, (CFAbsoluteTimeGetCurrent() - t0) * 1000), category: "Height")
-            }
-        } else {
-            AppLogger.shared.warn("[Rep] 没有 >300 字的块，跳过", category: "Height")
-        }
-
-        // B：整表连建两遍（每遍都重建 attr，与真实建表一致）
-        for pass in 1...2 {
-            let t0 = CFAbsoluteTimeGetCurrent()
-            for m in benchMarkdowns where !m.isEmpty {
-                _ = HeightEngine.height(for: AttributedStringFactory.build(markdown: m),
-                                        width: benchWidth, params: params)
-            }
-            AppLogger.shared.warn(String(format: "[Pass] pass=%d total=%.1f", pass, (CFAbsoluteTimeGetCurrent() - t0) * 1000), category: "Height")
-        }
-    }
-
     /// [F21] 稳定行键（与 RowHeightStore.preload 的键格式一致：≤3 段）。
     static func rowKey(_ item: MessageListItem) -> String {
         HeightKeyGen.text(for: item)
-    }
-
-    /// [F10] 明细用的短标签：块短 id + 原文前 40 字（去换行），与渲染侧 `[TruncL] … md=` 对齐。
-    static func debugLabel(_ item: MessageListItem, _ md: String) -> (blk: String, md: String) {
-        let blk: String
-        switch item {
-        case .assistantBlock(_, let bid): blk = String(bid.uuidString.prefix(8))
-        case .wholeMessage(let mid):      blk = "w" + String(mid.uuidString.prefix(7))
-        default:                          blk = "-"
-        }
-        let oneLine = md.replacingOccurrences(of: "\n", with: " ")
-                        .replacingOccurrences(of: "\r", with: " ")
-                        .replacingOccurrences(of: "\t", with: " ")
-        return (blk, String(oneLine.prefix(40)))
     }
 
     nonisolated(unsafe) static var forceRebuild = false
@@ -410,38 +318,11 @@ enum HeightSelfCheck {
             return
         }
 
-        var measured = 0
-        var withActual = 0
-        var noMarkdown = 0
-        var maxDelta: CGFloat = 0
         var params = HeightLayoutParams()
         params.chrome = RowStyle.chrome(for: .assistantText)
 
-        // [F19] 异步建表模式下默认关闭逐块自检（它同样在主线程全量测量，会占掉帧预算）。
-        let perItemProbe = false
-        for item in items where perItemProbe {
-            if measured >= maxSamples { break }
-            guard let md = markdown(item) else { noMarkdown += 1; continue }
-            let attr = AttributedStringFactory.build(markdown: md)
-            guard attr.length > 0 else { noMarkdown += 1; continue }
-            let built = HeightEngine.height(for: attr, width: width, params: params,
-                                            debug: debugLabel(item, md))
-            measured += 1
-            if let real = actual(item) {
-                withActual += 1
-                let d = abs(built - real)
-                maxDelta = max(maxDelta, d)
-                AppLogger.shared.warn(String(format: "[SelfCheck] built=%.1f actual=%.1f Δ=%.1f len=%d",
-                                              built, real, d, attr.length), category: "Height")
-            } else if measured <= 3 {
-                AppLogger.shared.warn(String(format: "[SelfCheck] built=%.1f (no actual) len=%d",
-                                              built, attr.length), category: "Height")
-            }
-        }
-
         // [F1] 整表：b/w 走 工厂+引擎，h/f 用常量，其余 0
         // statusRow 基线：caption1 行高 + 上下各 4pt（HStack 无多余 padding）
-        prepareBench(items: items, width: width, markdown: markdown)
         let statusRowH = ceil(UIFont.preferredFont(forTextStyle: .caption1).lineHeight) + 8
         // [F20] 内容指纹：ids + markdown + width 不变就**不重建表**（否则 publish→invalidate→prepare→request 会自激）
         var sig: UInt64 = 1469598103934665603
@@ -585,8 +466,5 @@ enum HeightSelfCheck {
         }
         HeightTableAsync.request(ids: ids, attrs: attrs, constants: constants, width: width,
                                  params: params, hashes: hashes)
-
-        AppLogger.shared.warn("[SelfCheck] done measured=\(measured) noMarkdown=\(noMarkdown) withActual=\(withActual) maxΔ=\(String(format: "%.1f", maxDelta))",
-                              category: "Height")
     }
 }

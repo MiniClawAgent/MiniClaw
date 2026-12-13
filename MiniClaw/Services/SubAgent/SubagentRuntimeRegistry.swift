@@ -203,9 +203,6 @@ final class SubagentRuntimeRegistry: @unchecked Sendable {
             self.lock.lock()
             self.store = recovered
             self.lock.unlock()
-            #if DEBUG
-            Task { @MainActor in MainThreadStallProbe.mark("registryRebuilt") }
-            #endif
         }
     }
 
