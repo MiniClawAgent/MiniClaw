@@ -172,7 +172,6 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     /// 同步行顺序（快照变化时由 Coordinator 在 apply 之前调用）。
     public func setOrder(_ items: [MessageListItem]) {
-        rowYPass = 0; rowYGen += 1   // [H4 RowY] 换行集合 ⇒ 新的一代，重新给 3 帧额度
         orderedItems = items
         // [D · 8b] setOrder 已由 orderedItems 承担
     }
@@ -503,8 +502,6 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     /// [H2 · 2026-11-28] 上一帧 contentSize，用于只在变化时打快照。
     private var lastLoggedContentSize: CGFloat = -1
-    private var rowYPass = 0   // [H4 RowY] 前 3 帧逐行记录
-    private var rowYGen = 0    // [H4 RowY] 代数：每次 setOrder 重置 +1
 
     /// [H4 RowY] 稳定短哈希（FNV-1a 32bit → 8 hex），用于跨帧识别同一行。
     /// 不用 Swift Hasher：它是进程随机种子，跨启动不可比。
@@ -617,22 +614,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                         #endif
                     }
                 }
-                #if DEBUG
-                // [S3 · RowCmp] 前 3 行并排看四个值：判 "Δ≈−4 是 chrome 被吃" 还是 "旧值"
-                if i < 3 {
-                    let chrome: CGFloat = {
-                        if let it = rowItem(at: i), case .assistantBlock = it {
-                            return RowStyle.chrome(for: .assistantText)
-                        }
-                        return 0
-                    }()
-                    AppLogger.shared.info(String(format: "[RowCmp] row=%d legacyH=%.1f storeH=%.1f chrome=%.1f Δ=%.1f src=%@",
-                                                 i, legacyHeight ?? -1, rec.committed, chrome,
-                                                 rec.committed - (legacyHeight ?? 0),
-                                                 String(describing: rec.source)),
-                                          category: "Cache", subsystem: "Height")
-                }
-                #endif
                 storeFilled += 1
                 if rec.source == .engine {
                     storeEngine += 1
@@ -665,8 +646,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                 if let sk = storeKey(at: i, width: width) { Self.probeStore(sk, width: width, ms: &storeReadMS, engine: &storeEngine, mirror: &storeMirror, byKind: &engineByKind) }
                 RowHeightStore.shared.noteFallback()
                 #if DEBUG
-                AppLogger.shared.info("[HeightFallback] idx=\(i) key=\(key ?? "-") — 无条目、无 memo，用类型常量",
-                                      category: "Cache", subsystem: "Height")
                 #endif
                 // 首次见到该内容键（连记忆都没有）才用类型化常量兜底。
                 // [2026-09-13 实测校准] 像素级量测（3× 截图）：胶囊**高度是 36.0pt**，
@@ -687,23 +666,6 @@ public final class MessageListLayout: UICollectionViewLayout {
             }
             attrs.frame = CGRect(x: 0,y: y,width: width,height: h)
             itemAttributes.append(attrs)
-            // [H4 RowY] 前 3 帧逐行记录（观测，不改行为）
-            #if DEBUG
-            let kpRaw = String((key ?? "-").prefix(2))
-            let kp = kpRaw.hasSuffix(":") ? String(kpRaw.dropLast()) : kpRaw
-            // 前 3 帧记全部；3~19 帧只"盯" footer（今日两轮 L2 都指向 f:）
-            if (rowYPass < 3 || (rowYPass < 20 && kp == "f:")), let k = key, !k.isEmpty {
-                let srcTag: String = {
-                    if usedFallback { return "fallback" }
-                    if let kk = storeKey(at: i, width: width),
-                       RowHeightStore.shared.sourceOf(key: kk) == .engine { return "engine" }
-                    return "mirror"
-                }()
-                AppLogger.shared.info(
-                    "[RowY] gen=\(rowYGen) frame=\(rowYPass) rows=\(itemCount) idx=\(i) kind=\(kp) mid=\(Self.keyPart(k,1)) bid=\(Self.keyPart(k,2)) left=\(Self.keyTail(k)) hkey=\(kp):\(Self.fnv8(k + "@\(Int(width))")) y=\(Int(attrs.frame.minY)) h=\(Int(h)) src=\(srcTag)",
-                    category: "Cache", subsystem: "Height")
-            }
-            #endif
             y += h
             // Suppress the inter-cell spacing when the NEXT
             let isLast = (i+1 == itemCount)
@@ -757,42 +719,10 @@ public final class MessageListLayout: UICollectionViewLayout {
             )
         }
         #endif
-        if rowYPass < 20 { rowYPass += 1 }
         // [H2] 布局快照：contentSize + 帧哈希（仅变化时打一行），用于"读切换前后布局不变"的对比。
         AppLogger.shared.info(String(format: "[StoreDiff] sum=%.1f n=%d rows=%d avg=%.2f",
                                      diffSum, diffN, storeItems, diffN > 0 ? diffSum / Double(diffN) : 0),
                               category: "Cache", subsystem: "Height")
-        if abs(totalHeight - lastLoggedContentSize) > 0.01 {
-            var h: UInt64 = 0xcbf29ce484222325
-            for i in 0..<min(itemAttributes.count, 64) {
-                let y = Int(itemAttributes[i].frame.minY.rounded())
-                h = (h ^ UInt64(bitPattern: Int64(y))) &* 0x100000001b3
-            }
-            lastLoggedContentSize = totalHeight
-            lastLoggedFrameHash = h
-            let kindStr = ["b", "h", "f", "t", "a", "o"].map { "\($0)=\(engineByKind[$0] ?? 0)" }.joined(separator: " ")
-            // [D1 · cs 对账] 证明 cs 到底等于什么：cs vs Σ行高，差值与行数同时打出
-            var sumRowsH: CGFloat = 0
-            for a in itemAttributes { sumRowsH += a.frame.height }
-            AppLogger.shared.info(
-                String(format: "[CsBreakdown] cs=%.1f sumRows=%.1f rows=%d implied=%.1f",
-                       totalHeight, sumRowsH, itemAttributes.count, totalHeight - sumRowsH),
-                category: "Cache", subsystem: "Height")
-            AppLogger.shared.info(
-                "[HeightTotal] rows=\(itemAttributes.count) " +
-                ["b","h","f","t","w","a","o"].map { "\($0)=\(totalByKind[$0] ?? 0)" }.joined(separator: " "),
-                category: "Cache", subsystem: "Height")
-            AppLogger.shared.info(String(format: "[HeightStore] items=%d engine=%d mirror=%d missing=%d ms=%.2f path=%@ byKind: %@",
-                                         storeItems, storeEngine, storeMirror,
-                                         max(0, storeItems - storeEngine - storeMirror),
-                                         storeReadMS, "store", kindStr),
-                                  category: "Cache", subsystem: "Height")
-            AppLogger.shared.info(String(format: "[HeightLayout] cs=%.1f frames=%04x n=%d read=%@",
-                                         totalHeight, UInt16(truncatingIfNeeded: h),
-                                         itemAttributes.count,
-                                         "store"),
-                                  category: "Cache", subsystem: "Height")
-        }
 
         // [C2 · 2026-11-24] 此处原有 RewriteP0 观测块（帧和/底部间隙/逐行采样）与影子对账。
         // 它们靠 `.p0-on` 哨兵开启；§10 的 RenderHealth 现在默认开启且看同一件事 ⇒ 整套删除。
