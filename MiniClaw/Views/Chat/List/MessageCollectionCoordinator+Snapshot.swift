@@ -314,6 +314,33 @@ extension MessageCollectionView.Coordinator {
             // 即使 identityUnchanged 也同步一次：开销是一次数组赋值，换来顺序永不过期。
             viewController?.messageListLayout?.setOrder(newRows)
             viewController?.messageListLayout?.markdownProvider = self
+            // [2026-12-13] Release 建表：不依赖 prepare 里的 provider 注入（那条在 Release 里没生效）。
+            // 快照应用完就把这一版行构建成表；applyPublishedTable 会在后台测量完成后贴表。
+            if let layout = viewController?.messageListLayout {
+                let w = max(1, (viewController?.collectionView?.bounds.width ?? 390) - 32)
+                let rows = newRows
+                AppLogger.shared.warn("[SnapBuild] rows=\(rows.count) w=\(w)", category: "Height")
+                HeightSelfCheck.run(
+                    items: rows,
+                    width: w,
+                    markdown: { item in
+                        switch item {
+                        case .assistantBlock(let mid, let bid): return self.markdown(messageID: mid, blockID: bid)
+                        case .wholeMessage(let mid):            return self.messageText(messageID: mid)
+                        default:                                return nil
+                        }
+                    },
+                    state: { item in
+                        guard case let .assistantBlock(mid, bid) = item else { return nil }
+                        return self.blockState(messageID: mid, blockID: bid)
+                    },
+                    keys: rows.map { HeightKeyGen.text(for: $0) },
+                    rebuild: { layout.invalidateLayout() },
+                    actual: { _ in nil }
+                )
+            }
+            // provider 是在 prepare 之后才挂上的：立刻请求一次布局，让建表在本帧跑起来。
+            viewController?.messageListLayout?.invalidateLayout()
 
             // ── 段 1：播种（唯一入口 `seedHeights`）───────────────────────────────
             if viewController?.messageListLayout != nil {

@@ -124,9 +124,7 @@ public final class MessageListLayout: UICollectionViewLayout {
 
     // [TODO-F] 与 orderedItems 一样是临时落在 layout 上的；F 阶段搬到 Coordinator/HeightBuilder
     weak var markdownProvider: MarkdownSource?
-    #if DEBUG
     private var hasRunSelfCheck = false
-    #endif
 
     private func rowItem(at index: Int) -> MessageListItem? {
         guard index >= 0, index < orderedItems.count else { return nil }
@@ -705,6 +703,34 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 属治标反噬，已撤回。真正的异常是 contentSize 偶发远大于内容高（1584 vs 544），
         // 见下方 [GiantRow] 探针定位。
         totalHeight = y
+        // [2026-12-14] 固定行常量单一来源：无论高度表是否可用，这些行都按屏上真实高度排，
+        // 不再依赖“表已发布”这个前提（表缺一帧就会露出 61/44/200 的估算空白）。
+        var fixedH = [CGFloat?](repeating: nil, count: itemAttributes.count)
+        for i in 0..<itemAttributes.count {
+            switch orderedItems[i] {
+            case .assistantHeader: fixedH[i] = 26
+            case .assistantFooter: fixedH[i] = 24
+            case .assistantBlock(let mid, let bid):
+                if let st = markdownProvider?.blockState(messageID: mid, blockID: bid) {
+                    if st.kind == "thinking" { fixedH[i] = 44 }
+                    else if st.kind == "other" { fixedH[i] = 0 }
+                }
+            default: break
+            }
+        }
+        var gaps = [CGFloat](repeating: 0, count: max(0, itemAttributes.count - 1))
+        for i in 0..<gaps.count {
+            gaps[i] = max(0, itemAttributes[i+1].frame.minY - itemAttributes[i].frame.maxY)
+        }
+        var yy: CGFloat = 0
+        for i in 0..<itemAttributes.count {
+            let h = fixedH[i] ?? itemAttributes[i].frame.height
+            itemAttributes[i].frame.origin.y = yy
+            itemAttributes[i].frame.size.height = h
+            yy += h
+            if i < gaps.count { yy += gaps[i] }
+        }
+        totalHeight = yy
         // [F2] 布局改用整表：覆盖每行 y 与 height
         #if DEBUG
         HeightTableProbe.collectionView = collectionView   // [F19] 异步建表发布后要失效的对象
@@ -745,7 +771,15 @@ public final class MessageListLayout: UICollectionViewLayout {
             totalHeight = lastBottom   // [F2] contentSize 与重排后的 y 对齐
             }
         }
-        #if DEBUG
+        // [2026-12-13] Release 也要建表：provider 挂在 Coordinator 上，而 Coordinator 就是
+        // collectionView 的 delegate；applySnapshot 时 layout 可能还没创建，这里兜底补挂。
+        if markdownProvider == nil {
+            markdownProvider = (collectionView?.delegate as? MarkdownSource)
+                ?? (collectionView?.dataSource as? MarkdownSource)
+            if HeightTableProbe.tableGen == 0 {
+                AppLogger.shared.warn("[Prep] provider=\(markdownProvider != nil) delegate=\(String(describing: collectionView?.delegate))", category: "Height")
+            }
+        }
         if let provider = markdownProvider {   // [F5] 每次 prepare 重建表（数量/宽度/内容变化都跟着变，先保正确性）
             hasRunSelfCheck = true
             HeightSelfCheck.run(
@@ -774,7 +808,6 @@ public final class MessageListLayout: UICollectionViewLayout {
                 }
             )
         }
-        #endif
         // [H2] 布局快照：contentSize + 帧哈希（仅变化时打一行），用于"读切换前后布局不变"的对比。
         AppLogger.shared.info(String(format: "[StoreDiff] sum=%.1f n=%d rows=%d avg=%.2f",
                                      diffSum, diffN, storeItems, diffN > 0 ? diffSum / Double(diffN) : 0),

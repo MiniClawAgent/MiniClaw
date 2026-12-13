@@ -6,10 +6,8 @@
 //  `actual` 允许为 nil（F 阶段才接布局缓存），此时仍要算出 built —— 否则验的东西被一起跳过。
 //
 
-#if DEBUG
 import UIKit
 
-#if DEBUG
 /// [F19] 异步建表：主线程只做快照，测量在后台串行队列；单飞 + dirty 合并。
 @MainActor
 enum HeightTableAsync {
@@ -191,7 +189,6 @@ enum HeightTableAsync {
         }
     }
 }
-#endif
 
 enum HeightSelfCheck {
 
@@ -489,12 +486,17 @@ enum HeightSelfCheck {
                 } else if let md = markdown(item) {
                     lastMarkdown[ids[ids.count-1]] = md
                     attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0)
-                } else { attrs.append(nil); constants.append(36); misses.append((ids.count-1, ids[ids.count-1], "b:")) }
+                } else {
+                    // 拿不到 markdown 也没有状态：工具/占位块，列表里是 EmptyView ⇒ 0 高。
+                    // （文本块有 markdown，会走上面的测量分支；真缺 markdown 的那一帧由
+                    //  签名变化触发下一轮重建，不会长期停在 0。）
+                    attrs.append(nil); constants.append(0); constKeys.insert(ids[ids.count-1])
+                }
             case .wholeMessage:
                 if let md = markdown(item), !md.isEmpty { lastMarkdown[ids[ids.count-1]] = md; attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
                 else { attrs.append(nil); constants.append(48); misses.append((ids.count-1, ids[ids.count-1], "w:")) }
             case .assistantHeader: attrs.append(nil); constants.append(26); constKeys.insert(ids[ids.count-1])
-            case .assistantFooter: attrs.append(nil); constants.append(30); constKeys.insert(ids[ids.count-1])
+            case .assistantFooter: attrs.append(nil); constants.append(24); constKeys.insert(ids[ids.count-1])
             default: attrs.append(nil); constants.append(0)
             }
         }
@@ -588,4 +590,3 @@ enum HeightSelfCheck {
                               category: "Height")
     }
 }
-#endif

@@ -545,6 +545,13 @@ extension MessageCollectionView {
 
         func configureCell(_ cell: SelfSizingCell,item: MessageListItem,indexPath: IndexPath) {
             guard let vm else { return }
+            // [2026-12-13] Release 也要有高度表：provider 可能在 applySnapshot 时还没挂上
+            // （那时 layout 尚未创建），在这里补挂一次并请求一次布局。
+            if let layout = viewController?.messageListLayout,
+               layout.markdownProvider == nil {
+                layout.markdownProvider = self
+                layout.invalidateLayout()
+            }
             cellConfigCount += 1
             if cellConfigCount == 1 {
                 firstCellConfigTime = CFAbsoluteTimeGetCurrent()
