@@ -247,6 +247,7 @@ class OpenAIProviderAdapter: LLMProviderAdapter, @unchecked Sendable {
                 copy.reasoningContent = nil
                 return copy
             }
+        AppLogger.shared.warn("[Provider] model=\(adjusted.model) base=\(config.endpointURL) fmt=\(effectiveFormat(for: request).rawValue)", category: "LLMClient", subsystem: "Adapter")
         let cc = ChatCompletionRequest(
             model: adjusted.model,
             messages: reqMessages,

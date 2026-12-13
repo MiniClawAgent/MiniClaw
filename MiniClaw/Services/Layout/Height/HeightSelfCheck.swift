@@ -138,9 +138,6 @@ enum HeightTableAsync {
                     return
                 }
                 HeightSelfCheck.placeholderSkips = 0
-                AppLogger.shared.warn(String(format: "[SizeAtomic] pre: cvH=%.1f total=%.1f gap=%.1f %@ off=%.1f",
-                    preCvH, preTotal, preCvH - preTotal,
-                    abs(preCvH - preTotal) < 0.5 ? "OK" : "BAD", preOff), category: "Height")
                 // [F39] 行序/身份检查
                 if let oldT = oldTable {
                     var diffIdx = -1
@@ -381,12 +378,7 @@ enum HeightSelfCheck {
 
     /// [F21] 稳定行键（与 RowHeightStore.preload 的键格式一致：≤3 段）。
     static func rowKey(_ item: MessageListItem) -> String {
-        switch item {
-        case .assistantBlock(let m, let b): return "b:\(m.uuidString):\(b.uuidString)"
-        case .wholeMessage(let m):          return "w:\(m.uuidString)"
-        case .assistantHeader(let m):       return "h:\(m.uuidString)"
-        case .assistantFooter(let m):       return "f:\(m.uuidString)"
-        }
+        HeightKeyGen.text(for: item)
     }
 
     /// [F10] 明细用的短标签：块短 id + 原文前 40 字（去换行），与渲染侧 `[TruncL] … md=` 对齐。
@@ -403,11 +395,15 @@ enum HeightSelfCheck {
         return (blk, String(oneLine.prefix(40)))
     }
 
+    nonisolated(unsafe) static var missTick = 0
+    nonisolated(unsafe) static var missPending = false
+
     @MainActor
     static func run(items: [MessageListItem],
                     width: CGFloat,
                     markdown: (MessageListItem) -> String?,
                     state: @escaping (MessageListItem) -> (kind: String, expanded: Bool)? = { _ in nil },
+                    rebuild: @escaping () -> Void = {},
                     actual: (MessageListItem) -> CGFloat?,
                     maxSamples: Int = 200) {
         guard width > 1 else {
@@ -478,6 +474,9 @@ enum HeightSelfCheck {
                 if st?.kind == "thinking", st?.expanded == false {
                     // 收起 = 胶囊（屏上 40pt，含上下间距）；不参与文本测量、不算 miss
                     attrs.append(nil); constants.append(40)
+                } else if st?.kind == "other" {
+                    // 工具/附件等无 markdown 的块：用常量，不算 miss
+                    attrs.append(nil); constants.append(36)
                 } else if let md = markdown(item) {
                     lastMarkdown[ids[ids.count-1]] = md
                     attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0)
@@ -492,11 +491,24 @@ enum HeightSelfCheck {
         }
         // [TableMiss] 有内容行拿不到 markdown：不许用 36/48 当最终高度发布，整表暂不发布。
         if !misses.isEmpty {
-            for m in misses.prefix(5) {
+            for m in misses.prefix(3) {
                 AppLogger.shared.warn("[TableMiss] idx=\(m.0) kind=\(m.2) id=\(m.1.prefix(24)) reason=markdown-nil", category: "Height")
             }
-            AppLogger.shared.warn("[TableMiss] total=\(misses.count) → 暂不发布，保持上一张表", category: "Height")
+            missPending = true
+            if missTick >= 5 {
+                AppLogger.shared.warn("[TableMissStuck] total=\(misses.count) ticks=\(missTick) → 停止重试", category: "Height")
+                missTick = 0; missPending = false
+                return
+            }
+            missTick += 1
+            let delay = 0.05 * pow(2.0, Double(missTick - 1))
+            AppLogger.shared.warn("[TableRetry] n=\(missTick) why=\(missTick <= 2 ? "attr-ready" : "timeout") delay=\(String(format: "%.2f", delay))", category: "Height")
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { rebuild() }
             return
+        }
+        if missPending {
+            AppLogger.shared.warn("[TableMissResolved] misses=0 afterTicks=\(missTick)", category: "Height")
+            missTick = 0; missPending = false
         }
         lastSignature = sig
 

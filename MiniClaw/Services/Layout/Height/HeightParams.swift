@@ -15,9 +15,16 @@ import CoreGraphics
 /// 键 = 稳定身份（UUID 组合）+ 宽度，**不含字符数/内容** ⇒ 播种、写入、prepare 三处同源、永不漂移。
 /// 仍是 String，所以 `item_heights` 持久化与 preload 不用改。
 enum HeightKeyGen {
+    /// 思考块的渲染形态来源（由 Coordinator 注入）；键里必须带展开态。
+    nonisolated(unsafe) static var blockStateProvider: ((UUID, UUID) -> (kind: String, expanded: Bool)?)?
+
     static func text(for item: MessageListItem) -> String {
         switch item {
-        case .assistantBlock(let m, let b): return "b:\(m.uuidString):\(b.uuidString)"
+        case .assistantBlock(let m, let b):
+            if let st = blockStateProvider?(m, b), st.kind == "thinking" {
+                return "b:\(m.uuidString):\(b.uuidString):e\(st.expanded ? 1 : 0)"
+            }
+            return "b:\(m.uuidString):\(b.uuidString)"
         case .assistantHeader(let m):       return "h:\(m.uuidString)"
         case .assistantFooter(let m):       return "f:\(m.uuidString)"
         case .wholeMessage(let m):          return "w:\(m.uuidString)"

@@ -20,10 +20,13 @@ protocol MarkdownSource: AnyObject {
     func markdown(messageID: UUID, blockID: UUID) -> String?
     /// 块的渲染形态（思考块需要知道收起/展开）；未知返回 nil。
     func blockState(messageID: UUID, blockID: UUID) -> (kind: String, expanded: Bool)?
+    /// 整条消息（用户气泡/整条消息行）的原文；拿不到返回 nil。
+    func messageText(messageID: UUID) -> String?
 }
 
 extension MarkdownSource {
     func blockState(messageID: UUID, blockID: UUID) -> (kind: String, expanded: Bool)? { nil }
+    func messageText(messageID: UUID) -> String? { nil }
 }
 
 /// 闭包适配器：让已有字典/模型即时满足协议，不必为此新建类型或改所有权。

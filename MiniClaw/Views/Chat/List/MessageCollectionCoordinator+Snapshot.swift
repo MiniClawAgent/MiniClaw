@@ -50,6 +50,9 @@ extension MessageCollectionView.Coordinator {
                     var blockIndex: [UUID: AssistantBlock] = [:]
                     for m in messages { for b in m.blocks { blockIndex[b.id] = b } }
                     self.blockIndex = blockIndex
+                    HeightKeyGen.blockStateProvider = { [weak self] mid, bid in
+                        self?.blockState(messageID: mid, blockID: bid)
+                    }
                     // [H2 · J0b] 非文本行兜底：每行必须有一条记录（engine/prewarm/estimated 皆可），
                     // missing=0 要成为结构保证，而不是靠运气。这里只写常量估计，不做测量。
                     for it in rows {
@@ -1673,9 +1676,17 @@ extension MessageCollectionView.Coordinator {
 
 @MainActor
 extension MessageCollectionView.Coordinator: MarkdownSource {
+    func messageText(messageID: UUID) -> String? {
+        let msgs: [RenderMessage] = snapshotMessages.isEmpty ? (vm?.messages ?? []) : snapshotMessages
+        guard let msg = msgs.first(where: { $0.id == messageID }) else { return nil }
+        let t = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    }
+
     func blockState(messageID: UUID, blockID: UUID) -> (kind: String, expanded: Bool)? {
         guard let blk = blockIndex[blockID] else { return nil }
-        return (blk.kind == .thinking ? "thinking" : "text", blk.isThinkingExpanded)
+        let kind: String = blk.kind == .thinking ? "thinking" : (blk.kind == .text ? "text" : "other")
+        return (kind, blk.isThinkingExpanded)
     }
 
     func markdown(messageID: UUID, blockID: UUID) -> String? {

@@ -707,13 +707,17 @@ public final class MessageListLayout: UICollectionViewLayout {
                 items: orderedItems,
                 width: (collectionView?.bounds.width ?? 390) - 32,   // cell 左右各 16pt padding
                 markdown: { item in
-                    guard case let .assistantBlock(mid, bid) = item else { return nil }
-                    return provider.markdown(messageID: mid, blockID: bid)
+                    switch item {
+                    case .assistantBlock(let mid, let bid): return provider.markdown(messageID: mid, blockID: bid)
+                    case .wholeMessage(let mid):            return provider.messageText(messageID: mid)
+                    default:                                return nil
+                    }
                 },
                 state: { item in
                     guard case let .assistantBlock(mid, bid) = item else { return nil }
                     return provider.blockState(messageID: mid, blockID: bid)
                 },
+                rebuild: { [weak self] in self?.collectionView?.setNeedsLayout() },
                 actual: { item in
                     guard let idx = orderedItems.firstIndex(of: item),
                           let attrs = collectionView?.layoutAttributesForItem(at: IndexPath(item: idx, section: 0))
