@@ -285,13 +285,8 @@ final class SQLiteStore: @unchecked Sendable {
             metrics_json TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_cmsg_session_seq ON conversation_messages(session_id, seq);
-        CREATE TABLE IF NOT EXISTS item_heights (
-            item_key TEXT NOT NULL,
-            width INTEGER NOT NULL,
-            height REAL NOT NULL,
-            updated_at REAL NOT NULL,
-            PRIMARY KEY (item_key, width)
-        );
+        -- [2026-12-14 会话页重写] 行高缓存整体退役：建库时直接清掉历史表，不再读写。
+        DROP TABLE IF EXISTS item_heights;
         """)
     }
 
@@ -344,16 +339,6 @@ final class SQLiteStore: @unchecked Sendable {
             _ = exec("DROP TABLE IF EXISTS height_cache")
         }
         return ok
-    }
-
-    // MARK: - 高度缓存 v2（[2026-11-21 阶段 2] 测量服务落盘）
-
-    /// [阶段 4/5] 清空 item 学习高度（口径变化时调用）。
-    func clearItemHeights() {
-        queue.sync {
-            openIfNeeded()
-            _ = exec("DELETE FROM item_heights")
-        }
     }
 
     // MARK: - 阶段 4：子代理会话镜像（conversations.kind='subagent'）
@@ -719,65 +704,6 @@ final class SQLiteStore: @unchecked Sendable {
         case "error": return "error"
         case "cancelled": return "stopped"
         default: return "completed"
-        }
-    }
-
-    /// [阶段 3] 批量保存 item 实测高度（按 contentKey + 宽度）。
-    func saveItemHeights(_ entries: [(key: String, width: Int, height: CGFloat)]) {
-        guard !entries.isEmpty else { return }
-        queue.sync {
-            openIfNeeded()
-            guard let db else { return }
-            guard exec("BEGIN TRANSACTION") else { return }
-            var ok = true
-            var stmt: OpaquePointer?
-            let sql = """
-            INSERT INTO item_heights (item_key, width, height, updated_at) VALUES (?,?,?,?)
-            ON CONFLICT(item_key, width) DO UPDATE SET height=excluded.height, updated_at=excluded.updated_at
-            """
-            if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) != SQLITE_OK { ok = false }
-            // [F23] 同键旧宽度的行一律删掉：宽度改过之后库里会一半 w375 一半 w343，
-            // 冷启动按宽度过滤永远拿不全（实测 60 行里只有 32 行是 w343）。
-            var delStmt: OpaquePointer?
-            let delSQL = "DELETE FROM item_heights WHERE item_key=? AND width!=?"
-            if ok, sqlite3_prepare_v2(db, delSQL, -1, &delStmt, nil) != SQLITE_OK { ok = false }
-            if ok {
-                let now = Date().timeIntervalSince1970
-                for e in entries {
-                    sqlite3_reset(delStmt)
-                    sqlite3_bind_text(delStmt, 1, utf8(e.key), -1, transient)
-                    sqlite3_bind_int64(delStmt, 2, Int64(e.width))
-                    _ = sqlite3_step(delStmt)
-                    sqlite3_reset(stmt)
-                    sqlite3_bind_text(stmt, 1, utf8(e.key), -1, transient)
-                    sqlite3_bind_int64(stmt, 2, Int64(e.width))
-                    sqlite3_bind_double(stmt, 3, Double(e.height))
-                    sqlite3_bind_double(stmt, 4, now)
-                    if sqlite3_step(stmt) != SQLITE_DONE { ok = false; break }
-                }
-            }
-            sqlite3_finalize(stmt)
-            sqlite3_finalize(delStmt)
-            if ok { _ = exec("COMMIT") } else { _ = exec("ROLLBACK") }
-        }
-    }
-
-    /// [阶段 3] 读取 item 高度（冷启动预载）。
-    func loadItemHeights() -> [(key: String, width: Int, height: CGFloat)] {
-        queue.sync {
-            openIfNeeded()
-            guard let db else { return [] }
-            var out: [(String, Int, CGFloat)] = []
-            var stmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db,
-                "SELECT item_key, width, height FROM item_heights ORDER BY updated_at DESC LIMIT 20000",
-                -1, &stmt, nil) == SQLITE_OK else { return [] }
-            defer { sqlite3_finalize(stmt) }
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                out.append((colText(stmt, 0), Int(sqlite3_column_int64(stmt, 1)),
-                            CGFloat(sqlite3_column_double(stmt, 2))))
-            }
-            return out.map { (key: $0.0, width: $0.1, height: $0.2) }
         }
     }
 
