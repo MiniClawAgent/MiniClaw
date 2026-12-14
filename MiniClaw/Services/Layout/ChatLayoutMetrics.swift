@@ -13,10 +13,11 @@ enum ChatLayoutMetrics {
     static let bubbleCornerRadius: CGFloat = 18
     static let textVerticalInset: CGFloat = 4
 
-    /// 固定行高（不参与文本测量，仍只在此处声明一次）。
-    static let thinkingRowHeight: CGFloat = 36
-    static let toolRowHeight: CGFloat = 36
-    static let footerRowHeight: CGFloat = 24
+    /// 指示器圆点直径 = 指示器行高（同一常量，不参与文本测量）。
+    static let indicatorSize: CGFloat = 36
+    static let indicatorSpacing: CGFloat = 6
+    /// 状态行固定高（不参与文本测量）。
+    static let statusRowHeight: CGFloat = 24
     /// 输入栏单行高度（悬浮条本身，不含外边距与安全区）。
     static let inputBarHeight: CGFloat = 53
 

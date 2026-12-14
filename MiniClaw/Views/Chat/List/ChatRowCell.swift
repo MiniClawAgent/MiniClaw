@@ -52,10 +52,10 @@ private final class ChatRowCanvas: UIView {
             drawUserBubble(rect, style: style)
         case .assistantText:
             textLayout?.draw(in: rect)
-        case .thinking:
-            drawCapsule(rect, text: "✨ 思考过程", fill: .secondarySystemFill)
-        case .tool(_, let success):
-            drawToolDot(rect, success: success)
+        case .indicators(let indicators):
+            drawIndicators(indicators, in: rect)
+        case .status(let status):
+            drawStatus(status, in: rect)
         }
     }
 
@@ -71,29 +71,120 @@ private final class ChatRowCanvas: UIView {
                                     width: width - 2 * paddingH, height: rect.height - 2 * paddingV))
     }
 
-    private func drawCapsule(_ rect: CGRect, text: String, fill: UIColor) {
-        let capsule = CGRect(x: 0, y: 0, width: min(rect.width, 160), height: rect.height)
-        let path = UIBezierPath(roundedRect: capsule, cornerRadius: capsule.height / 2)
-        fill.setFill()
-        path.fill()
-        (text as NSString).draw(
-            in: CGRect(x: 12, y: (capsule.height - 18) / 2, width: capsule.width - 24, height: 18),
-            withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold),
-                             .foregroundColor: UIColor.secondaryLabel])
+    /// 同一轮的指示器排在一行，超过 3 个折成 +N（沿用旧 UI 圆点簇口径）。
+    private func drawIndicators(_ indicators: [Indicator], in rect: CGRect) {
+        let size = ChatLayoutMetrics.indicatorSize
+        let spacing = ChatLayoutMetrics.indicatorSpacing
+        let visible = min(indicators.count, 3)
+        var x: CGFloat = 0
+        for index in 0..<visible {
+            drawDot(at: x, size: size, indicator: indicators[index])
+            x += size + spacing
+        }
+        let remaining = indicators.count - visible
+        if remaining > 0 {
+            drawDot(at: x, size: size, indicator: nil, badge: "+\(remaining)")
+        }
     }
 
-    private func drawToolDot(_ rect: CGRect, success: Bool) {
-        let side = ChatLayoutMetrics.toolRowHeight
-        let dot = CGRect(x: 0, y: 0, width: side, height: side)
+    private func drawDot(at x: CGFloat, size: CGFloat, indicator: Indicator?, badge: String? = nil) {
+        let dot = CGRect(x: x, y: 0, width: size, height: size)
         let path = UIBezierPath(ovalIn: dot)
         UIColor.secondarySystemBackground.setFill()
         path.fill()
-        (success ? UIColor.systemGreen : UIColor.systemOrange).setStroke()
+
+        let color: UIColor
+        let symbolName: String
+        switch indicator {
+        case .some(.thinking):
+            color = .systemGreen
+            symbolName = "wand.and.stars"
+        case .some(.tool(let name, let success)):
+            color = success ? .systemGreen : ChatLayoutMetrics.accentColor
+            symbolName = symbol(for: name)
+        case .none:
+            color = .secondaryLabel
+            symbolName = ""
+        }
+        color.setStroke()
         path.lineWidth = 1
         path.stroke()
-        let symbol = UIImage(systemName: "wrench.and.screwdriver",
-                             withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
-        symbol?.withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
+
+        if let badge {
+            (badge as NSString).draw(in: dot, withAttributes: [
+                .font: UIFont.systemFont(ofSize: 13, weight: .semibold),
+                .foregroundColor: UIColor.secondaryLabel,
+                .paragraphStyle: centeredParagraph()
+            ])
+            return
+        }
+        guard !symbolName.isEmpty,
+              let image = UIImage(systemName: symbolName,
+                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)) else { return }
+        image.withTintColor(color, renderingMode: .alwaysOriginal)
             .draw(in: dot.insetBy(dx: 10, dy: 10))
+    }
+
+    private func drawStatus(_ status: RowStatus, in rect: CGRect) {
+        let symbolName: String
+        let text: String
+        let color: UIColor
+        switch status.state {
+        case .responding:
+            symbolName = "arrow.triangle.2.circlepath"
+            text = String(localized: "replying")
+            color = .systemGreen
+        case .paused:
+            symbolName = "pause.circle.fill"
+            text = String(localized: "paused")
+            color = .systemOrange
+        case .completed:
+            symbolName = "checkmark.circle.fill"
+            text = String(localized: "completed")
+            color = .systemGreen
+        case .stopped:
+            symbolName = "stop.circle.fill"
+            text = String(localized: "stopped")
+            color = .systemOrange
+        case .interrupted:
+            symbolName = "exclamationmark.triangle.fill"
+            text = String(localized: "interrupted")
+            color = .systemRed
+        case .error(let message, _):
+            symbolName = "exclamationmark.triangle.fill"
+            text = String(message.prefix(60))
+            color = .systemRed
+        }
+
+        if let image = UIImage(systemName: symbolName,
+                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)) {
+            image.withTintColor(color, renderingMode: .alwaysOriginal)
+                .draw(in: CGRect(x: 0, y: (rect.height - 14) / 2, width: 14, height: 14))
+        }
+        var line = text
+        if let elapsed = status.elapsed, elapsed >= 1 { line += " · \(Int(elapsed.rounded()))s" }
+        if let speed = status.speed, speed > 0 { line += " · \(Int(speed.rounded()))tok/s" }
+        (line as NSString).draw(in: CGRect(x: 19, y: (rect.height - 16) / 2,
+                                           width: rect.width - 19, height: 16),
+                                withAttributes: [.font: UIFont.systemFont(ofSize: 12),
+                                                 .foregroundColor: UIColor.secondaryLabel])
+    }
+
+    private func symbol(for toolName: String) -> String {
+        let name = toolName.lowercased()
+        if name.contains("shell") || name.contains("terminal") { return "terminal" }
+        if name.contains("browser") { return "globe" }
+        if name.contains("image") || name.contains("vision") { return "photo" }
+        if name.contains("memory") { return "brain.head.profile" }
+        if name.contains("subagent") { return "person.2.fill" }
+        if name.contains("write") || name.contains("edit") { return "square.and.pencil" }
+        if name.contains("read") || name.contains("document") { return "doc.text" }
+        return "wrench.and.screwdriver"
+    }
+
+    private func centeredParagraph() -> NSParagraphStyle {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        return paragraph
     }
 }

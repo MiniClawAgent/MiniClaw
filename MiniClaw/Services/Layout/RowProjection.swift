@@ -6,12 +6,35 @@ enum RowRole: String, Equatable {
     case other
 }
 
+/// 一轮里的一个指示器：思考或工具。同一轮的多个指示器画在同一行。
+enum Indicator: Equatable {
+    case thinking(index: Int)
+    case tool(name: String, success: Bool)
+}
+
+/// 消息终态/运行态（状态行的唯一输入）。
+struct RowStatus: Equatable {
+    enum State: Equatable {
+        case responding
+        case paused
+        case completed
+        case stopped
+        case interrupted
+        case error(message: String, kind: String?)
+    }
+
+    let state: State
+    let elapsed: Double?
+    let speed: Double?
+}
+
 /// 行的种类。携带绘图所需的最小信息，不含任何布局/高度状态。
 enum RowKind: Equatable {
     case userText
     case assistantText
-    case thinking(index: Int)
-    case tool(name: String, success: Bool)
+    /// 同一轮的思考 + 工具指示器，合并成一行。
+    case indicators([Indicator])
+    case status(RowStatus)
 }
 
 /// 一行 = 一个稳定身份 + 一段内容。id 与内容无关的状态（展开、选中）一律不进这里。
@@ -45,6 +68,8 @@ struct RowSource: Equatable {
     let content: String
     let reasoning: [Reasoning]
     let tools: [Tool]
+    /// 仅助手消息有状态行。
+    let status: RowStatus?
 
     /// `ChatMessage` → 值类型快照的**唯一转换点**。
     static func make(from message: ChatMessage) -> RowSource {
@@ -58,8 +83,29 @@ struct RowSource: Equatable {
             tools: message.toolCalls.map {
                 Tool(id: $0.id, name: $0.name, success: $0.success,
                      position: $0.position, order: $0.timelineOrder)
-            }
+            },
+            status: message.role == .assistant ? status(of: message) : nil
         )
+    }
+
+    /// 状态判定的唯一规则（不把文案拼进正文）。
+    private static func status(of message: ChatMessage) -> RowStatus {
+        let state: RowStatus.State
+        if let error = message.errorText {
+            state = .error(message: error, kind: message.errorKind)
+        } else if message.isPaused {
+            state = .paused
+        } else if message.isStreaming {
+            state = .responding
+        } else if message.wasStopped == true {
+            state = .stopped
+        } else if message.wasInterrupted {
+            state = .interrupted
+        } else {
+            state = .completed
+        }
+        return RowStatus(state: state, elapsed: message.taskElapsedSeconds,
+                         speed: message.outputSpeedTPS)
     }
 }
 
@@ -91,47 +137,58 @@ enum RowProjection {
         return rows
     }
 
-    /// 正文按事件 `position` 切段，事件按 `timelineOrder` 交错插入；
-    /// 文本行 id = 消息 id + 起始字符偏移，事件行 id = 事件自身 id（两者都稳定）。
+    /// 正文按 `position` 切段；**同一 position（轮边界）的指示器合并成一行**，
+    /// 下一轮自然成为新的一行。指示器顺序取 `timelineOrder`。
     private static func assistantRows(_ source: RowSource) -> [Row] {
         struct Marker {
             let position: Int
             let order: Int
-            let row: Row
+            let indicator: Indicator
         }
 
         let count = source.content.count
         var markers: [Marker] = []
         for r in source.reasoning {
-            markers.append(Marker(
-                position: min(max(0, r.position), count), order: r.order,
-                row: Row(id: "thinking:\(r.id.uuidString)", messageID: source.id,
-                         role: .assistant, kind: .thinking(index: r.order), markdown: r.text)))
+            markers.append(Marker(position: min(max(0, r.position), count), order: r.order,
+                                 indicator: .thinking(index: r.order)))
         }
         for t in source.tools {
-            markers.append(Marker(
-                position: min(max(0, t.position), count), order: t.order,
-                row: Row(id: "tool:\(t.id.uuidString)", messageID: source.id,
-                         role: .assistant, kind: .tool(name: t.name, success: t.success),
-                         markdown: "")))
+            markers.append(Marker(position: min(max(0, t.position), count), order: t.order,
+                                 indicator: .tool(name: t.name, success: t.success)))
         }
-        markers.sort { ($0.order, $0.position) < ($1.order, $1.position) }
+        markers.sort { ($0.position, $0.order) < ($1.position, $1.order) }
+
+        // 轮边界 = position；同一轮的全部指示器进同一行（唯一分组口径）。
+        var groups: [(position: Int, indicators: [Indicator])] = []
+        for marker in markers {
+            if groups.last?.position == marker.position {
+                groups[groups.count - 1].indicators.append(marker.indicator)
+            } else {
+                groups.append((marker.position, [marker.indicator]))
+            }
+        }
 
         var rows: [Row] = []
         var cursor = 0
-        for marker in markers {
-            if marker.position > cursor {
+        for group in groups {
+            if group.position > cursor {
                 rows.append(textRow(source: source, start: cursor,
-                                    text: slice(source.content, from: cursor, to: marker.position),
+                                    text: slice(source.content, from: cursor, to: group.position),
                                     kind: .assistantText))
-                cursor = marker.position
+                cursor = group.position
             }
-            rows.append(marker.row)
+            rows.append(Row(id: "\(source.id.uuidString):\(group.position):indicators",
+                            messageID: source.id, role: .assistant,
+                            kind: .indicators(group.indicators), markdown: ""))
         }
         if cursor < count {
             rows.append(textRow(source: source, start: cursor,
                                 text: slice(source.content, from: cursor, to: count),
                                 kind: .assistantText))
+        }
+        if let status = source.status {
+            rows.append(Row(id: "\(source.id.uuidString):status", messageID: source.id,
+                            role: .assistant, kind: .status(status), markdown: ""))
         }
         return rows
     }
