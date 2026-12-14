@@ -397,6 +397,8 @@ public final class MessageListLayout: UICollectionViewLayout {
     /// 补偿只由 invalidation context 给出一处；锚点按 **key** 对齐并夹在 [minOffset, maxOffset]。
     @discardableResult
     func applyPublishedTable(_ table: HeightTable, old: HeightTable?) -> CGFloat {
+        // [2026-12-14 · 单一权威 = cell] 表不再改布局，只由 HeightSelfCheck 落盘/诊断。
+        return 0
         guard itemAttributes.count == table.count else { return 0 }
         guard let cv = collectionView else { invalidateLayout(); return 0 }
         let offBefore = cv.contentOffset.y
@@ -692,86 +694,22 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 见下方 [GiantRow] 探针定位。
         totalHeight = y
         // [2026-12-14] 固定行常量单一来源：无论高度表是否可用，这些行都按屏上真实高度排，
-        // 不再依赖“表已发布”这个前提（表缺一帧就会露出 61/44/200 的估算空白）。
-        var fixedH = [CGFloat?](repeating: nil, count: itemAttributes.count)
-        for i in 0..<itemAttributes.count {
-            switch orderedItems[i] {
-            case .assistantHeader(let mid):
-                fixedH[i] = (markdownProvider?.headerHasTools(messageID: mid) ?? false) ? 66 : 26
-            case .assistantFooter: fixedH[i] = 24
-            case .assistantBlock(let mid, let bid):
-                if let st = markdownProvider?.blockState(messageID: mid, blockID: bid) {
-                    if st.kind == "thinking" { fixedH[i] = 36 }
-                    else if st.kind == "other" { fixedH[i] = 0 }
-                }
-            default: break
-            }
-        }
-        var gaps = [CGFloat](repeating: 0, count: max(0, itemAttributes.count - 1))
-        for i in 0..<gaps.count {
-            gaps[i] = max(0, itemAttributes[i+1].frame.minY - itemAttributes[i].frame.maxY)
-        }
+        // [2026-12-14 · 单一权威 = cell]
+        // 布局只负责「按当前帧高度堆叠 + 6pt 行距」，高度全部由 cell 自报（PLAF）。
+        // 表不再参与排版，只保留落盘/诊断用途。
+        let visible = (0..<itemAttributes.count).filter { itemAttributes[$0].frame.size.height > 0.5 }
         var yy: CGFloat = 0
-        for i in 0..<itemAttributes.count {
-            // 流式行只认 cell 实测；其余行用固定值或原高度。
-            let h = fixedH[i] ?? itemAttributes[i].frame.height
+        for (k, i) in visible.enumerated() {
             itemAttributes[i].frame.origin.y = yy
-            itemAttributes[i].frame.size.height = h
-            guard h > 0.5 else { continue }   // 0 高行（工具占位）不占行距
-            yy += h
-            if i + 1 < itemAttributes.count {
-                let nextH = fixedH[i+1] ?? itemAttributes[i+1].frame.height
-                if nextH > 0.5 { yy += 6 }   // 统一 6pt 行距（不再依赖旧帧差值）
-            }
+            yy += itemAttributes[i].frame.size.height
+            if k < visible.count - 1 { yy += itemSpacing }   // 只在可见行之间加行距
         }
         totalHeight = yy
-        // [F2] 布局改用整表：覆盖每行 y 与 height
-        #if DEBUG
-        HeightTableProbe.collectionView = collectionView   // [F19] 异步建表发布后要失效的对象
-        #endif
-        if let table = HeightTableProbe.lastTable, table.count == itemAttributes.count {
-            // [TableKeyMismatch] 贴表必须按 key 对齐，数量相等不算“对得上”。
-            var badIdx: Int? = nil
-            var wantKey = "", gotKey = ""
-            for i in 0..<itemAttributes.count {
-                let want = contentKey(at: i) ?? HeightKeyGen.text(for: orderedItems[i])
-                // 键可能带后缀（:字符数/f13.0 等）；身份段（kind:uuid[:uuid]）必须完全一致。
-                func ident(_ k: String) -> String {
-                    let parts = k.split(separator: ":")
-                    var out: [String] = parts.first.map(String.init).map { [$0] } ?? []
-                    for p in parts.dropFirst() where p.count == 36 { out.append(String(p)) }
-                    return out.joined(separator: ":")
-                }
-                if ident(table.ids[i]) != ident(want) { badIdx = i; wantKey = want; gotKey = table.ids[i]; break }
-            }
-            if let bi = badIdx {
-                #if DEBUG
-                AppLogger.shared.warn("[TableKeyMismatch] idx=\(bi) want=\(wantKey.prefix(40)) got=\(gotKey.prefix(40)) — 丢弃该表", category: "Height")
-                HeightSelfCheck.forceRebuild = true
-                #endif
-            } else {
-            var ty: CGFloat = 0
-            for i in 0..<itemAttributes.count {
-                itemAttributes[i].frame.origin.y = ty
-                let oldH = itemAttributes[i].frame.height
-                itemAttributes[i].frame.size.height = table.heights[i]
-                ty += table.heights[i]
-                if i + 1 < table.count, table.heights[i] > 0.5, table.heights[i+1] > 0.5 { ty += 6 }
-            }
-            var sumH: CGFloat = 0
-            for i in 0..<itemAttributes.count { sumH += itemAttributes[i].frame.size.height }
-            let lastBottom = itemAttributes.last.map { $0.frame.maxY } ?? 0
-            totalHeight = lastBottom   // [F2] contentSize 与重排后的 y 对齐
-            }
-        }
         // [2026-12-13] Release 也要建表：provider 挂在 Coordinator 上，而 Coordinator 就是
         // collectionView 的 delegate；applySnapshot 时 layout 可能还没创建，这里兜底补挂。
         if markdownProvider == nil {
             markdownProvider = (collectionView?.delegate as? MarkdownSource)
                 ?? (collectionView?.dataSource as? MarkdownSource)
-            if HeightTableProbe.tableGen == 0 {
-                AppLogger.shared.warn("[Prep] provider=\(markdownProvider != nil) delegate=\(String(describing: collectionView?.delegate))", category: "Height")
-            }
         }
         if let provider = markdownProvider {   // [F5] 每次 prepare 重建表（数量/宽度/内容变化都跟着变，先保正确性）
             hasRunSelfCheck = true
@@ -936,17 +874,10 @@ public final class MessageListLayout: UICollectionViewLayout {
         forPreferredLayoutAttributes preferredAttributes: UICollectionViewLayoutAttributes,
         withOriginalAttributes originalAttributes: UICollectionViewLayoutAttributes
     ) -> Bool {
+        // [2026-12-14 · 单一权威 = cell] 高度一律接受 cell 的自报值；表不参与。
         let index = preferredAttributes.indexPath.item
-        // [2026-12-14 · 单一权威] 高度只认表。cell 的 preferred 高度一律拒绝；
-        // 它只是“举报”：比表高 >1 时触发一次去抖重建，由表重新量后再排版。
-        if let table = HeightTableProbe.lastTable, index < table.count {
-            let cellH = preferredAttributes.size.height
-            let tableH = table.heights[index]
-            if cellH > tableH + 1 {
-                requestTableRebuild(reason: "cell-grow")
-            }
-        }
-        return false
+        _ = index
+        return true
         let prefH = preferredAttributes.size.height
         let origH = originalAttributes.size.height
 
