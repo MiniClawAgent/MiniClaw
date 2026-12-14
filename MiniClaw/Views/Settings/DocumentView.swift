@@ -2,7 +2,7 @@ import SwiftUI
 import MiniClawKit
 
 /// 通用文档展示页：从 App Bundle 的 `AboutDocs/` 目录读取指定 .md 文件，
-/// 用统一 Markdown 渲染入口 `MarkdownSurface`（cmark 管线）渲染为可读文档。用于「关于 MiniClaw / 用户使用协议 / 用户隐私政策」等。
+/// [2026-12-14] 渲染栈已整体重写，这里先用纯文本展示，等新渲染接入后再替换。用于「关于 MiniClaw / 用户使用协议 / 用户隐私政策」等。
 /// 注意：这些文档是开发者与用户的协议内容，不开放插件更改（不走 rule 插件体系）。
 struct DocumentView: View {
     let filename: String
@@ -23,7 +23,10 @@ struct DocumentView: View {
                 }
             } else {
                 ScrollView {
-                    MarkdownSurface(markdown: content)
+                    Text(content)
+                        .font(.callout)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                 }

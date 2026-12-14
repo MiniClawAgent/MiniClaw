@@ -318,8 +318,6 @@ public final class AssistantBlock: Identifiable,ObservableObject {
     /// 消费方全部通过**直接属性读**获取值（`AssistantBlockView:686-687`、`Snapshot:519/:753`、
     /// `Heights:366` 等），不依赖 `@Published` 触发。
     /// 同类先例：`contentUpdateSeq`（`:161`）与 `cachedAttrFingerprint`（`:211`）同为非 `@Published`。
-    public var cachedMarkdown: MarkdownContent?
-    public var cachedAttributedString: NSAttributedString?
     /// [2026-09-09 截短锁死修复] 上面缓存对应的内容指纹（写入时
     /// `ContentFingerprint.of(content)`，非 @Published——纯内部簿记，不驱动 UI）。
     /// 采用方（MarkdownView prebuilt
@@ -327,7 +325,6 @@ public final class AssistantBlock: Identifiable,ObservableObject {
     /// 「缓存是否对应当前内容」。无此校验时，流式中工具挂载让块提前被当终态
     /// 回写的**缺尾包中间态**会被 prebuilt 路径永久锁死（正文显示截短且
     /// 滑动/复用均不恢复，真机 IMG_4605）。
-    public var cachedAttrFingerprint: Int?
     public var toolUseId: String?
     public var toolInputArgs: String?
     /// 全局时间线序号:流式插入/终态排序用它保持「思考→工具→正文」的真实发生顺序。
@@ -476,126 +473,6 @@ public final class RenderMessage: Identifiable,ObservableObject {
 // errorMessage，与 C 侧 `MiniClawiSHBootState` 对齐）—— 语义更全、更贴底层 ⇒ 删除本类型。
 
 // MARK: - 高度预渲染缓存（Fix 重进会话跳屏·根因）
-
-extension AssistantBlock {
-    /// [Fix 重进会话跳屏·根因] 为完成的 text block 预渲染 NSAttributedString,
-    /// 移植自 MessageListModel.cacheAttributedString(for:) 的等价逻辑:
-    /// cachedMarkdown 持久化解析结果(复用避免重解析),cachedAttributedString 用
-    /// 真实渲染引擎 MarkdownNSRenderer 生成最终字符串。
-    ///
-    /// applySnapshot 的 TextKit 精确 precalc 分支(`if let attrStr = block.cachedAttributedString`)
-    /// 依赖它——否则 text block 首帧只能走字符数启发式 estimateTextBlockHeight
-    /// (误差 ±13-52pt,CJK 内容达 -50%),真实 self-size 后大修正 → 滚动/重进跳屏。
-    /// 赋值后:重进会话首帧即精确高度,零跳屏(与原版行为一致)。
-    ///
-    /// 必须在 MainActor 上下文调用(渲染引擎依赖字体设置)。
-    /// [T-perf 2026-09-08] 接入进程级统一缓存（MarkdownRenderCache，LRU 1024）：
-    /// ① 命中（第二次进入同会话）→ 零渲染直接复用——修复"所有会话进入白屏一秒"
-    ///（后台渲染方案对大会话快、但对多数小会话引入白屏闪烁，已回退为同步）；
-    /// ② 渲染后回写统一缓存 → 下次进入同会话零成本。**附件块不入统一缓存**
-    ///（attachment 与 renderer 身份耦合，prebuilt 路径有 prebuiltHasTable 同款守卫）。
-    /// 是否含会产生 NSTextAttachment 的语法（2026-09-08 收口为**唯一实现**）。
-    /// 覆盖：``` 代码块 / | 表格 / ![ 图片 / $$ 公式 / [audio][video][file] /
-    /// --- 分隔线（ThematicBreakAttachment，此前三份清单**全部漏掉**）。
-    /// 用途：判断该块的渲染结果能否安全进「进程级统一缓存」——附件实例与
-    /// renderer/视图上下文身份耦合，共享会串味。
-    public static func hasRichSyntax(_ content: String) -> Bool {
-        content.contains("```")
-            || content.contains("|")
-            || content.contains("![")
-            || content.contains("$$")
-            || content.contains("[audio]") || content.contains("[video]") || content.contains("[file]")
-            || content.contains("\n---") || content.hasPrefix("---")
-    }
-
-    /// **「含富文本附件」的统一判据**（2026-09-13 收口）＝ 源文启发式 **OR** 产物判据。
-    ///
-    /// 为什么必须两者取或：
-    ///   - 只信源文启发式 `hasRichSyntax`：它是**已知语法清单**，parser 一旦新增附件类型
-    ///     （例如行内 `$...$` 数学，见 `hasRenderableContent` 处的注释）就会**漏判** ⇒ 放行
-    ///     到「CT 快路径 / 进程级共享缓存」而 CTFramesetter **不调用 `attachmentBounds`** ⇒
-    ///     高度失真、且含附件的渲染产物进共享缓存会串味（附件实例与 renderer 身份耦合）。
-    ///   - 只信产物判据 `hasAnyAttachment`：**必须先有渲染产物**才能问，无法在"还没渲染、
-    ///     正决定要不要付出渲染代价"的分派点上使用。
-    ///   ⇒ 取或 = 有产物时用产物兜住新类型，无产物时退回保守的源文启发式。
-    ///
-    /// 全库原来有 **3 处**各自拼这个判据（`+Snapshot` 缓存串味、`Snapshot` 种子分派、
-    /// `+Heights` 用户气泡分派），其中一处还是**残缺版**（只查 ``` 与 `|`）。现收敛到此处。
-    /// - Parameter rendered: 已有的渲染产物；`nil` 表示"尚无产物，只能靠源文启发式"。
-    public static func hasRichSyntaxOrAttachment(_ content: String,
-                                                 rendered: NSAttributedString? = nil) -> Bool {
-        hasRichSyntax(content) || (rendered?.hasAnyAttachment ?? false)
-    }
-
-    /// 已渲染结果是否**对应当前内容**（内容指纹一致），可直接用于高度计算。
-    ///
-    /// [2026-09-11 尾部行裁切修复] 陈旧 attr = 旧内容的渲染产物，其高度系统性偏小；
-    /// 用于播种/精确 precalc 会裁掉尾部行，还会以「当前内容」为 key 毒化进程级统一
-    /// 高度缓存（重进会话继续命中）。渲染侧 prebuilt 采用点早已用同一指纹校验
-    /// （cachedAttrFingerprint），此处收口为单一事实源，供高度侧共用同一判据。
-    public var hasFreshRenderedContent: Bool {
-        guard let attr = cachedAttributedString, attr.length > 0 else { return false }
-        return cachedAttrFingerprint == ContentFingerprint.of(content)
-    }
-
-    /// [2026-11-25 分隔线错位] 丢弃"流式期增量渲染"的产物，强制下一次走完整渲染。
-    ///
-    /// 现象：`---` 在流式结束时比真实位置高约 12pt，退出重进才对齐。
-    /// 原因：流式期块是增量渲染的产物（thematic break 走 NSTextAttachment，
-    /// 增量路径算出的段落间距与完整渲染不一致），而 `cacheRenderedContent`
-    /// 在"内容指纹已新鲜"时会**直接复用**这份产物 ⇒ 偏差被固化到终态。
-    @MainActor
-    public func invalidateRenderedContent() {
-        cachedAttributedString = nil
-        cachedAttrFingerprint = nil
-        cachedMarkdown = nil
-    }
-
-    @MainActor
-    public func cacheRenderedContent() {
-        guard !content.isEmpty else { return }
-        // [2026-09-11 尾部行裁切修复] 「追赶内容」——旧实现只在 cachedAttributedString
-        // == nil 时渲染，于是**流式期写入的中间态渲染结果永久滞留**：内容继续增长到
-        // 终值后块缓存仍指向旧内容，高度侧（applySnapshot 精确 precalc /
-        // estimateItemHeight）按旧内容算高 → 系统性矮值 → 播种矮高度 → 尾部行被裁；
-        // 矮值还会以「当前内容」为 key 写进统一高度缓存，重进会话继续命中
-        //（会话结束后 + 重进会话两个场景都复现，真机 IMG_4660/4661）。
-        // 判据与渲染侧 prebuilt 采用点同源（cachedAttrFingerprint）。
-        guard !hasFreshRenderedContent else { return }
-        let fontSize = FontSettings.shared.scaledMessage(16.5)
-        // [B2 · 2026-11-24] 预构建与绘制必须喂**同一个串**。
-        // 此前这三行读的是原始 `content`，而绘制（AssistantBlockView）读清洗后的串：
-        // 带协议标记的块会被"先按脏串预构建、再按净串绘制"，统一缓存 key 也跟着错位。
-        // 现在全部改读 `renderText`（唯一渲染输入），分叉从结构上消失。
-        let renderInput = renderText
-        let hasAttachmentSyntax = Self.hasRichSyntax(renderInput)
-        let cacheKey = hasAttachmentSyntax ? nil : MarkdownRenderCache.key(for: renderInput, fontSize: fontSize)
-        // 内容已变化 → 解析结果一并失效，必须重解析（旧实现只在 nil 时建，同样滞留）。
-        cachedMarkdown = MarkdownContent(prepareMarkdownForRender(renderInput))
-        if let cacheKey,
-           let cached = MarkdownRenderCache.shared.cachedAttributed(for: cacheKey),
-           cached.length > 0 {
-            // 统一缓存命中：跳过 cmark 解析 + 全量渲染（第二次进入零成本）。
-            // [2026-09-09] 空 att 不采用（历史污染/defer 空产物），落走正常渲染。
-            cachedAttributedString = cached
-            cachedAttrFingerprint = ContentFingerprint.of(content)
-            return
-        }
-        cachedAttributedString = autoreleasepool {
-            renderMarkdownBlocks(cachedMarkdown!.blocks)
-        }
-        cachedAttrFingerprint = ContentFingerprint.of(content)
-        // [2026-09-13 缓存串味修复] 结构判据兜底：源文启发式 `hasRichSyntax` 只查 `$$`，
-        // **漏判行内 `$...$`**（MiniClawMarkdownParser 会为它产出 MathAttachment）⇒ 会把
-        // 带附件的渲染产物放行进进程级共享缓存（附件实例与 renderer/视图上下文身份耦合，
-        // 共享即串味；且 store 首写胜出，进会话时的本函数通常先写 = 投毒）。故对**渲染
-        // 产物本身**再判一次 `hasAnyAttachment`，与 MarkdownView 的写入口径统一。
-        if let cacheKey, let attr = cachedAttributedString, !attr.hasAnyAttachment {
-            MarkdownRenderCache.shared.store(attributed: attr, key: cacheKey)
-        }
-    }
-
-}
 
 extension RenderMessage {
     /// footer 是否将渲染任何块内容（与 BridgedAssistantFooter.hasVisibleContent

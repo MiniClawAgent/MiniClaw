@@ -696,13 +696,6 @@ public struct MiniClawOpenURLHandler: ViewModifier {
             }
             // 2026-08-12 治本:miniclaw:// 文件型链接(浏览器/工作区等产物)归一为
             // miniclaw:// 进同一预览通道——此前无分支直接 .systemAction,点击文件链接无反应。
-            if scheme == "miniclaw",
-               let host = url.host,
-               ImageAttachment.fileHosts.contains(host),
-               let canonical = URL(string: ImageAttachment.canonicalizeMarkdownImageSource(url.absoluteString)) {
-                NotificationCenter.default.post(name: .miniClawOpenURLRequested, object: canonical)
-                return .handled
-            }
             if scheme == "http" || scheme == "https" {
                 if Self.openLinksInline() {
                     NotificationCenter.default.post(name: .miniClawOpenURLRequested, object: url)
