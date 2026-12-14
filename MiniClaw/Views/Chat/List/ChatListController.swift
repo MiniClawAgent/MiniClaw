@@ -10,6 +10,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: listLayout)
     private var scroll: ChatScrollAuthority?
     private var table: RowTable?
+    /// SwiftUI 侧发送代际；只用于避免重复刷新。
+    var lastRevision: Int = 0
 
     init(session: ChatSession, style: ChatTextStyle) {
         self.session = session
@@ -35,23 +37,31 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         collectionView.frame = view.bounds
         let width = ChatLayoutMetrics.textWidth(containerWidth: view.bounds.width)
         guard width != table?.textWidth else { return }
-        reload(textWidth: width)
+        rebuild(intent: .pinBottom)
     }
 
-    /// 唯一的建表入口：宽度来自唯一口径，高度来自唯一权威。
-    func reload(textWidth: CGFloat) {
-        let sources = session.messages.map(RowSource.make(from:))
+    /// 外部状态变化（发送、流式帧、终态）统一走这里刷新，意图由调用方给出。
+    func refresh(intent: ChatScrollAuthority.Intent) {
+        rebuild(intent: intent)
+    }
+
+    /// 唯一的建表入口：宽度来自唯一口径，高度来自唯一权威，位置来自唯一滚动权威。
+    private func rebuild(intent: ChatScrollAuthority.Intent) {
+        let runtime = AppState.shared?.chatRuntimes[session.id]
+        let sources = ChatSnapshot.sources(session: session, runtime: runtime)
         let rows = RowProjection.rows(from: sources)
+        let textWidth = ChatLayoutMetrics.textWidth(containerWidth: view.bounds.width)
         let newTable = HeightAuthority.buildTable(rows: rows, textWidth: textWidth, style: style)
         table = newTable
         collectionView.reloadData()
-        scroll?.commit(table: newTable, insets: currentInsets(), intent: .pinBottom)
+        scroll?.commit(table: newTable, insets: currentInsets(), intent: intent)
     }
 
     /// inset 只是「意图的输入」，真正的写入由 ChatScrollAuthority 完成。
     private func currentInsets() -> ChatScrollAuthority.Insets {
         ChatScrollAuthority.Insets(top: view.safeAreaInsets.top + 8,
-                                   bottom: view.safeAreaInsets.bottom + 8)
+                                   bottom: view.safeAreaInsets.bottom
+                                       + ChatLayoutMetrics.inputBarHeight + 8)
     }
 
     // MARK: - UICollectionViewDataSource

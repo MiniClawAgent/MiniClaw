@@ -707,34 +707,21 @@ final class AppState: ObservableObject {
             return
         }
 
-        // 路由解析失败：确定性失败。
-        guard let routingPlan = resolveModelRoutingPlan(for: .main),
-              let firstEndpoint = routingPlan.endpoints.first else {
-            pendingDeepLinkTask = nil
-            fireDeepLinkError(task.xError)
-            return
-        }
-
         // 注：SessionManager 已配置的会话必有 modelContext；startRun 内部 guard 兜底，
         // 失败由下方 started 分支确定性回跳 x-error（headless 无 UI 时无法 insert 兜底）。
 
-        let started = dispatchTaskToSession(
+        // [2026-12-14 会话页重写] 发送收口：headless 与 UI 共用 ChatSendPipeline 单一入口。
+        let started = ChatSendPipeline.submit(ChatSendPipeline.Request(
             session: session,
-            prompt: prompt,
-            deepLinkAttachments: task.attachments,
-            firstEndpoint: firstEndpoint,
-            routingPlan: routingPlan,
-            xSuccess: task.xSuccess,
-            xError: task.xError
-        )
+            text: prompt,
+            attachmentPaths: ChatSendPipeline.store(deepLinkAttachments: task.attachments,
+                                                     sessionID: session.id),
+            skillName: nil,
+            deepLinkCallback: (task.xSuccess, task.xError)
+        ))
         if !started {
             // startRun 失败（会话无法持久化等）：确定性回跳，避免 waitForResult 挂满超时。
             fireDeepLinkError(task.xError)
-        } else {
-            // 首条消息触发 智能体标题生成（必须在 dispatchTaskToSession 之后：那时用户消息才入库，
-            // generateAITitleIfNeeded 按「用户消息数 == 1」判定，提前调用会被跳过，
-            // 深链任务会话会永远叫「深链任务」）。
-            AgentRunService.shared.generateAITitleIfNeeded(session: session, firstUserText: prompt)
         }
         pendingDeepLinkTask = nil
     }
@@ -751,116 +738,26 @@ final class AppState: ObservableObject {
             if let first = queue.first { fireDeepLinkError(first.dlXError) }
             return
         }
-        guard hasConfiguredModel,
-              let routingPlan = resolveModelRoutingPlan(for: .main),
-              let firstEndpoint = routingPlan.endpoints.first else {
+        guard hasConfiguredModel else {
             if let first = queue.first { fireDeepLinkError(first.dlXError) }
             return
         }
         let item = queue.removeFirst()
         pendingUserMessages[sessionID] = queue
         persistPending(sessionID)
-        _ = dispatchTaskToSession(
+        _ = ChatSendPipeline.submit(ChatSendPipeline.Request(
             session: session,
-            prompt: item.text,
-            deepLinkAttachments: [],
-            firstEndpoint: firstEndpoint,
-            routingPlan: routingPlan,
-            xSuccess: item.dlXSuccess,
-            xError: item.dlXError,
-            queuedAttachments: item.attachments,
-            injectedSkill: item.skillName
-        )
+            text: item.text,
+            attachmentPaths: item.attachments,
+            skillName: item.skillName,
+            deepLinkCallback: item.deepLinkCallback
+        ))
     }
 
     /// 排队队列落盘(与 ChatView.persistQueue 同一存储)。
     @MainActor
     private func persistPending(_ sessionID: UUID) {
         PendingMessageStore.shared.save(pendingUserMessages[sessionID] ?? [], for: sessionID)
-    }
-
-    /// 派发核心（consumeIntentTaskIfNeeded / drainPendingQueueIfNeeded 共用）：
-    /// 附件落盘 → 模态过滤与 hints 注入 → 消息入库 → AgentRunService.startRun。
-    /// - Returns: true = 引擎已启动；false = startRun 失败（调用方负责回跳 x-error）。
-    @MainActor
-    private func dispatchTaskToSession(
-        session: ChatSession,
-        prompt: String,
-        deepLinkAttachments: [DeepLinkAttachment],
-        firstEndpoint: ModelRouteEndpoint,
-        routingPlan: ModelRoutingPlan,
-        xSuccess: URL?,
-        xError: URL?,
-        // [2026-11-21] 排队消息出队时透传：附件（已是 attachments/ 下的相对路径）与 /技能 注入。
-        // 此前 drain 走本函数时硬编码 []/nil，排队期间带的图片与技能全丢（审计 L2）。
-        queuedAttachments: [String] = [],
-        injectedSkill: String? = nil
-    ) -> Bool {
-
-        // 附件落盘（命名约定 <UUID前缀>_<原名>，与 UI 路径一致）。
-        // 排队消息的附件早已复制进会话目录，直接沿用相对路径。
-        var attachmentPaths: [String] = queuedAttachments
-        if !deepLinkAttachments.isEmpty {
-            let sessionAttachDir = SessionFileRouter.shared.sessionHostDirectory(for: session.id)
-                .appendingPathComponent("attachments", isDirectory: true)
-            try? FileManager.default.createDirectory(at: sessionAttachDir, withIntermediateDirectories: true)
-            for att in deepLinkAttachments {
-                let safeName = att.fileName.replacingOccurrences(of: "/", with: "_")
-                let name = "\(UUID().uuidString.prefix(8))_\(safeName)"
-                let dest = sessionAttachDir.appendingPathComponent(name)
-                do {
-                    try att.data.write(to: dest)
-                    attachmentPaths.append("attachments/\(name)")
-                } catch {
-                    NSLog("[AppState] 深链附件落盘失败: \(error.localizedDescription)")
-                }
-            }
-        }
-
-        let (allowedAttachments, _, droppedPaths) = AgentRunService.filterAttachments(attachmentPaths, endpoint: firstEndpoint)
-        // 被拒收附件注入路径提示（同 UI 路径语义）。
-        var enrichedInput = prompt
-        if !droppedPaths.isEmpty {
-            let guestBase = "/var/MiniClaw/"
-            let imagePaths = droppedPaths.filter { AttachmentKind.from(ext: ($0 as NSString).pathExtension) == .image }
-                .map { guestBase + $0 }
-            let filePaths = droppedPaths.filter { AttachmentKind.from(ext: ($0 as NSString).pathExtension) != .image }
-                .map { guestBase + $0 }
-            var hints: [String] = []
-            if !imagePaths.isEmpty {
-                let fileList = imagePaths.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
-                let pathList = imagePaths.joined(separator: "\", \"")
-                hints.append(String(format: String(localized: "vision_unsupported_hint"), imagePaths.count, fileList, pathList))
-            }
-            if !filePaths.isEmpty {
-                let fileList = filePaths.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
-                let pathList = filePaths.joined(separator: "\", \"")
-                hints.append(String(format: String(localized: "files_unsupported_hint"), filePaths.count, fileList, pathList))
-            }
-            if !hints.isEmpty {
-                enrichedInput.append("\n\n" + String(localized: "sys_note_prefix") + hints.joined(separator: "\n"))
-            }
-        }
-
-        let userMessage = ChatMessage(role: .user, content: prompt)
-        userMessage.session = session
-        userMessage.attachments = attachmentPaths // 与 UI 路径一致：消息气泡展示附件
-        session.messages.append(userMessage)
-        session.updatedAt = Date()
-        // 用户消息即落盘(2026-08-12 回归修复,与 UI 路径一致):防止 headless 下会话行缺失。
-        SessionManager.shared.persist(session)
-
-        return AgentRunService.shared.startRun(
-            session: session,
-            enrichedInput: enrichedInput,
-            userMessageID: userMessage.id,
-            routingPlan: routingPlan,
-            allowedAttachments: allowedAttachments,
-            injectedSkill: injectedSkill,
-            thinkingLevel: session.thinkingLevel,
-            deepLinkCallback: (xSuccess, xError),
-            uiHooks: nil
-        ) != nil
     }
 
     /// 冷启动兜底：HomeView 配置完 SessionManager 后调用，重试被推迟的深链。
@@ -946,4 +843,3 @@ final class AppState: ObservableObject {
     // Navigation
     @Published var navigationPath: [String] = []
 }
-

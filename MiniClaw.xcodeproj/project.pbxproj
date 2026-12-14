@@ -325,6 +325,8 @@
 		EBB4C21730CFD4D300D97F16 /* ChatScrollAuthority.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C21630CFD4D300D97F16 /* ChatScrollAuthority.swift */; };
 		EBB4C21930CFD50600D97F16 /* ChatRowCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C21830CFD50600D97F16 /* ChatRowCell.swift */; };
 		EBB4C21B30CFD51700D97F16 /* ChatListController.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C21A30CFD51700D97F16 /* ChatListController.swift */; };
+		EBB4C21F30CFD5DB00D97F16 /* ChatSendPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C21E30CFD5DB00D97F16 /* ChatSendPipeline.swift */; };
+		EBB4C22130CFD67600D97F16 /* ChatInputBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C22030CFD67600D97F16 /* ChatInputBar.swift */; };
 		EC64F49110B940D1A27E5C3671B5C5CE /* footnotes.c in Sources */ = {isa = PBXBuildFile; fileRef = D53F06A5CB4C8287CB98B739F8066B83 /* footnotes.c */; };
 		ED6E05496C47C5BD794B3BABF7803F40 /* AnthropicStreamDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F2FD37D7D62D882FF2A46BF4541CD1 /* AnthropicStreamDelegate.swift */; };
 		EDF9EA7272ACD9B168EBBF8A5CBE55AE /* MCPProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9618E90A48C99591B2452AFB338F7D9 /* MCPProtocol.swift */; };
@@ -753,6 +755,8 @@
 		EBB4C21630CFD4D300D97F16 /* ChatScrollAuthority.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatScrollAuthority.swift; sourceTree = "<group>"; };
 		EBB4C21830CFD50600D97F16 /* ChatRowCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRowCell.swift; sourceTree = "<group>"; };
 		EBB4C21A30CFD51700D97F16 /* ChatListController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListController.swift; sourceTree = "<group>"; };
+		EBB4C21E30CFD5DB00D97F16 /* ChatSendPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSendPipeline.swift; sourceTree = "<group>"; };
+		EBB4C22030CFD67600D97F16 /* ChatInputBar.swift */ = {isa = PBXFileReference; path = ChatInputBar.swift; sourceTree = "<group>"; };
 		ED3D1E7412ACE2CC16656D6820D9977C /* AgentTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTask.swift; sourceTree = "<group>"; };
 		EEEEA0567F3E2281EF1D9DA6A8461747 /* OAuthKeychainStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthKeychainStorage.swift; sourceTree = "<group>"; };
 		EF0B9C431715CD8FD9D37FAB2B54D26A /* ChatMemoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMemoryModels.swift; sourceTree = "<group>"; };
@@ -998,6 +1002,7 @@
 				345FE6AF42B630682C62DA2C3D51D208 /* List */,
 				68F6605DAF837D06AA627D5E9A60B46F /* Render */,
 				0B0B7F1DB3BC7461C589D8E422AAB8F8 /* Tools */,
+				EBB4C22030CFD67600D97F16 /* ChatInputBar.swift */,
 			);
 			path = Chat;
 			sourceTree = "<group>";
@@ -1282,6 +1287,7 @@
 				EB758E1130B361F2005DD53C /* ConversationLifecycle.swift */,
 				EB758E0B30B361F2005DD53C /* FixtureHarness.swift */,
 				EB758E1C30B387DE005DD53C /* StreamPipeline.swift */,
+				EBB4C21E30CFD5DB00D97F16 /* ChatSendPipeline.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -1797,6 +1803,7 @@
 				CD2C12FCADE4A23E3951EB1F6323FBE7 /* AnthropicOAuthManager.swift in Sources */,
 				E017ACF277EA2C9309609F9F75C90ADE /* AnthropicProviderAdapter.swift in Sources */,
 				ED6E05496C47C5BD794B3BABF7803F40 /* AnthropicStreamDelegate.swift in Sources */,
+				EBB4C22130CFD67600D97F16 /* ChatInputBar.swift in Sources */,
 				9D4E93D5C4AD5D73DF44D9042B719179 /* AppLogger.swift in Sources */,
 				EB9E4B0100000000000000F1 /* RenderHealth.swift in Sources */,
 				EB9E4B0100000000000000A3 /* FramePacer.swift in Sources */,
@@ -1932,6 +1939,7 @@
 				21C9DBF0509503742BDC919CE80DD58C /* OpenAIOAuthManager.swift in Sources */,
 				C8A931AA74B35473C47706857DC6EE77 /* OpenAIProviderAdapter.swift in Sources */,
 				C995449CE0DDF7DDDC9C3E9EE1700023 /* OpenAIStreamDelegate.swift in Sources */,
+				EBB4C21F30CFD5DB00D97F16 /* ChatSendPipeline.swift in Sources */,
 				3F93BA09DCA1E2C96B163793B9474329 /* PendingTaskShare.swift in Sources */,
 				2EB5BAF97288CB1AFD77CEF4E1690FC2 /* PermissionManager.swift in Sources */,
 				611FD44F26C5BC8EB7F0A529564732D6 /* PermissionsSettingsViews.swift in Sources */,
