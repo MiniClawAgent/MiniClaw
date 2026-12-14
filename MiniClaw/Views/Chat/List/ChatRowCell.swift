@@ -15,8 +15,8 @@ final class ChatRowCell: UICollectionViewCell {
     private var renderedRow: Row?
     private var renderedLayout: TextKitLayout?
 
-    var onThinkingTap: ((String) -> Void)?
-    var onToolTap: (([ToolDetail]) -> Void)?
+    /// 点击指示器只上抛内容，弹什么卡片由 ChatDetailFactory 决定。
+    var onIndicatorTap: ((IndicatorContent) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -37,10 +37,7 @@ final class ChatRowCell: UICollectionViewCell {
 
     @objc private func handleTap() {
         guard case .badge(let content)? = canvas.hit(at: tap.location(in: canvas)) else { return }
-        switch content {
-        case .thinking(let text): onThinkingTap?(text)
-        case .tools(let details): onToolTap?(details)
-        }
+        onIndicatorTap?(content)
     }
 
     func render(row: Row, layout: TextKitLayout?, style: ChatTextStyle) {
@@ -167,12 +164,16 @@ private final class ChatRowCanvas: UIView {
     /// **所有指示器共用的唯一绘制函数**：改这里，思考/工具/+N 一起变。
     private func drawBadge(_ badge: IndicatorBadge, at x: CGFloat) -> CGFloat {
         let size = ChatLayoutMetrics.indicatorSize
-        let width = ChatLayoutMetrics.indicatorBadgeWidth
+        let width: CGFloat
+        switch badge.layout {
+        case .capsule: width = ChatLayoutMetrics.indicatorCapsuleWidth
+        case .circle, .overflow: width = size
+        }
         let frame = CGRect(x: x, y: 0, width: width, height: size)
         let path = UIBezierPath(roundedRect: frame, cornerRadius: size / 2)
         UIColor.secondarySystemBackground.setFill()
         path.fill()
-        let color = tint(for: badge.tone)
+        let color = badge.tone.uiColor
         color.setStroke()
         path.lineWidth = 1
         path.stroke()
@@ -181,28 +182,38 @@ private final class ChatRowCanvas: UIView {
         if let image = UIImage(systemName: badge.symbol,
                                withConfiguration: UIImage.SymbolConfiguration(
                                 pointSize: ChatLayoutMetrics.indicatorSymbolSize, weight: .semibold)) {
+            let centered: Bool
+            if case .capsule = badge.layout { centered = false } else { centered = true }
+            let symbolX = centered ? x + (size - symbolSide) / 2 : x + 8
             image.withTintColor(color, renderingMode: .alwaysOriginal)
-                .draw(in: CGRect(x: x + 8, y: (size - symbolSide) / 2,
+                .draw(in: CGRect(x: symbolX, y: (size - symbolSide) / 2,
                                  width: symbolSide, height: symbolSide))
         }
-        let labelX = x + 8 + symbolSide + 4
-        (badge.label as NSString).draw(
-            in: CGRect(x: labelX, y: (size - 16) / 2, width: frame.maxX - labelX - 8, height: 16),
-            withAttributes: [.font: UIFont.systemFont(ofSize: ChatLayoutMetrics.indicatorLabelSize,
-                                                      weight: .semibold),
-                             .foregroundColor: UIColor.secondaryLabel,
-                             .paragraphStyle: truncatingParagraph()])
+        switch badge.layout {
+        case .capsule(let count):
+            let labelX = x + 8 + symbolSide + 4
+            (badge.label as NSString).draw(
+                in: CGRect(x: labelX, y: (size - 16) / 2, width: 62, height: 16),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold),
+                                 .foregroundColor: UIColor.label])
+            let countText = "\(count)字" as NSString
+            countText.draw(in: CGRect(x: frame.maxX - 52, y: (size - 16) / 2, width: 44, height: 16),
+                           withAttributes: [.font: UIFont.monospacedSystemFont(
+                                                ofSize: ChatLayoutMetrics.indicatorCountSize,
+                                                weight: .regular),
+                                            .foregroundColor: UIColor.tertiaryLabel,
+                                            .paragraphStyle: truncatingParagraph(alignment: .right)])
+        case .overflow(let count):
+            ("+\(count)" as NSString).draw(
+                in: frame,
+                withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold),
+                                 .foregroundColor: UIColor.secondaryLabel,
+                                 .paragraphStyle: centeredParagraph()])
+        case .circle:
+            break
+        }
         badgeRects.append((frame, badge.content))
         return width
-    }
-
-    private func tint(for tone: IndicatorBadge.Tone) -> UIColor {
-        switch tone {
-        case .success: return .systemGreen
-        case .running: return ChatLayoutMetrics.accentColor
-        case .interrupted: return .systemOrange
-        case .neutral: return .secondaryLabel
-        }
     }
 
     private func drawStatus(_ status: RowStatus, in rect: CGRect) {
@@ -250,9 +261,16 @@ private final class ChatRowCanvas: UIView {
                                                  .foregroundColor: UIColor.secondaryLabel])
     }
 
-    private func truncatingParagraph() -> NSParagraphStyle {
+    private func truncatingParagraph(alignment: NSTextAlignment = .left) -> NSParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.alignment = alignment
+        return paragraph
+    }
+
+    private func centeredParagraph() -> NSParagraphStyle {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
         return paragraph
     }
 }

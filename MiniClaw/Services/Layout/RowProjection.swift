@@ -16,6 +16,26 @@ struct ToolDetail: Equatable {
     let wasInterrupted: Bool
 }
 
+extension ToolDetail {
+    /// 人话摘要：参数里的 activity（旧 UI 的工具指示器文案来源）。
+    var activity: String? {
+        guard let data = arguments.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let text = object["activity"] as? String, !text.isEmpty else { return nil }
+        return text
+    }
+
+    /// 参数 JSON 的缩进格式（详情页用，纯变换）。
+    var formattedArguments: String {
+        guard let data = arguments.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let pretty = try? JSONSerialization.data(withJSONObject: object,
+                                                       options: [.prettyPrinted, .sortedKeys]),
+              let text = String(data: pretty, encoding: .utf8) else { return arguments }
+        return text
+    }
+}
+
 /// 一轮里的一个指示器。思考指示器开启新一轮，工具指示器跟在本轮思考指示器之后。
 enum Indicator: Equatable {
     case thinking(index: Int, text: String)

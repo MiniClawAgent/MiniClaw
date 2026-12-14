@@ -8915,6 +8915,15 @@
         }
       }
     },
+    "char_count_format" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld chars" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "%lld 文字" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "%lld자" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "%lld 字" } }
+      }
+    },
     "characters_1_d_2_d" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -60628,6 +60637,15 @@
             "value" : "思考中…"
           }
         }
+      }
+    },
+    "thinking_content" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Thinking" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "思考内容" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "사고 내용" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "思考内容" } }
       }
     },
     "thinking_control" : {

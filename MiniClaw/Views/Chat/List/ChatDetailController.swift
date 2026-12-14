@@ -1,19 +1,12 @@
 import UIKit
 
-/// 通用详情页：标题 + 若干「小节标题/正文」，只读可选中。
-/// 思考内容与工具参数/结果共用这一处呈现，不各自造界面。
+/// 结构化详情弹卡：顶部信息 + 若干小节卡片，放进可滚动的 UIStackView。
+/// 只消费 `ChatDetailPageContent`，内容怎么来由 ChatDetailFactory 决定。
 final class ChatDetailController: UIViewController {
-    struct Section {
-        let title: String
-        let body: String
-    }
+    private let content: ChatDetailPageContent
 
-    private let pageTitle: String
-    private let sections: [Section]
-
-    init(title: String, sections: [Section]) {
-        self.pageTitle = title
-        self.sections = sections
+    init(content: ChatDetailPageContent) {
+        self.content = content
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -22,35 +15,34 @@ final class ChatDetailController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        title = pageTitle
+        title = content.title
         navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done,
                                                             target: self, action: #selector(close))
 
-        let text = NSMutableAttributedString()
-        for section in sections {
-            if !section.title.isEmpty {
-                text.append(NSAttributedString(string: section.title + "\n",
-                                               attributes: [.font: UIFont.boldSystemFont(ofSize: 14),
-                                                             .foregroundColor: UIColor.label]))
-            }
-            text.append(NSAttributedString(string: section.body + "\n\n",
-                                           attributes: [.font: UIFont.systemFont(ofSize: 13),
-                                                         .foregroundColor: UIColor.secondaryLabel]))
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(ChatDetailHeaderView(content: content))
+        for section in content.sections {
+            stack.addArrangedSubview(ChatDetailCardView(section: section))
         }
 
-        let textView = UITextView()
-        textView.isEditable = false
-        textView.isSelectable = true
-        textView.alwaysBounceVertical = true
-        textView.attributedText = text
-        textView.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
-        textView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(textView)
+        let scroll = UIScrollView()
+        scroll.alwaysBounceVertical = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(stack)
+        view.addSubview(scroll)
         NSLayoutConstraint.activate([
-            textView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            textView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            textView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            textView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -16),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32)
         ])
     }
 
