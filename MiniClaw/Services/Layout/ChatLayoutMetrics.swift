@@ -31,6 +31,9 @@ enum ChatLayoutMetrics {
     static let headerRowHeight: CGFloat = 26
     /// 输入栏单行高度（悬浮条本身，不含外边距与安全区）。
     static let inputBarHeight: CGFloat = 53
+    /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。
+    static let queueRowHeight: CGFloat = 36
+    static let queueRowSpacing: CGFloat = 6
 
     static let baseFontSize: CGFloat = 16.5
     static let accentColor = UIColor(red: 0.098, green: 0.549, blue: 0.996, alpha: 1)

@@ -11,22 +11,40 @@ struct ChatView: View {
     @State private var showTokenUsage = false
     @State private var showTerminal = false
     @State private var showBrowser = false
+    @EnvironmentObject private var appState: AppState
+
+    /// 排队队列的展示快照；配件带高度由同一组常量算，交给列表侧作为 inset 输入。
+    private var queueItems: [PendingUserMessage] {
+        appState.pendingUserMessages[session.id] ?? []
+    }
+
+    private var bandHeight: CGFloat {
+        let count = queueItems.count
+        guard count > 0 else { return 0 }
+        return CGFloat(count) * ChatLayoutMetrics.queueRowHeight
+            + CGFloat(count - 1) * ChatLayoutMetrics.queueRowSpacing
+    }
 
     var body: some View {
         ZStack {
             // 背景层铺满全屏（含顶栏与底部安全区），列表穿透、控制器与 cell 均透明。
             ThemeBackground(slot: .chat)
-            ChatListRepresentable(session: session, revision: revision)
+            ChatListRepresentable(session: session, revision: revision, bandHeight: bandHeight)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
         }
         .overlay(alignment: .bottom) {
             // 输入栏外层不加任何背景：底部安全区由列表与背景层穿透。
-            ChatInputBar(text: $inputText, focus: $isInputFocused,
-                         onDismissKeyboard: dismissKeyboard,
-                         commands: slashCommands,
-                         onSlashCommand: handleSlashCommand,
-                         onSend: send)
+            VStack(spacing: ChatLayoutMetrics.queueRowSpacing) {
+                if !queueItems.isEmpty {
+                    ChatQueueBand(items: queueItems, session: session)
+                }
+                ChatInputBar(text: $inputText, focus: $isInputFocused,
+                             onDismissKeyboard: dismissKeyboard,
+                             commands: slashCommands,
+                             onSlashCommand: handleSlashCommand,
+                             onSend: send)
+            }
             .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
             .padding(.bottom, 8)
         }
@@ -43,7 +61,14 @@ struct ChatView: View {
         .fullScreenCover(isPresented: $showTerminal) {
             TerminalView(initialSessionID: session.id, initialSessionTitle: session.title)
         }
-        .onAppear { BrowserEngineAdapter.shared.setSession(session.id) }
+        .onAppear {
+            BrowserEngineAdapter.shared.setSession(session.id)
+            // 杀后台后从盘上恢复队列（内存为空才补，避免覆盖运行中的字典）。
+            if appState.pendingUserMessages[session.id] == nil,
+               let stored = PendingMessageStore.shared.load(for: session.id), !stored.isEmpty {
+                appState.pendingUserMessages[session.id] = stored
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .chatInputAppendRequested)) { note in
             guard let text = note.userInfo?["text"] as? String else { return }
             inputText += text
@@ -193,6 +218,7 @@ struct ChatView: View {
 private struct ChatListRepresentable: UIViewControllerRepresentable {
     let session: ChatSession
     let revision: Int
+    let bandHeight: CGFloat
 
     func makeUIViewController(context: Context) -> ChatListController {
         let controller = ChatListController(session: session, style: .current())
@@ -201,6 +227,7 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: ChatListController, context: Context) {
+        controller.setAccessoryBandHeight(bandHeight)
         guard revision != controller.lastRevision else { return }
         controller.lastRevision = revision
         controller.refresh(intent: .pinBottom)
