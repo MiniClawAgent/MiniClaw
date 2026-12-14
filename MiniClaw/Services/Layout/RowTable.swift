@@ -37,6 +37,17 @@ enum HeightAuthority {
     }
 
     static func buildTable(rows: [Row], textWidth: CGFloat, style: ChatTextStyle) -> RowTable {
+        return assemble(rows: rows, textWidth: textWidth, style: style, reusing: nil)
+    }
+
+    /// 流式增量：逐行内容指纹（id + markdown）命中则复用旧排版，只重算变化的行。
+    /// offsets / total 始终整表重算，保证仍是唯一一张表。
+    static func patch(table old: RowTable, rows: [Row], style: ChatTextStyle) -> RowTable {
+        return assemble(rows: rows, textWidth: old.textWidth, style: style, reusing: old)
+    }
+
+    private static func assemble(rows: [Row], textWidth: CGFloat, style: ChatTextStyle,
+                                reusing old: RowTable?) -> RowTable {
         var heights: [CGFloat] = []
         var layouts: [TextKitLayout?] = []
         var offsets: [CGFloat] = []
@@ -47,9 +58,15 @@ enum HeightAuthority {
         var y: CGFloat = 0
         let spacing = ChatLayoutMetrics.rowSpacing
         for (index, row) in rows.enumerated() {
-            // 每行只排版一次：高度从这次排版取，绘制也用它。
-            let layout = makeLayout(for: row, textWidth: textWidth, style: style)
-            let height = height(of: row, layout: layout)
+            let reusable = old.flatMap { table -> (CGFloat, TextKitLayout?)? in
+                guard index < table.rows.count,
+                      table.rows[index].id == row.id,
+                      table.rows[index].markdown == row.markdown else { return nil }
+                return (table.heights[index], table.layouts[index])
+            }
+            // 命中则沿用同一次排版；否则只给这一行排版一次。
+            let layout = reusable?.1 ?? makeLayout(for: row, textWidth: textWidth, style: style)
+            let height = reusable?.0 ?? height(of: row, layout: layout)
             if index > 0 { y += spacing }
             heights.append(height)
             layouts.append(layout)

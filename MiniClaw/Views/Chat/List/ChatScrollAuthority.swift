@@ -54,6 +54,20 @@ final class ChatScrollAuthority {
         layout.invalidateLayout(with: context)
     }
 
+    /// 只读判定：当前是否贴在底部（贴底时流式跟随，否则保持锚点）。
+    var isPinnedToBottom: Bool {
+        guard let cv = collectionView, let table else { return true }
+        let maxOffset = max(-insets.top, table.total + insets.bottom - cv.bounds.height)
+        return maxOffset - cv.contentOffset.y <= 4
+    }
+
+    /// 只读判定：视口顶部那行的稳定 id，用作锚点意图的输入。
+    func anchorRowID(in table: RowTable) -> String? {
+        guard let cv = collectionView, !table.offsets.isEmpty else { return nil }
+        let index = table.index(atY: cv.contentOffset.y + insets.top)
+        return table.rows[index].id
+    }
+
     private func adjustment(intent: Intent, oldTable: RowTable?, newTable: RowTable?,
                             oldInsets: Insets, newInsets: Insets, cv: UICollectionView) -> CGFloat {
         let current = cv.contentOffset.y

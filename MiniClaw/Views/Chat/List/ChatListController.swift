@@ -10,6 +10,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: listLayout)
     private var scroll: ChatScrollAuthority?
     private var table: RowTable?
+    private var streamBinding: ChatStreamBinding?
     /// SwiftUI 侧发送代际；只用于避免重复刷新。
     var lastRevision: Int = 0
 
@@ -30,6 +31,11 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         collectionView.dataSource = self
         view.addSubview(collectionView)
         scroll = ChatScrollAuthority(collectionView: collectionView, layout: listLayout)
+        let binding = ChatStreamBinding(sessionID: session.id,
+                                        onFrame: { [weak self] in self?.rebuildTail() },
+                                        onTerminal: { [weak self] in self?.rebuild(intent: .pinBottom) })
+        streamBinding = binding
+        binding.start()
     }
 
     override func viewDidLayoutSubviews() {
@@ -55,6 +61,26 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         table = newTable
         collectionView.reloadData()
         scroll?.commit(table: newTable, insets: currentInsets(), intent: intent)
+    }
+
+    /// 流式合批帧：只让 HeightAuthority 重算变化行，锚点/贴底意图交给唯一滚动权威。
+    private func rebuildTail() {
+        guard let old = table else {
+            rebuild(intent: .pinBottom)
+            return
+        }
+        let runtime = AppState.shared?.chatRuntimes[session.id]
+        let rows = RowProjection.rows(from: ChatSnapshot.sources(session: session, runtime: runtime))
+        let anchorID = scroll?.anchorRowID(in: old)
+        let pinned = scroll?.isPinnedToBottom ?? true
+        let newTable = HeightAuthority.patch(table: old, rows: rows, style: style)
+        table = newTable
+        collectionView.reloadData()
+        let intent: ChatScrollAuthority.Intent
+        if pinned { intent = .pinBottom }
+        else if let anchorID { intent = .keepAnchor(rowID: anchorID) }
+        else { intent = .none }
+        scroll?.commit(table: newTable, intent: intent)
     }
 
     /// inset 只是「意图的输入」，真正的写入由 ChatScrollAuthority 完成。
