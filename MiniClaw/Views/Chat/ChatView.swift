@@ -6,6 +6,9 @@ struct ChatView: View {
     @State private var inputText = ""
     /// 每次发送 +1，驱动列表重建（不做隐式观察，数据流单向）。
     @State private var revision = 0
+    @State private var showTokenUsage = false
+    @State private var showTerminal = false
+    @State private var showBrowser = false
 
     var body: some View {
         ChatListRepresentable(session: session, revision: revision)
@@ -25,6 +28,36 @@ struct ChatView: View {
             }
             .navigationTitle(session.title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) { sessionMenu }
+            }
+            .sheet(isPresented: $showTokenUsage) { SessionTokenUsageView(session: session) }
+            .sheet(isPresented: $showBrowser) {
+                BrowserView(startURL: nil).presentationDetents([.large])
+            }
+            .fullScreenCover(isPresented: $showTerminal) {
+                TerminalView(initialSessionID: session.id, initialSessionTitle: session.title)
+            }
+            .onAppear { BrowserEngineAdapter.shared.setSession(session.id) }
+    }
+
+    /// 右上角菜单：只接现成页面，不放假按钮。
+    private var sessionMenu: some View {
+        Menu {
+            Button { showTokenUsage = true } label: {
+                Label(String(localized: "context_usage"), systemImage: "gauge.with.needle")
+            }
+            Divider()
+            Button { showTerminal = true } label: {
+                Label(String(localized: "terminal"), systemImage: "terminal")
+            }
+            Button { showBrowser = true } label: {
+                Label(String(localized: "browser"), systemImage: "safari")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .transaction { $0.animation = nil }
     }
 }
 
