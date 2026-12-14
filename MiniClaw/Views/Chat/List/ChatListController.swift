@@ -11,6 +11,9 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private var scroll: ChatScrollAuthority?
     private var table: RowTable?
     private var streamBinding: ChatStreamBinding?
+    private var keyboardMetrics: ChatKeyboardMetrics?
+    /// 输入栏上方的配件带高度（排队气泡等），由 SwiftUI 侧显式传入。
+    private var accessoryBandHeight: CGFloat = 0
     /// SwiftUI 侧发送代际；只用于避免重复刷新。
     var lastRevision: Int = 0
 
@@ -28,10 +31,16 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         view.backgroundColor = .clear
         collectionView.backgroundColor = .clear
         collectionView.contentInsetAdjustmentBehavior = .never
+        // 系统交互式下滑收键盘：不禁用列表 pan，不另装手势，不与滚动权威打架。
+        collectionView.keyboardDismissMode = .interactive
         collectionView.register(ChatRowCell.self, forCellWithReuseIdentifier: ChatRowCell.reuseID)
         collectionView.dataSource = self
         view.addSubview(collectionView)
         scroll = ChatScrollAuthority(collectionView: collectionView, layout: listLayout)
+        let keyboard = ChatKeyboardMetrics(referenceView: collectionView)
+        keyboardMetrics = keyboard
+        keyboard.onChange = { [weak self] _ in self?.applyInsetsForKeyboard() }
+        keyboard.start()
         let binding = ChatStreamBinding(sessionID: session.id,
                                         onFrame: { [weak self] in self?.rebuildTail() },
                                         onTerminal: { [weak self] in self?.rebuild(intent: .pinBottom) })
@@ -64,6 +73,32 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     /// 外部状态变化（发送、流式帧、终态）统一走这里刷新，意图由调用方给出。
     func refresh(intent: ChatScrollAuthority.Intent) {
         rebuild(intent: intent)
+    }
+
+    /// 配件带高度变化：只改 inset，不重建行表（唯一写点仍是 ChatScrollAuthority）。
+    func setAccessoryBandHeight(_ height: CGFloat) {
+        guard abs(height - accessoryBandHeight) > 0.5 else { return }
+        accessoryBandHeight = height
+        applyInsets(intentForInsetChange())
+    }
+
+    private func applyInsetsForKeyboard() {
+        applyInsets(intentForInsetChange())
+    }
+
+    /// inset 变化前先取一次贴底/锚点，避免事后判定被新 bounds 影响（旧实现的坑）。
+    private func intentForInsetChange() -> ChatScrollAuthority.Intent {
+        guard let scroll, scroll.isPinnedToBottom else {
+            if let table, let anchor = scroll?.anchorRowID(in: table) {
+                return .keepAnchor(rowID: anchor)
+            }
+            return .none
+        }
+        return .pinBottom
+    }
+
+    private func applyInsets(_ intent: ChatScrollAuthority.Intent) {
+        scroll?.commit(insets: currentInsets(), intent: intent)
     }
 
     /// 唯一的建表入口：宽度来自唯一口径，高度来自唯一权威，位置来自唯一滚动权威。
@@ -100,9 +135,14 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
 
     /// inset 只是「意图的输入」，真正的写入由 ChatScrollAuthority 完成。
     private func currentInsets() -> ChatScrollAuthority.Insets {
-        ChatScrollAuthority.Insets(top: view.safeAreaInsets.top,
-                                   bottom: view.safeAreaInsets.bottom
-                                       + ChatLayoutMetrics.inputBarHeight + 8)
+        let keyboard = keyboardMetrics?.occlusion ?? 0
+        // window 口径的稳定安全区：键盘态容器瞬时态不影响它。
+        let safeBottom = view.window?.safeAreaInsets.bottom ?? view.safeAreaInsets.bottom
+        let safeContribution = keyboard > 0 ? 0 : safeBottom
+        return ChatScrollAuthority.Insets(
+            top: view.safeAreaInsets.top,
+            bottom: keyboard + safeContribution + accessoryBandHeight
+                + ChatLayoutMetrics.inputBarHeight + 8)
     }
 
     // MARK: - UICollectionViewDataSource

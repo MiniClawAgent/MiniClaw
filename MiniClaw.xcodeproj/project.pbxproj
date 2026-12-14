@@ -332,6 +332,7 @@
 		EBB4C22B30D014CC00D97F16 /* ChatDetailController.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C22A30D014CC00D97F16 /* ChatDetailController.swift */; };
 		EBB4C23030D01C1B00D97F16 /* ChatDetailPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C22F30D01C1B00D97F16 /* ChatDetailPage.swift */; };
 		EBB4C23230D01C5200D97F16 /* ChatDetailFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C23130D01C5200D97F16 /* ChatDetailFactory.swift */; };
+		EBB4C23430D0285B00D97F16 /* ChatKeyboardMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C23330D0285B00D97F16 /* ChatKeyboardMetrics.swift */; };
 		EC64F49110B940D1A27E5C3671B5C5CE /* footnotes.c in Sources */ = {isa = PBXBuildFile; fileRef = D53F06A5CB4C8287CB98B739F8066B83 /* footnotes.c */; };
 		ED6E05496C47C5BD794B3BABF7803F40 /* AnthropicStreamDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F2FD37D7D62D882FF2A46BF4541CD1 /* AnthropicStreamDelegate.swift */; };
 		EDF9EA7272ACD9B168EBBF8A5CBE55AE /* MCPProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9618E90A48C99591B2452AFB338F7D9 /* MCPProtocol.swift */; };
@@ -767,6 +768,7 @@
 		EBB4C22A30D014CC00D97F16 /* ChatDetailController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDetailController.swift; sourceTree = "<group>"; };
 		EBB4C22F30D01C1B00D97F16 /* ChatDetailPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDetailPage.swift; sourceTree = "<group>"; };
 		EBB4C23130D01C5200D97F16 /* ChatDetailFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDetailFactory.swift; sourceTree = "<group>"; };
+		EBB4C23330D0285B00D97F16 /* ChatKeyboardMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatKeyboardMetrics.swift; sourceTree = "<group>"; };
 		ED3D1E7412ACE2CC16656D6820D9977C /* AgentTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTask.swift; sourceTree = "<group>"; };
 		EEEEA0567F3E2281EF1D9DA6A8461747 /* OAuthKeychainStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthKeychainStorage.swift; sourceTree = "<group>"; };
 		EF0B9C431715CD8FD9D37FAB2B54D26A /* ChatMemoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMemoryModels.swift; sourceTree = "<group>"; };
@@ -994,6 +996,7 @@
 				EBB4C22A30D014CC00D97F16 /* ChatDetailController.swift */,
 				EBB4C22F30D01C1B00D97F16 /* ChatDetailPage.swift */,
 				EBB4C23130D01C5200D97F16 /* ChatDetailFactory.swift */,
+				EBB4C23330D0285B00D97F16 /* ChatKeyboardMetrics.swift */,
 			);
 			path = List;
 			sourceTree = "<group>";
@@ -1986,6 +1989,7 @@
 				EBB4C21B30CFD51700D97F16 /* ChatListController.swift in Sources */,
 				C0B3A36D689B2696B945B536E39F6B2A /* RuntimeStatus.swift in Sources */,
 				F2345E7D68227A0C93DEDDB19A0B2831 /* RuntimeStatusView.swift in Sources */,
+				EBB4C23430D0285B00D97F16 /* ChatKeyboardMetrics.swift in Sources */,
 				A67F87586C9A3864888FA89E5A1D6956 /* SQLiteStore.swift in Sources */,
 				A8AEC1C97F189DEC768F3C39EC43C627 /* ScenePhaseMonitor.swift in Sources */,
 				FA7E9BF492E04583BD6C06F558351E5C /* SessionFileRouter.swift in Sources */,

@@ -1,9 +1,11 @@
 import SwiftUI
 
 /// 最小输入栏：只负责取文字并提交，发送逻辑全部走 `ChatSendPipeline`。
-/// 视觉沿用旧 UI 的磨砂圆角条 + 34pt 圆形发送键。
+/// 焦点由外层 `@FocusState` 单一持有；下滑手势与点外面共用同一个收键盘入口。
 struct ChatInputBar: View {
     @Binding var text: String
+    var focus: FocusState<Bool>.Binding
+    let onDismissKeyboard: () -> Void
     let onSend: (String) -> Void
 
     var body: some View {
@@ -12,6 +14,7 @@ struct ChatInputBar: View {
                 .font(.body)
                 .lineLimit(1)
                 .submitLabel(.send)
+                .focused(focus)
                 .onSubmit(send)
             sendButton
         }
@@ -23,6 +26,9 @@ struct ChatInputBar: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)
         }
+        .gesture(DragGesture(minimumDistance: 20).onEnded { value in
+            if value.translation.height > 40 { onDismissKeyboard() }
+        })
     }
 
     private var sendButton: some View {

@@ -4,6 +4,8 @@ struct ChatView: View {
     let session: ChatSession
 
     @State private var inputText = ""
+    /// 唯一焦点源：UIKit responder 跟随它，不再有两套焦点状态。
+    @FocusState private var isInputFocused: Bool
     /// 每次发送 +1，驱动列表重建（不做隐式观察，数据流单向）。
     @State private var revision = 0
     @State private var showTokenUsage = false
@@ -16,10 +18,12 @@ struct ChatView: View {
             ThemeBackground(slot: .chat)
             ChatListRepresentable(session: session, revision: revision)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
+                .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
         }
         .overlay(alignment: .bottom) {
             // 输入栏外层不加任何背景：底部安全区由列表与背景层穿透。
-            ChatInputBar(text: $inputText) { text in
+            ChatInputBar(text: $inputText, focus: $isInputFocused,
+                         onDismissKeyboard: dismissKeyboard) { text in
                 ChatSendPipeline.submit(ChatSendPipeline.Request(
                     session: session,
                     text: text,
@@ -28,6 +32,7 @@ struct ChatView: View {
                     deepLinkCallback: nil
                 ))
                 revision += 1
+                dismissKeyboard()
             }
             .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
             .padding(.bottom, 8)
@@ -50,6 +55,12 @@ struct ChatView: View {
             guard let text = note.userInfo?["text"] as? String else { return }
             inputText += text
         }
+    }
+
+    /// 收键盘的唯一入口：点外面、下滑输入栏、发送后都走它，不等隐藏通知、不加延迟。
+    private func dismissKeyboard() {
+        guard isInputFocused else { return }
+        isInputFocused = false
     }
 
     /// 标题栏交给系统渲染，不自绘背景/渐变（滚到顶部由系统给透明 scrollEdgeAppearance）。
