@@ -1,8 +1,7 @@
 import UIKit
 
 private enum CanvasHit {
-    case thinking(String)
-    case tools([ToolDetail])
+    case badge(IndicatorContent)
 }
 
 /// 只负责画的 cell：接受「已算好的行 + 同一次排版的 layout」，不回报高度、不改布局。
@@ -37,8 +36,8 @@ final class ChatRowCell: UICollectionViewCell {
     }
 
     @objc private func handleTap() {
-        guard let hit = canvas.hit(at: tap.location(in: canvas)) else { return }
-        switch hit {
+        guard case .badge(let content)? = canvas.hit(at: tap.location(in: canvas)) else { return }
+        switch content {
         case .thinking(let text): onThinkingTap?(text)
         case .tools(let details): onToolTap?(details)
         }
@@ -81,9 +80,8 @@ private final class ChatRowCanvas: UIView {
     private var row: Row?
     private var textLayout: TextKitLayout?
     private var style: ChatTextStyle?
-    private var thinkingText: String?
-    private var thinkingRect: CGRect?
-    private var toolRects: [(CGRect, [ToolDetail])] = []
+    /// 唯一的命中登记表：不区分思考/工具，内容由 IndicatorContent 携带。
+    private var badgeRects: [(CGRect, IndicatorContent)] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -98,19 +96,14 @@ private final class ChatRowCanvas: UIView {
         self.row = row
         self.textLayout = layout
         self.style = style
-        self.thinkingText = nil
-        self.thinkingRect = nil
-        self.toolRects = []
+        self.badgeRects = []
         setNeedsDisplay()
     }
 
     /// 命中区域在 draw 时记录，点击时只读，不重新计算布局。
     func hit(at point: CGPoint) -> CanvasHit? {
-        if let rect = thinkingRect, rect.contains(point), let text = thinkingText {
-            return .thinking(text)
-        }
-        for (rect, details) in toolRects where rect.contains(point) {
-            return .tools(details)
+        for (rect, content) in badgeRects where rect.contains(point) {
+            return .badge(content)
         }
         return nil
     }
@@ -125,7 +118,7 @@ private final class ChatRowCanvas: UIView {
         case .assistantText:
             textLayout?.draw(in: rect)
         case .indicators(let indicators):
-            drawIndicators(indicators, in: rect)
+            drawIndicators(indicators)
         case .status(let status):
             drawStatus(status, in: rect)
         }
@@ -144,7 +137,7 @@ private final class ChatRowCanvas: UIView {
                                     width: width - 2 * paddingH, height: rect.height - 2 * paddingV))
     }
 
-    /// ✨ + 名字：旧 UI 的助理身份头（每行助手消息一行）。
+    /// ✨ + 名字：旧 UI 的助理身份头（每条助手消息一行）。
     private func drawHeader(_ name: String, in rect: CGRect) {
         ("✨" as NSString).draw(in: CGRect(x: 0, y: 2, width: 22, height: 22),
                                withAttributes: [.font: UIFont.systemFont(ofSize: 18)])
@@ -153,89 +146,63 @@ private final class ChatRowCanvas: UIView {
                                                  .foregroundColor: UIColor.label])
     }
 
-    /// 同一轮：思考条在最左，后面跟本轮工具圆点；工具超过 3 个折成 +N。
-    private func drawIndicators(_ indicators: [Indicator], in rect: CGRect) {
-        let size = ChatLayoutMetrics.indicatorSize
-        let spacing = ChatLayoutMetrics.indicatorSpacing
+    /// 本轮全部指示器统一经 IndicatorPresentation 转成同一种 badge，再逐个用 drawBadge 画。
+    private func drawIndicators(_ indicators: [Indicator]) {
+        let badges = indicators.map(IndicatorPresentation.badge(for:))
+        let visible = Array(badges.prefix(ChatLayoutMetrics.indicatorMaxVisible))
+        let remaining = Array(badges.dropFirst(ChatLayoutMetrics.indicatorMaxVisible))
         var x: CGFloat = 0
-        for indicator in indicators {
-            if case .thinking(_, let text) = indicator {
-                drawThinkingBar(at: x, size: size, text: text)
-                x += ChatLayoutMetrics.thinkingBarWidth + spacing
-                break
-            }
+        for badge in visible {
+            x += drawBadge(badge, at: x) + ChatLayoutMetrics.indicatorSpacing
         }
-        let tools = indicators.compactMap {
-            if case .tool(let detail) = $0 { return detail }
-            return nil
-        }
-        let visible = min(tools.count, 3)
-        for index in 0..<visible {
-            drawDot(at: x, size: size, indicator: .tool(tools[index]), badge: nil)
-            x += size + spacing
-        }
-        let remaining = Array(tools.dropFirst(visible))
         if !remaining.isEmpty {
-            drawDot(at: x, size: size, indicator: nil, badge: "+\(remaining.count)")
-            // +N 圆点记录被折叠的全部工具，点开可逐条查看。
-            if let last = toolRects.last {
-                toolRects[toolRects.count - 1] = (last.0, remaining)
+            let details = remaining.flatMap { badge -> [ToolDetail] in
+                if case .tools(let items) = badge.content { return items }
+                return []
             }
+            _ = drawBadge(IndicatorPresentation.overflow(details), at: x)
         }
     }
 
-    private func drawThinkingBar(at x: CGFloat, size: CGFloat, text: String) {
-        let rect = CGRect(x: x, y: 0, width: ChatLayoutMetrics.thinkingBarWidth, height: size)
-        let path = UIBezierPath(roundedRect: rect, cornerRadius: size / 2)
-        UIColor.secondarySystemFill.setFill()
-        path.fill()
-        (("✨ " + String(localized: "show_thinking_process")) as NSString).draw(
-            in: rect.insetBy(dx: 12, dy: 0),
-            withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold),
-                             .foregroundColor: UIColor.secondaryLabel,
-                             .paragraphStyle: centeredParagraph()])
-        thinkingRect = rect
-        thinkingText = text
-    }
-
-    private func drawDot(at x: CGFloat, size: CGFloat, indicator: Indicator?, badge: String?) {
-        let dot = CGRect(x: x, y: 0, width: size, height: size)
-        let path = UIBezierPath(ovalIn: dot)
+    /// **所有指示器共用的唯一绘制函数**：改这里，思考/工具/+N 一起变。
+    private func drawBadge(_ badge: IndicatorBadge, at x: CGFloat) -> CGFloat {
+        let size = ChatLayoutMetrics.indicatorSize
+        let width = ChatLayoutMetrics.indicatorBadgeWidth
+        let frame = CGRect(x: x, y: 0, width: width, height: size)
+        let path = UIBezierPath(roundedRect: frame, cornerRadius: size / 2)
         UIColor.secondarySystemBackground.setFill()
         path.fill()
-
-        let color: UIColor
-        let symbolName: String
-        switch indicator {
-        case .some(.thinking):
-            color = .systemGreen
-            symbolName = "wand.and.stars"
-        case .some(.tool(let detail)):
-            color = detail.success ? .systemGreen : ChatLayoutMetrics.accentColor
-            symbolName = symbol(for: detail.name)
-            toolRects.append((dot, [detail]))
-        case .none:
-            color = .secondaryLabel
-            symbolName = ""
-            toolRects.append((dot, []))
-        }
+        let color = tint(for: badge.tone)
         color.setStroke()
         path.lineWidth = 1
         path.stroke()
 
-        if let badge {
-            (badge as NSString).draw(in: dot, withAttributes: [
-                .font: UIFont.systemFont(ofSize: 13, weight: .semibold),
-                .foregroundColor: UIColor.secondaryLabel,
-                .paragraphStyle: centeredParagraph()
-            ])
-            return
+        let symbolSide = ChatLayoutMetrics.indicatorSymbolSize + 2
+        if let image = UIImage(systemName: badge.symbol,
+                               withConfiguration: UIImage.SymbolConfiguration(
+                                pointSize: ChatLayoutMetrics.indicatorSymbolSize, weight: .semibold)) {
+            image.withTintColor(color, renderingMode: .alwaysOriginal)
+                .draw(in: CGRect(x: x + 8, y: (size - symbolSide) / 2,
+                                 width: symbolSide, height: symbolSide))
         }
-        guard !symbolName.isEmpty,
-              let image = UIImage(systemName: symbolName,
-                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)) else { return }
-        image.withTintColor(color, renderingMode: .alwaysOriginal)
-            .draw(in: dot.insetBy(dx: 10, dy: 10))
+        let labelX = x + 8 + symbolSide + 4
+        (badge.label as NSString).draw(
+            in: CGRect(x: labelX, y: (size - 16) / 2, width: frame.maxX - labelX - 8, height: 16),
+            withAttributes: [.font: UIFont.systemFont(ofSize: ChatLayoutMetrics.indicatorLabelSize,
+                                                      weight: .semibold),
+                             .foregroundColor: UIColor.secondaryLabel,
+                             .paragraphStyle: truncatingParagraph()])
+        badgeRects.append((frame, badge.content))
+        return width
+    }
+
+    private func tint(for tone: IndicatorBadge.Tone) -> UIColor {
+        switch tone {
+        case .success: return .systemGreen
+        case .running: return ChatLayoutMetrics.accentColor
+        case .interrupted: return .systemOrange
+        case .neutral: return .secondaryLabel
+        }
     }
 
     private func drawStatus(_ status: RowStatus, in rect: CGRect) {
@@ -283,21 +250,9 @@ private final class ChatRowCanvas: UIView {
                                                  .foregroundColor: UIColor.secondaryLabel])
     }
 
-    private func symbol(for toolName: String) -> String {
-        let name = toolName.lowercased()
-        if name.contains("shell") || name.contains("terminal") { return "terminal" }
-        if name.contains("browser") { return "globe" }
-        if name.contains("image") || name.contains("vision") { return "photo" }
-        if name.contains("memory") { return "brain.head.profile" }
-        if name.contains("subagent") { return "person.2.fill" }
-        if name.contains("write") || name.contains("edit") { return "square.and.pencil" }
-        if name.contains("read") || name.contains("document") { return "doc.text" }
-        return "wrench.and.screwdriver"
-    }
-
-    private func centeredParagraph() -> NSParagraphStyle {
+    private func truncatingParagraph() -> NSParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byTruncatingTail
         return paragraph
     }
 }

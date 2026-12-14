@@ -15,11 +15,14 @@ enum ChatLayoutMetrics {
     static let bubbleLeadingSpacer: CGFloat = 60
     static let textVerticalInset: CGFloat = 4
 
-    /// 指示器圆点直径 = 指示器行高（同一常量，不参与文本测量）。
+    /// 指示器的**唯一外观口径**：行高、每个 badge 的高宽、间距、字号、平铺上限。
+    /// 思考、工具、+N 全部读这一组值，改这里四种指示器一起变。
     static let indicatorSize: CGFloat = 36
     static let indicatorSpacing: CGFloat = 6
-    /// 思考条宽度（与指示器同一行的左侧元素）。
-    static let thinkingBarWidth: CGFloat = 120
+    static let indicatorBadgeWidth: CGFloat = 76
+    static let indicatorSymbolSize: CGFloat = 15
+    static let indicatorLabelSize: CGFloat = 11
+    static let indicatorMaxVisible = 3
     /// 状态行固定高（不参与文本测量）。
     static let statusRowHeight: CGFloat = 24
     /// 每条助手消息的 ✨ 身份头行高（旧 UI 实测约 26pt）。
