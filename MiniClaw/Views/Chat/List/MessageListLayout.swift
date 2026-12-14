@@ -265,7 +265,8 @@ public final class MessageListLayout: UICollectionViewLayout {
     ///
     public var isAutoScrollPinning: Bool = false
 
-    public var itemSpacing: CGFloat = 0
+    /// 行间距默认 6pt：表路径与非表路径必须一致（之前默认 0，表没贴上的帧里行会贴在一起）。
+    public var itemSpacing: CGFloat = 6
 
     /// 写入条目：measured > precalc > estimated，低优先级不覆盖高优先级。
     /// 返回是否写入成功；`false` 仅表示被闸门拒绝（非有限/负值或优先级不足），调用方可据此告警。
