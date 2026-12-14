@@ -68,13 +68,11 @@ enum ChatSendPipeline {
     /// 深链附件数据的落盘（headless 特有；UI 侧附件已由输入栏落好）。
     static func store(deepLinkAttachments: [AppState.DeepLinkAttachment], sessionID: UUID) -> [String] {
         guard !deepLinkAttachments.isEmpty else { return [] }
-        let directory = SessionFileRouter.shared.sessionHostDirectory(for: sessionID)
-            .appendingPathComponent("attachments", isDirectory: true)
+        let directory = AttachmentRules.directory(for: sessionID)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var paths: [String] = []
         for attachment in deepLinkAttachments {
-            let safeName = attachment.fileName.replacingOccurrences(of: "/", with: "_")
-            let name = "\(UUID().uuidString.prefix(8))_\(safeName)"
+            let name = AttachmentRules.storedName(for: attachment.fileName)
             do {
                 try attachment.data.write(to: directory.appendingPathComponent(name))
                 paths.append("attachments/\(name)")

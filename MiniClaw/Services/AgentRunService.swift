@@ -199,16 +199,8 @@ final class AgentRunService {
         var droppedNames: [String] = []
         var droppedPaths: [String] = []
         for path in paths {
-            let kind = AttachmentKind.from(ext: (path as NSString).pathExtension)
-            let supported: Bool
-            switch kind {
-            case .image:    supported = endpoint.supportsImageInput
-            // 文档不再作为独立输入模态：统一经 read_document 工具读取，不入原生请求体。
-            case .document: supported = false
-            case .audio:    supported = endpoint.supportsAudioInput
-            case .video:    supported = endpoint.supportsVideoInput
-            }
-            if supported {
+            // 唯一判定入口：模态去向不再在此处与 UI/发送侧各判一次。
+            if AttachmentRules.disposition(for: path, endpoint: endpoint).isNative {
                 allowed.append(path)
             } else {
                 droppedNames.append((path as NSString).lastPathComponent)
