@@ -11,38 +11,55 @@ struct ChatView: View {
     @State private var showBrowser = false
 
     var body: some View {
-        ChatListRepresentable(session: session, revision: revision)
-            .overlay(alignment: .bottom) {
-                ChatInputBar(text: $inputText) { text in
-                    ChatSendPipeline.submit(ChatSendPipeline.Request(
-                        session: session,
-                        text: text,
-                        attachmentPaths: [],
-                        skillName: nil,
-                        deepLinkCallback: nil
-                    ))
-                    revision += 1
-                }
-                .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
-                .padding(.bottom, 8)
+        ZStack {
+            // 背景层铺满全屏（含顶栏与底部安全区），列表穿透、控制器与 cell 均透明。
+            ThemeBackground(slot: .chat)
+            ChatListRepresentable(session: session, revision: revision)
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
+        }
+        .overlay(alignment: .bottom) {
+            // 输入栏外层不加任何背景：底部安全区由列表与背景层穿透。
+            ChatInputBar(text: $inputText) { text in
+                ChatSendPipeline.submit(ChatSendPipeline.Request(
+                    session: session,
+                    text: text,
+                    attachmentPaths: [],
+                    skillName: nil,
+                    deepLinkCallback: nil
+                ))
+                revision += 1
             }
-            .navigationTitle(session.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) { sessionMenu }
-            }
-            .sheet(isPresented: $showTokenUsage) { SessionTokenUsageView(session: session) }
-            .sheet(isPresented: $showBrowser) {
-                BrowserView(startURL: nil).presentationDetents([.large])
-            }
-            .fullScreenCover(isPresented: $showTerminal) {
-                TerminalView(initialSessionID: session.id, initialSessionTitle: session.title)
-            }
-            .onAppear { BrowserEngineAdapter.shared.setSession(session.id) }
-            .onReceive(NotificationCenter.default.publisher(for: .chatInputAppendRequested)) { note in
-                guard let text = note.userInfo?["text"] as? String else { return }
-                inputText += text
-            }
+            .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
+            .padding(.bottom, 8)
+        }
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) { header }
+            ToolbarItem(placement: .navigationBarTrailing) { sessionMenu }
+        }
+        .sheet(isPresented: $showTokenUsage) { SessionTokenUsageView(session: session) }
+        .sheet(isPresented: $showBrowser) {
+            BrowserView(startURL: nil).presentationDetents([.large])
+        }
+        .fullScreenCover(isPresented: $showTerminal) {
+            TerminalView(initialSessionID: session.id, initialSessionTitle: session.title)
+        }
+        .onAppear { BrowserEngineAdapter.shared.setSession(session.id) }
+        .onReceive(NotificationCenter.default.publisher(for: .chatInputAppendRequested)) { note in
+            guard let text = note.userInfo?["text"] as? String else { return }
+            inputText += text
+        }
+    }
+
+    /// 标题栏交给系统渲染，不自绘背景/渐变（滚到顶部由系统给透明 scrollEdgeAppearance）。
+    private var header: some View {
+        VStack(spacing: 1) {
+            Text(session.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(AppState.shared?.currentModelDisplayName ?? "")
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .transaction { $0.animation = nil }
     }
 
     /// 右上角菜单：只接现成页面，不放假按钮。

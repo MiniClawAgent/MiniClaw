@@ -22,6 +22,8 @@ enum ChatLayoutMetrics {
     static let thinkingBarWidth: CGFloat = 120
     /// 状态行固定高（不参与文本测量）。
     static let statusRowHeight: CGFloat = 24
+    /// 每条助手消息的 ✨ 身份头行高（旧 UI 实测约 26pt）。
+    static let headerRowHeight: CGFloat = 26
     /// 输入栏单行高度（悬浮条本身，不含外边距与安全区）。
     static let inputBarHeight: CGFloat = 53
 

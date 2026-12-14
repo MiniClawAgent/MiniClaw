@@ -1,11 +1,19 @@
 import UIKit
 
-/// 本轮思考内容的展示页：只读文本，不参与列表布局/高度。
-final class ChatThinkingDetailController: UIViewController {
-    private let text: String
+/// 通用详情页：标题 + 若干「小节标题/正文」，只读可选中。
+/// 思考内容与工具参数/结果共用这一处呈现，不各自造界面。
+final class ChatDetailController: UIViewController {
+    struct Section {
+        let title: String
+        let body: String
+    }
 
-    init(text: String) {
-        self.text = text
+    private let pageTitle: String
+    private let sections: [Section]
+
+    init(title: String, sections: [Section]) {
+        self.pageTitle = title
+        self.sections = sections
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -14,17 +22,27 @@ final class ChatThinkingDetailController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        title = String(localized: "show_thinking_process")
+        title = pageTitle
         navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done,
                                                             target: self, action: #selector(close))
+
+        let text = NSMutableAttributedString()
+        for section in sections {
+            if !section.title.isEmpty {
+                text.append(NSAttributedString(string: section.title + "\n",
+                                               attributes: [.font: UIFont.boldSystemFont(ofSize: 14),
+                                                             .foregroundColor: UIColor.label]))
+            }
+            text.append(NSAttributedString(string: section.body + "\n\n",
+                                           attributes: [.font: UIFont.systemFont(ofSize: 13),
+                                                         .foregroundColor: UIColor.secondaryLabel]))
+        }
 
         let textView = UITextView()
         textView.isEditable = false
         textView.isSelectable = true
         textView.alwaysBounceVertical = true
-        textView.font = .systemFont(ofSize: 13)
-        textView.textColor = .secondaryLabel
-        textView.text = text
+        textView.attributedText = text
         textView.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
         textView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(textView)

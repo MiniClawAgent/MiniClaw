@@ -6,10 +6,20 @@ enum RowRole: String, Equatable {
     case other
 }
 
+/// 工具详情所需的最小数据（值类型，随行投影一起走，不回读 UI）。
+struct ToolDetail: Equatable {
+    let name: String
+    let success: Bool
+    let arguments: String
+    let resultText: String
+    let duration: TimeInterval?
+    let wasInterrupted: Bool
+}
+
 /// 一轮里的一个指示器。思考指示器开启新一轮，工具指示器跟在本轮思考指示器之后。
 enum Indicator: Equatable {
     case thinking(index: Int, text: String)
-    case tool(name: String, success: Bool)
+    case tool(ToolDetail)
 }
 
 /// 消息终态/运行态（状态行的唯一输入）。
@@ -31,6 +41,8 @@ struct RowStatus: Equatable {
 /// 行的种类。携带绘图所需的最小信息，不含任何布局/高度状态。
 enum RowKind: Equatable {
     case userText
+    /// 每条助手消息一行的身份头（✨ + 名字）。
+    case header(name: String)
     case assistantText
     /// 同一轮的思考 + 工具指示器，合并成一行。
     case indicators([Indicator])
@@ -63,6 +75,7 @@ struct RowSource: Equatable {
         let success: Bool
         let position: Int
         let order: Int
+        let detail: ToolDetail
     }
 
     let id: UUID
@@ -72,6 +85,8 @@ struct RowSource: Equatable {
     let tools: [Tool]
     /// 仅助手消息有状态行。
     let status: RowStatus?
+    /// 头部名字（助手身份的唯一来源）。
+    let headerName: String
 
     /// `ChatMessage` → 值类型快照的**唯一转换点**。
     static func make(from message: ChatMessage) -> RowSource {
@@ -85,9 +100,14 @@ struct RowSource: Equatable {
             },
             tools: message.toolCalls.map {
                 Tool(id: $0.id, name: $0.name, success: $0.success,
-                     position: $0.position, order: $0.timelineOrder)
+                     position: $0.position, order: $0.timelineOrder,
+                     detail: ToolDetail(name: $0.name, success: $0.success,
+                                        arguments: $0.arguments, resultText: $0.resultText,
+                                        duration: $0.duration,
+                                        wasInterrupted: $0.wasInterrupted))
             },
-            status: message.role == .assistant ? status(of: message) : nil
+            status: message.role == .assistant ? status(of: message) : nil,
+            headerName: SoulStore.cachedMetadata.name
         )
     }
 
@@ -132,6 +152,9 @@ enum RowProjection {
                 guard !source.content.isEmpty else { continue }
                 rows.append(textRow(source: source, start: 0, text: source.content, kind: .userText))
             case .assistant:
+                rows.append(Row(id: "\(source.id.uuidString):header", messageID: source.id,
+                                role: .assistant, kind: .header(name: source.headerName),
+                                markdown: ""))
                 rows.append(contentsOf: assistantRows(source))
             case .other:
                 continue
@@ -165,7 +188,7 @@ enum RowProjection {
             markers.append(Marker(order: t.order,
                                   position: min(max(0, t.position), count),
                                   startsRound: false, roundKey: "",
-                                  indicator: .tool(name: t.name, success: t.success)))
+                                  indicator: .tool(t.detail)))
         }
         markers.sort { ($0.order, $0.startsRound ? 0 : 1) < ($1.order, $1.startsRound ? 0 : 1) }
 

@@ -86,6 +86,8 @@ enum HeightAuthority {
                 + (row.kind == .userText ? 2 * ChatLayoutMetrics.bubblePaddingV : 0)
         case .indicators:
             return ChatLayoutMetrics.indicatorSize
+        case .header:
+            return ChatLayoutMetrics.headerRowHeight
         case .status:
             return ChatLayoutMetrics.statusRowHeight
         }
@@ -97,7 +99,7 @@ enum HeightAuthority {
             return TextKitLayout(markdown: row.markdown,
                                  width: textContainerWidth(for: row, tableWidth: textWidth),
                                  style: style, role: row.role)
-        case .indicators, .status:
+        case .indicators, .header, .status:
             return nil
         }
     }

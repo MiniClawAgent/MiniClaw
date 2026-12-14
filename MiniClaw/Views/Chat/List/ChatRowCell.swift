@@ -1,20 +1,31 @@
 import UIKit
 
+private enum CanvasHit {
+    case thinking(String)
+    case tools([ToolDetail])
+}
+
 /// 只负责画的 cell：接受「已算好的行 + 同一次排版的 layout」，不回报高度、不改布局。
+/// 指示器的点击由 contentView 上唯一的手势识别器承接，命中区域由 Canvas 绘制时记录。
 final class ChatRowCell: UICollectionViewCell {
     static let reuseID = "ChatRowCell"
 
     private let canvas = ChatRowCanvas()
     private let selectionHost = ChatSelectionTextView()
+    private let tap = UITapGestureRecognizer()
     private var renderedRow: Row?
     private var renderedLayout: TextKitLayout?
-    /// 点思考条展示本轮思考内容（由控制器统一呈现，不在 cell 里造界面）。
+
     var onThinkingTap: ((String) -> Void)?
+    var onToolTap: (([ToolDetail]) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentView.addSubview(canvas)
         contentView.addSubview(selectionHost)
+        tap.addTarget(self, action: #selector(handleTap))
+        tap.cancelsTouchesInView = false
+        contentView.addGestureRecognizer(tap)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -25,12 +36,20 @@ final class ChatRowCell: UICollectionViewCell {
         selectionHost.frame = selectionFrame(in: contentView.bounds)
     }
 
+    @objc private func handleTap() {
+        guard let hit = canvas.hit(at: tap.location(in: canvas)) else { return }
+        switch hit {
+        case .thinking(let text): onThinkingTap?(text)
+        case .tools(let details): onToolTap?(details)
+        }
+    }
+
     func render(row: Row, layout: TextKitLayout?, style: ChatTextStyle) {
         renderedRow = row
         renderedLayout = layout
-        canvas.onThinkingTap = onThinkingTap
         canvas.render(row: row, layout: layout, style: style)
         let selectable = row.kind == .assistantText || row.kind == .userText
+        tap.isEnabled = !selectable
         selectionHost.isHidden = !selectable
         if selectable, let attributed = layout?.attributedString {
             selectionHost.install(attributed: attributed)
@@ -62,9 +81,9 @@ private final class ChatRowCanvas: UIView {
     private var row: Row?
     private var textLayout: TextKitLayout?
     private var style: ChatTextStyle?
-    var onThinkingTap: ((String) -> Void)?
     private var thinkingText: String?
     private var thinkingRect: CGRect?
+    private var toolRects: [(CGRect, [ToolDetail])] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -81,17 +100,19 @@ private final class ChatRowCanvas: UIView {
         self.style = style
         self.thinkingText = nil
         self.thinkingRect = nil
+        self.toolRects = []
         setNeedsDisplay()
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let point = touches.first?.location(in: self),
-              let rect = thinkingRect, rect.contains(point),
-              let text = thinkingText else {
-            super.touchesEnded(touches, with: event)
-            return
+    /// 命中区域在 draw 时记录，点击时只读，不重新计算布局。
+    func hit(at point: CGPoint) -> CanvasHit? {
+        if let rect = thinkingRect, rect.contains(point), let text = thinkingText {
+            return .thinking(text)
         }
-        onThinkingTap?(text)
+        for (rect, details) in toolRects where rect.contains(point) {
+            return .tools(details)
+        }
+        return nil
     }
 
     override func draw(_ rect: CGRect) {
@@ -99,6 +120,8 @@ private final class ChatRowCanvas: UIView {
         switch row.kind {
         case .userText:
             drawUserBubble(rect, style: style)
+        case .header(let name):
+            drawHeader(name, in: rect)
         case .assistantText:
             textLayout?.draw(in: rect)
         case .indicators(let indicators):
@@ -121,6 +144,15 @@ private final class ChatRowCanvas: UIView {
                                     width: width - 2 * paddingH, height: rect.height - 2 * paddingV))
     }
 
+    /// ✨ + 名字：旧 UI 的助理身份头（每行助手消息一行）。
+    private func drawHeader(_ name: String, in rect: CGRect) {
+        ("✨" as NSString).draw(in: CGRect(x: 0, y: 2, width: 22, height: 22),
+                               withAttributes: [.font: UIFont.systemFont(ofSize: 18)])
+        (name as NSString).draw(in: CGRect(x: 26, y: 3, width: rect.width - 26, height: 21),
+                                withAttributes: [.font: UIFont.systemFont(ofSize: 17, weight: .semibold),
+                                                 .foregroundColor: UIColor.label])
+    }
+
     /// 同一轮：思考条在最左，后面跟本轮工具圆点；工具超过 3 个折成 +N。
     private func drawIndicators(_ indicators: [Indicator], in rect: CGRect) {
         let size = ChatLayoutMetrics.indicatorSize
@@ -133,18 +165,22 @@ private final class ChatRowCanvas: UIView {
                 break
             }
         }
-        let tools = indicators.filter {
-            if case .tool = $0 { return true }
-            return false
+        let tools = indicators.compactMap {
+            if case .tool(let detail) = $0 { return detail }
+            return nil
         }
         let visible = min(tools.count, 3)
         for index in 0..<visible {
-            drawDot(at: x, size: size, indicator: tools[index])
+            drawDot(at: x, size: size, indicator: .tool(tools[index]), badge: nil)
             x += size + spacing
         }
-        let remaining = tools.count - visible
-        if remaining > 0 {
-            drawDot(at: x, size: size, indicator: nil, badge: "+\(remaining)")
+        let remaining = Array(tools.dropFirst(visible))
+        if !remaining.isEmpty {
+            drawDot(at: x, size: size, indicator: nil, badge: "+\(remaining.count)")
+            // +N 圆点记录被折叠的全部工具，点开可逐条查看。
+            if let last = toolRects.last {
+                toolRects[toolRects.count - 1] = (last.0, remaining)
+            }
         }
     }
 
@@ -162,7 +198,7 @@ private final class ChatRowCanvas: UIView {
         thinkingText = text
     }
 
-    private func drawDot(at x: CGFloat, size: CGFloat, indicator: Indicator?, badge: String? = nil) {
+    private func drawDot(at x: CGFloat, size: CGFloat, indicator: Indicator?, badge: String?) {
         let dot = CGRect(x: x, y: 0, width: size, height: size)
         let path = UIBezierPath(ovalIn: dot)
         UIColor.secondarySystemBackground.setFill()
@@ -174,12 +210,14 @@ private final class ChatRowCanvas: UIView {
         case .some(.thinking):
             color = .systemGreen
             symbolName = "wand.and.stars"
-        case .some(.tool(let name, let success)):
-            color = success ? .systemGreen : ChatLayoutMetrics.accentColor
-            symbolName = symbol(for: name)
+        case .some(.tool(let detail)):
+            color = detail.success ? .systemGreen : ChatLayoutMetrics.accentColor
+            symbolName = symbol(for: detail.name)
+            toolRects.append((dot, [detail]))
         case .none:
             color = .secondaryLabel
             symbolName = ""
+            toolRects.append((dot, []))
         }
         color.setStroke()
         path.lineWidth = 1

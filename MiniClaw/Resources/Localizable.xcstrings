@@ -61761,6 +61761,33 @@
         }
       }
     },
+    "tool_detail_arguments" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Arguments" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "引数" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "인자" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "参数" } }
+      }
+    },
+    "tool_detail_duration" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Duration" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "所要時間" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "소요 시간" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "耗时" } }
+      }
+    },
+    "tool_detail_result" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Result" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "結果" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "결과" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "结果" } }
+      }
+    },
     "tool_indicator_desc" : {
       "extractionState" : "manual",
       "localizations" : {

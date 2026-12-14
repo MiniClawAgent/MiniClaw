@@ -24,7 +24,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        // 背景由 SwiftUI 侧的 ThemeBackground 铺满，控制器与列表都保持透明（顶部/底部穿透）。
+        view.backgroundColor = .clear
         collectionView.backgroundColor = .clear
         collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.register(ChatRowCell.self, forCellWithReuseIdentifier: ChatRowCell.reuseID)
@@ -36,6 +37,20 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
                                         onTerminal: { [weak self] in self?.rebuild(intent: .pinBottom) })
         streamBinding = binding
         binding.start()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 把列表注册给系统导航栏：滚到顶部用透明 scrollEdgeAppearance，滑到栏下切材质。
+        // 不自己画渐变、不强制 toolbarBackground。
+        var host: UIViewController? = self
+        while let current = host {
+            if let navigation = current.navigationController {
+                navigation.setContentScrollView(collectionView, for: .top)
+                break
+            }
+            host = current.parent
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -85,7 +100,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
 
     /// inset 只是「意图的输入」，真正的写入由 ChatScrollAuthority 完成。
     private func currentInsets() -> ChatScrollAuthority.Insets {
-        ChatScrollAuthority.Insets(top: view.safeAreaInsets.top + 8,
+        ChatScrollAuthority.Insets(top: view.safeAreaInsets.top,
                                    bottom: view.safeAreaInsets.bottom
                                        + ChatLayoutMetrics.inputBarHeight + 8)
     }
@@ -106,12 +121,40 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         }
         cell.render(row: table.rows[indexPath.item],
                     layout: table.layouts[indexPath.item], style: style)
-        cell.onThinkingTap = { [weak self] text in self?.presentThinking(text) }
+        cell.onThinkingTap = { [weak self] text in
+            self?.presentDetail(title: String(localized: "show_thinking_process"),
+                                sections: [.init(title: "", body: text)])
+        }
+        cell.onToolTap = { [weak self] details in self?.presentTools(details) }
         return cell
     }
 
-    private func presentThinking(_ text: String) {
-        let navigation = UINavigationController(rootViewController: ChatThinkingDetailController(text: text))
+    private func presentTools(_ details: [ToolDetail]) {
+        var sections: [ChatDetailController.Section] = []
+        for (index, detail) in details.enumerated() {
+            let prefix = details.count > 1 ? "#\(index + 1) \(detail.name)" : detail.name
+            var body = String(localized: "status") + ": " + toolStatus(detail)
+            if let duration = detail.duration {
+                body += "\n" + String(localized: "tool_detail_duration")
+                    + ": \(String(format: "%.2f", duration))s"
+            }
+            sections.append(.init(title: prefix + "\n" + String(localized: "tool_detail_arguments"),
+                                  body: detail.arguments.isEmpty ? "—" : detail.arguments))
+            sections.append(.init(title: String(localized: "tool_detail_result"),
+                                  body: body + "\n\n" + (detail.resultText.isEmpty
+                                                         ? String(localized: "no_output") : detail.resultText)))
+        }
+        presentDetail(title: details.first?.name ?? String(localized: "tool_calls"), sections: sections)
+    }
+
+    private func toolStatus(_ detail: ToolDetail) -> String {
+        if detail.wasInterrupted { return String(localized: "interrupted") }
+        return detail.success ? String(localized: "completed") : String(localized: "replying")
+    }
+
+    private func presentDetail(title: String, sections: [ChatDetailController.Section]) {
+        let navigation = UINavigationController(
+            rootViewController: ChatDetailController(title: title, sections: sections))
         navigation.modalPresentationStyle = .pageSheet
         present(navigation, animated: true)
     }
