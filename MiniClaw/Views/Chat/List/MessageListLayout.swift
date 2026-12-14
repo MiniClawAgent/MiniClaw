@@ -874,9 +874,13 @@ public final class MessageListLayout: UICollectionViewLayout {
         forPreferredLayoutAttributes preferredAttributes: UICollectionViewLayoutAttributes,
         withOriginalAttributes originalAttributes: UICollectionViewLayoutAttributes
     ) -> Bool {
-        // [2026-12-14 · 单一权威 = cell] 高度一律接受 cell 的自报值；表不参与。
+        // [2026-12-14 · 单一权威 = cell] 高度一律接受 cell 的自报值，并**写回条目**，
+        // 让下一次 prepare 直接用它（否则每次 prepare 又回落到 61/200 的估算 → 空白/跳动）。
         let index = preferredAttributes.indexPath.item
-        _ = index
+        let cellH = preferredAttributes.size.height
+        if cellH.isFinite, cellH >= 0 {
+            setEntry(cellH, source: .measured, at: index)
+        }
         return true
         let prefH = preferredAttributes.size.height
         let origH = originalAttributes.size.height
