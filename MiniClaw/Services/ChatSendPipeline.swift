@@ -13,9 +13,14 @@ enum ChatSendPipeline {
         let deepLinkCallback: (xSuccess: URL?, xError: URL?)?
     }
 
-    /// - Returns: true = 已入队或已启动引擎；false = 路由/引擎启动失败（由调用方回跳 x-error）。
+    /// 发送结果：started 供 headless 回跳判定；droppedNames 供 UI 提示「哪些附件未直传」。
+    struct Outcome {
+        let started: Bool
+        let droppedNames: [String]
+    }
+
     @discardableResult
-    static func submit(_ request: Request) -> Bool {
+    static func submit(_ request: Request) -> Outcome {
         let session = request.session
 
         // ① 回复中 / 已暂停：并入队列（唯一排队写入点），落盘后由 drain 续跑。
@@ -28,16 +33,18 @@ enum ChatSendPipeline {
             )
             PendingMessageStore.shared.save(AppState.shared?.pendingUserMessages[session.id] ?? [],
                                             for: session.id)
-            return true
+            return Outcome(started: true, droppedNames: [])
         }
 
         // ② 路由解析（唯一口径）
         guard let routingPlan = AppState.shared?.resolveModelRoutingPlan(for: .main),
-              let firstEndpoint = routingPlan.endpoints.first else { return false }
+              let firstEndpoint = routingPlan.endpoints.first else {
+            return Outcome(started: false, droppedNames: [])
+        }
 
         // ③ 附件模态过滤 + 拒收附件的路径 hints（唯一构造点）
-        let (allowed, _, dropped) = AgentRunService.filterAttachments(request.attachmentPaths,
-                                                                     endpoint: firstEndpoint)
+        let (allowed, droppedNames, dropped) = AgentRunService.filterAttachments(
+            request.attachmentPaths, endpoint: firstEndpoint)
         let enrichedInput = enrich(request.text, droppedPaths: dropped)
 
         // ④ 用户消息入库并立即落盘
@@ -52,7 +59,7 @@ enum ChatSendPipeline {
         AgentRunService.shared.generateAITitleIfNeeded(session: session, firstUserText: request.text)
 
         // ⑥ 唯一引擎启动口
-        return AgentRunService.shared.startRun(
+        let started = AgentRunService.shared.startRun(
             session: session,
             enrichedInput: enrichedInput,
             userMessageID: userMessage.id,
@@ -63,6 +70,7 @@ enum ChatSendPipeline {
             deepLinkCallback: request.deepLinkCallback,
             uiHooks: nil
         ) != nil
+        return Outcome(started: started, droppedNames: droppedNames)
     }
 
     /// 深链附件数据的落盘（headless 特有；UI 侧附件已由输入栏落好）。

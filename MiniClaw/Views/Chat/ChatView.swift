@@ -13,6 +13,7 @@ struct ChatView: View {
     @State private var showBrowser = false
     @State private var pendingAttachments: [InputAttachment] = []
     @State private var showAttachmentPicker = false
+    @State private var attachmentNotice: String?
     @EnvironmentObject private var appState: AppState
 
     /// 排队队列的展示快照；配件带高度由同一组常量算，交给列表侧作为 inset 输入。
@@ -29,6 +30,9 @@ struct ChatView: View {
         if !pendingAttachments.isEmpty {
             height += ChatLayoutMetrics.queueRowHeight + ChatLayoutMetrics.queueRowSpacing
         }
+        if attachmentNotice != nil {
+            height += ChatLayoutMetrics.queueRowHeight + ChatLayoutMetrics.queueRowSpacing
+        }
         return height
     }
 
@@ -43,6 +47,9 @@ struct ChatView: View {
         .overlay(alignment: .bottom) {
             // 输入栏外层不加任何背景：底部安全区由列表与背景层穿透。
             VStack(spacing: ChatLayoutMetrics.queueRowSpacing) {
+                if let attachmentNotice {
+                    ChatAttachmentNotice(text: attachmentNotice) { self.attachmentNotice = nil }
+                }
                 if !pendingAttachments.isEmpty {
                     ChatAttachmentStrip(attachments: $pendingAttachments)
                 }
@@ -89,6 +96,11 @@ struct ChatView: View {
         .onReceive(NotificationCenter.default.publisher(for: .chatInputAppendRequested)) { note in
             guard let text = note.userInfo?["text"] as? String else { return }
             inputText += text
+        }
+        .task(id: attachmentNotice) {
+            guard attachmentNotice != nil else { return }
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            attachmentNotice = nil
         }
     }
 
@@ -223,10 +235,14 @@ struct ChatView: View {
             text = trimmed
             skill = nil
         }
-        ChatSendPipeline.submit(ChatSendPipeline.Request(
+        let outcome = ChatSendPipeline.submit(ChatSendPipeline.Request(
             session: session, text: text,
             attachmentPaths: pendingAttachments.map(\.relativePath),
             skillName: skill, deepLinkCallback: nil))
+        if !outcome.droppedNames.isEmpty {
+            attachmentNotice = String(format: String(localized: "attachments_modal_notice"),
+                                      outcome.droppedNames.count)
+        }
         pendingAttachments = []
         revision += 1
         dismissKeyboard()

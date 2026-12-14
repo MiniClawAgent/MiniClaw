@@ -4478,6 +4478,15 @@
         }
       }
     },
+    "attachments_modal_notice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld attachment(s) not sent natively (unsupported modality); passed as file path hints instead" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "%lld 件の添付は非対応モダリティのためネイティブ送信せず、ファイルパス提示に切り替えました" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "%lld개 첨부는 지원하지 않는 모달리티라 원본 전송 대신 파일 경로 힌트로 전달했습니다" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "%lld 个附件模型不支持原生读取，已改为文件路径提示" } }
+      }
+    },
     "attachments" : {
       "extractionState" : "manual",
       "localizations" : {

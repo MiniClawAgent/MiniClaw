@@ -711,7 +711,7 @@ final class AppState: ObservableObject {
         // 失败由下方 started 分支确定性回跳 x-error（headless 无 UI 时无法 insert 兜底）。
 
         // [2026-12-14 会话页重写] 发送收口：headless 与 UI 共用 ChatSendPipeline 单一入口。
-        let started = ChatSendPipeline.submit(ChatSendPipeline.Request(
+        let outcome = ChatSendPipeline.submit(ChatSendPipeline.Request(
             session: session,
             text: prompt,
             attachmentPaths: ChatSendPipeline.store(deepLinkAttachments: task.attachments,
@@ -719,7 +719,7 @@ final class AppState: ObservableObject {
             skillName: nil,
             deepLinkCallback: (task.xSuccess, task.xError)
         ))
-        if !started {
+        if !outcome.started {
             // startRun 失败（会话无法持久化等）：确定性回跳，避免 waitForResult 挂满超时。
             fireDeepLinkError(task.xError)
         }
