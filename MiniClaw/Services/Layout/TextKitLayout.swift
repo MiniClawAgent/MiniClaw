@@ -1,17 +1,19 @@
 import UIKit
 
-/// Markdown 原文 → NSAttributedString 的**唯一构造点**。
-/// S5 在这里接入 cmark-gfm，接口不变；测量与绘制都只消费它的产物。
+/// 行文本 → NSAttributedString 的**唯一构造点**。
+/// 助手正文走 cmark-gfm，用户气泡保持纯文本；测量与绘制都只消费它的产物。
 enum RowTextBuilder {
     static func build(markdown: String, style: ChatTextStyle, role: RowRole) -> NSAttributedString {
-        var attributes: [NSAttributedString.Key: Any] = [
-            .font: style.bodyFont,
-            .foregroundColor: role == .user ? style.userTextColor : style.assistantTextColor
-        ]
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = style.bodyLineSpacing
-        attributes[.paragraphStyle] = paragraph
-        return NSAttributedString(string: markdown, attributes: attributes)
+        if role == .user {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = style.bodyLineSpacing
+            return NSAttributedString(string: markdown, attributes: [
+                .font: style.bodyFont,
+                .foregroundColor: style.userTextColor,
+                .paragraphStyle: paragraph
+            ])
+        }
+        return MarkdownAttributedString.make(markdown, style: style)
     }
 }
 
