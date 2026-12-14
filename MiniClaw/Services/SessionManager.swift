@@ -75,7 +75,7 @@ final class SessionManager: ObservableObject {
             // 以前这里要先读 v1 行、再做回填/保真比对；兼容层拆掉后这些都不存在了。
             let conversations = SQLiteStore.shared.loadDomainConversations()
             Task { @MainActor in
-                RowHeightStore.shared.preload()
+                // [2026-12-14 会话页重写] 高度表已整体删除，冷启动不再预载行高。
                 self.domainStore.load(from: conversations)
                 let sourced = self.domainStore.allSnapshots().map(DomainProjection.session(from:))
 
