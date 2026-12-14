@@ -423,6 +423,7 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 1) 更新 itemAttributes（高度）与 heightDeltaSincePrepare
         var deltaSum: CGFloat = 0
         for i in 0..<table.count {
+            if isStreamingCell(i) { continue }   // 流式行由 cell 实测驱动，表不能覆盖
             let oldH = itemAttributes[i].frame.height
             let newH = table.heights[i]
             if abs(newH - oldH) > 0.001 { deltaSum += newH - oldH }
@@ -695,11 +696,12 @@ public final class MessageListLayout: UICollectionViewLayout {
         var fixedH = [CGFloat?](repeating: nil, count: itemAttributes.count)
         for i in 0..<itemAttributes.count {
             switch orderedItems[i] {
-            case .assistantHeader: fixedH[i] = 26
+            case .assistantHeader(let mid):
+                fixedH[i] = (markdownProvider?.headerHasTools(messageID: mid) ?? false) ? 66 : 26
             case .assistantFooter: fixedH[i] = 24
             case .assistantBlock(let mid, let bid):
                 if let st = markdownProvider?.blockState(messageID: mid, blockID: bid) {
-                    if st.kind == "thinking" { fixedH[i] = 44 }
+                    if st.kind == "thinking" { fixedH[i] = 36 }
                     else if st.kind == "other" { fixedH[i] = 0 }
                 }
             default: break
@@ -791,6 +793,10 @@ public final class MessageListLayout: UICollectionViewLayout {
                           let attrs = collectionView?.layoutAttributesForItem(at: IndexPath(item: idx, section: 0))
                     else { return nil }
                     return attrs.frame.height
+                },
+                hasTools: { item in
+                    if case .assistantHeader(let mid) = item { return provider.headerHasTools(messageID: mid) }
+                    return false
                 }
             )
         }
@@ -940,6 +946,11 @@ public final class MessageListLayout: UICollectionViewLayout {
                 if isConst, tableH > 1, cellH > 4 {
                     HeightTableProbe.cellHeights[table.ids[index]] = cellH
                     requestTableRebuild(reason: "cell-measure")
+                }
+                // [2026-12-14] 只长不缩：cell 实测比表高 = 文本真的在增长（流式尾行/刚到的
+                // markdown），立刻接受，别等表刷新；比表矮则仍由表决定（防抖动/防裁短）。
+                if cellH > tableH + 1 {
+                    return true
                 }
             }
             return false

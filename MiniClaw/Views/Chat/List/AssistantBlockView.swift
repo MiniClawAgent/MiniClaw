@@ -244,7 +244,7 @@ private struct FileBlockView: View {
 
 /// 思考指示器固定高度：屏上实测胶囊高（44pt），与高度表的常量同源。
 enum ThinkingRowMetrics {
-    static let height: CGFloat = 44
+    static let height: CGFloat = 36
 }
 
 struct AssistantBlockView: View {

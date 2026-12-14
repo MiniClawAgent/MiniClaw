@@ -326,6 +326,7 @@ enum HeightSelfCheck {
                     keys: [String]? = nil,
                     rebuild: @escaping () -> Void = {},
                     actual: (MessageListItem) -> CGFloat?,
+                    hasTools: (MessageListItem) -> Bool = { _ in false },
                     maxSamples: Int = 200) {
         guard width > 1 else {
             AppLogger.shared.warn("[SelfCheck] skip reason=width-invalid width=\(width)", category: "Height")
@@ -370,7 +371,7 @@ enum HeightSelfCheck {
                 let st = state(item)
                 if st?.kind == "thinking" {
                     // [2026-12-13] 思考行 = 固定高度指示器（屏上 44pt），内容不进高度。
-                    attrs.append(nil); constants.append(44); folded.insert(ids[ids.count-1])
+                    attrs.append(nil); constants.append(36); folded.insert(ids[ids.count-1])
                 } else if st?.kind == "other" {
                     // 工具块在列表里渲染 EmptyView（折叠成思考后面的圆点）⇒ 行高必须是 0，
                     // 否则就是“指示器下方一条 36pt 空白”。
@@ -390,7 +391,10 @@ enum HeightSelfCheck {
             case .wholeMessage:
                 if let md = markdown(item), !md.isEmpty { lastMarkdown[ids[ids.count-1]] = md; attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }
                 else { attrs.append(nil); constants.append(48); misses.append((ids.count-1, ids[ids.count-1], "w:")) }
-            case .assistantHeader: attrs.append(nil); constants.append(26); constKeys.insert(ids[ids.count-1])
+            case .assistantHeader:
+                // 无思考但有工具：徽标必须换行到标题下方（与有思考时一致）。
+                let h: CGFloat = hasTools(item) ? 66 : 26
+                attrs.append(nil); constants.append(h); constKeys.insert(ids[ids.count-1])
             case .assistantFooter: attrs.append(nil); constants.append(24); constKeys.insert(ids[ids.count-1])
             default: attrs.append(nil); constants.append(0)
             }

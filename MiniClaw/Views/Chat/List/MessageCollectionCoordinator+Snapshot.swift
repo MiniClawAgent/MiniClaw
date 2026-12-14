@@ -1587,6 +1587,13 @@ extension MessageCollectionView.Coordinator: MarkdownSource {
         return t.isEmpty ? nil : t
     }
 
+    func headerHasTools(messageID: UUID) -> Bool {
+        let msgs: [RenderMessage] = snapshotMessages.isEmpty ? (vm?.messages ?? []) : snapshotMessages
+        guard let msg = msgs.first(where: { $0.id == messageID }) else { return false }
+        let hasThinking = msg.blocks.contains { if case .thinking = $0.kind { return true }; return false }
+        return !hasThinking && msg.blocks.contains { $0.toolStatus != nil }
+    }
+
     func blockState(messageID: UUID, blockID: UUID) -> (kind: String, expanded: Bool)? {
         guard let blk = blockIndex[blockID] else { return nil }
         let kind: String = blk.kind == .thinking ? "thinking" : (blk.kind == .text ? "text" : "other")

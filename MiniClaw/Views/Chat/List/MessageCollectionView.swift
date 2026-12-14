@@ -12,19 +12,21 @@ private struct BridgedAssistantHeader: View {
     var detailBlock: Binding<AssistantBlock?>? = nil
     @State private var soulMeta: SoulMetadata = SoulStore.cachedMetadata
     var body: some View {
-        HStack(spacing: 6) {
-            // 2026-08-10 用户要求:AI 名字前的星星改为 emoji ✨(原 sparkles SF 符号)。
-            Text("✨")
-                .font(.system(size: 18))
-            Text(soulMeta.name.isEmpty ? "MiniClaw" : soulMeta.name)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(ChatColors.primaryText)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                // 2026-08-10 用户要求:AI 名字前的星星改为 emoji ✨(原 sparkles SF 符号)。
+                Text("✨")
+                    .font(.system(size: 18))
+                Text(soulMeta.name.isEmpty ? "MiniClaw" : soulMeta.name)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(ChatColors.primaryText)
+            }
             if !message.blocks.contains(where: { if case .thinking = $0.kind { return true }; return false }),
                let detail = detailBlock {
                 let toolBlocks = message.blocks.filter { $0.toolStatus != nil }
                 if !toolBlocks.isEmpty {
                     ToolBadgeCluster(blocks: toolBlocks, mode: .flat, detailBlock: detail)
-                        .padding(.leading, 2)
+                        .frame(height: 36)
                 }
             }
         }

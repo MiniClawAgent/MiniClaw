@@ -22,11 +22,14 @@ protocol MarkdownSource: AnyObject {
     func blockState(messageID: UUID, blockID: UUID) -> (kind: String, expanded: Bool)?
     /// 整条消息（用户气泡/整条消息行）的原文；拿不到返回 nil。
     func messageText(messageID: UUID) -> String?
+    /// 标题行是否需要第二行放工具徽标（无思考块且有工具）。
+    func headerHasTools(messageID: UUID) -> Bool
 }
 
 extension MarkdownSource {
     func blockState(messageID: UUID, blockID: UUID) -> (kind: String, expanded: Bool)? { nil }
     func messageText(messageID: UUID) -> String? { nil }
+    func headerHasTools(messageID: UUID) -> Bool { false }
 }
 
 /// 闭包适配器：让已有字典/模型即时满足协议，不必为此新建类型或改所有权。
