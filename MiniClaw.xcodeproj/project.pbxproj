@@ -333,6 +333,8 @@
 		EBB4C23030D01C1B00D97F16 /* ChatDetailPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C22F30D01C1B00D97F16 /* ChatDetailPage.swift */; };
 		EBB4C23230D01C5200D97F16 /* ChatDetailFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C23130D01C5200D97F16 /* ChatDetailFactory.swift */; };
 		EBB4C23430D0285B00D97F16 /* ChatKeyboardMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C23330D0285B00D97F16 /* ChatKeyboardMetrics.swift */; };
+		EBB4C23630D02A1800D97F16 /* ChatCommandParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C23530D02A1800D97F16 /* ChatCommandParser.swift */; };
+		EBB4C23830D02A2600D97F16 /* ChatCommandActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C23730D02A2600D97F16 /* ChatCommandActions.swift */; };
 		EC64F49110B940D1A27E5C3671B5C5CE /* footnotes.c in Sources */ = {isa = PBXBuildFile; fileRef = D53F06A5CB4C8287CB98B739F8066B83 /* footnotes.c */; };
 		ED6E05496C47C5BD794B3BABF7803F40 /* AnthropicStreamDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F2FD37D7D62D882FF2A46BF4541CD1 /* AnthropicStreamDelegate.swift */; };
 		EDF9EA7272ACD9B168EBBF8A5CBE55AE /* MCPProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9618E90A48C99591B2452AFB338F7D9 /* MCPProtocol.swift */; };
@@ -769,6 +771,8 @@
 		EBB4C22F30D01C1B00D97F16 /* ChatDetailPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDetailPage.swift; sourceTree = "<group>"; };
 		EBB4C23130D01C5200D97F16 /* ChatDetailFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDetailFactory.swift; sourceTree = "<group>"; };
 		EBB4C23330D0285B00D97F16 /* ChatKeyboardMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatKeyboardMetrics.swift; sourceTree = "<group>"; };
+		EBB4C23530D02A1800D97F16 /* ChatCommandParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCommandParser.swift; sourceTree = "<group>"; };
+		EBB4C23730D02A2600D97F16 /* ChatCommandActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCommandActions.swift; sourceTree = "<group>"; };
 		ED3D1E7412ACE2CC16656D6820D9977C /* AgentTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTask.swift; sourceTree = "<group>"; };
 		EEEEA0567F3E2281EF1D9DA6A8461747 /* OAuthKeychainStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthKeychainStorage.swift; sourceTree = "<group>"; };
 		EF0B9C431715CD8FD9D37FAB2B54D26A /* ChatMemoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMemoryModels.swift; sourceTree = "<group>"; };
@@ -1021,6 +1025,8 @@
 				68F6605DAF837D06AA627D5E9A60B46F /* Render */,
 				0B0B7F1DB3BC7461C589D8E422AAB8F8 /* Tools */,
 				EBB4C22030CFD67600D97F16 /* ChatInputBar.swift */,
+				EBB4C23530D02A1800D97F16 /* ChatCommandParser.swift */,
+				EBB4C23730D02A2600D97F16 /* ChatCommandActions.swift */,
 			);
 			path = Chat;
 			sourceTree = "<group>";
@@ -1828,6 +1834,7 @@
 				EB9E4B0100000000000000A5 /* FaultInjection.swift in Sources */,
 				EB9E4B0100000000000000A7 /* MessageErrorKind.swift in Sources */,
 				4C09217CD1E5A2A5D7B988CB04D236F0 /* AppSettingsModels.swift in Sources */,
+				EBB4C23830D02A2600D97F16 /* ChatCommandActions.swift in Sources */,
 				1A4DD021276BA45278D781886DF4892D /* AppState.swift in Sources */,
 				51C4A7CF98B9A7E0BC8474AECDE2B4FB /* AppearanceSettingsView.swift in Sources */,
 				F9B3C836470A3324A49C1001212B4C8F /* AppleDeviceTools.swift in Sources */,
@@ -1899,6 +1906,7 @@
 				EBB4C21930CFD50600D97F16 /* ChatRowCell.swift in Sources */,
 				23C287CCD6045A6E8D734C199365B371 /* LLMProviderAdapter.swift in Sources */,
 				0AFBFABFE1458EC868049C31070FD8A1 /* LLMProviderFactory.swift in Sources */,
+				EBB4C23630D02A1800D97F16 /* ChatCommandParser.swift in Sources */,
 				ACC1D353C5AEBD3551374668361C4D1B /* LinuxShellRuntime.swift in Sources */,
 				5D09B2B43300977A2854E966EBA80957 /* LocationTools.swift in Sources */,
 				626AD2F8EF2EF649B88233CD48FE6C17 /* LogsSettingsViews.swift in Sources */,

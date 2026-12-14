@@ -23,17 +23,10 @@ struct ChatView: View {
         .overlay(alignment: .bottom) {
             // 输入栏外层不加任何背景：底部安全区由列表与背景层穿透。
             ChatInputBar(text: $inputText, focus: $isInputFocused,
-                         onDismissKeyboard: dismissKeyboard) { text in
-                ChatSendPipeline.submit(ChatSendPipeline.Request(
-                    session: session,
-                    text: text,
-                    attachmentPaths: [],
-                    skillName: nil,
-                    deepLinkCallback: nil
-                ))
-                revision += 1
-                dismissKeyboard()
-            }
+                         onDismissKeyboard: dismissKeyboard,
+                         commands: slashCommands,
+                         onSlashCommand: handleSlashCommand,
+                         onSend: send)
             .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
             .padding(.bottom, 8)
         }
@@ -90,6 +83,109 @@ struct ChatView: View {
             Image(systemName: "ellipsis")
         }
         .transaction { $0.animation = nil }
+    }
+
+    /// 命令列表的唯一构造点：内置在前、技能按使用次数降序（SkillManager 已排好）。
+    private var slashCommands: [SlashCommandItem] {
+        let endpoint = AppState.shared?.resolveModelRoutingPlan(for: .main)?.endpoints.first
+        let memoryOn = SettingsStore.shared.settings.memory.isEnabled
+        let base: [SlashCommandItem] = SlashCommandOverlay.defaultCommands.map { cmd in
+            let subtitle: String
+            let kind: SlashCommandItem.SlashCommandKind
+            switch cmd.id {
+            case "clear":
+                subtitle = String(localized: "slash_clear_subtitle")
+                kind = cmd.kind
+            case "compact":
+                subtitle = String(localized: "slash_compact_subtitle")
+                kind = cmd.kind
+            case "memory":
+                subtitle = String(localized: memoryOn ? "slash_memory_on" : "slash_memory_off")
+                kind = .toggle(memoryOn)
+            case "thinking":
+                if endpoint?.supportsDeepThinking == true {
+                    subtitle = String(localized: session.thinkingLevel == "off"
+                                      ? "deep_thinking_off" : "deep_thinking_enabled")
+                    kind = .thinkingPicker(selectedLevel: session.thinkingLevel,
+                                           levels: ChatCommandParser.thinkingLevels)
+                } else {
+                    subtitle = String(localized: "current_model_not_supported")
+                    kind = .disabled(subtitle)
+                }
+            default:
+                subtitle = cmd.subtitle
+                kind = cmd.kind
+            }
+            return SlashCommandItem(id: cmd.id, icon: cmd.icon, title: cmd.title,
+                                    subtitle: subtitle, kind: kind)
+        }
+        return base + SkillManager.shared.skillSlashCommands()
+    }
+
+    /// 面板选中：清掉 "/xxx" 残留后，动作统一交给 ChatCommandActions。
+    private func handleSlashCommand(_ cmd: SlashCommandItem) {
+        if let index = inputText.lastIndex(of: "/"),
+           !inputText[inputText.index(after: index)...].contains(" "),
+           !isInsertionKind(cmd.kind) {
+            inputText = String(inputText[..<index])
+        }
+        switch cmd.kind {
+        case .action, .toggle, .thinkingPicker:
+            ChatCommandActions.handle(cmd, session: session)
+            revision += 1
+        case .skill(let name):
+            inputText = "/\(name) "
+        case .insertText(let prefix):
+            inputText = prefix
+        case .disabled:
+            break
+        }
+    }
+
+    private func isInsertionKind(_ kind: SlashCommandItem.SlashCommandKind) -> Bool {
+        switch kind {
+        case .insertText, .skill: return true
+        default: return false
+        }
+    }
+
+    /// 发送的唯一分流：内置命令 → 技能剥离 → 普通文本，之后才进 ChatSendPipeline。
+    private func send(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let cmd = ChatCommandParser.builtinCommand(matching: trimmed) {
+            switch cmd.kind {
+            case .action, .toggle, .thinkingPicker:
+                ChatCommandActions.handle(cmd, session: session)
+                revision += 1
+                dismissKeyboard()
+                return
+            case .disabled:
+                dismissKeyboard()
+                return
+            case .insertText, .skill:
+                break
+            }
+        }
+        let parsed = ChatCommandParser.parseSkillCommand(trimmed)
+        let text: String
+        let skill: String?
+        if let parsed {
+            SkillManager.shared.incrementUseCount(parsed.skill)
+            text = parsed.task.isEmpty
+                ? String(format: String(localized: "please_complete_the_task_directly_using_the_skill"),
+                         parsed.skill)
+                : parsed.task
+            skill = parsed.skill
+        } else {
+            text = trimmed
+            skill = nil
+        }
+        ChatSendPipeline.submit(ChatSendPipeline.Request(
+            session: session, text: text, attachmentPaths: [],
+            skillName: skill, deepLinkCallback: nil))
+        revision += 1
+        dismissKeyboard()
     }
 }
 

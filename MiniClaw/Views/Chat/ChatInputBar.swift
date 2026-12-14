@@ -6,6 +6,9 @@ struct ChatInputBar: View {
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
     let onDismissKeyboard: () -> Void
+    /// 命令列表与选中回调由外层提供，输入栏只负责触发与展示。
+    let commands: [SlashCommandItem]
+    let onSlashCommand: (SlashCommandItem) -> Void
     let onSend: (String) -> Void
 
     var body: some View {
@@ -29,6 +32,28 @@ struct ChatInputBar: View {
         .gesture(DragGesture(minimumDistance: 20).onEnded { value in
             if value.translation.height > 40 { onDismissKeyboard() }
         })
+        .overlay(alignment: .bottom) {
+            if slashTriggerIndex != nil {
+                SlashCommandOverlay(filter: slashFilter, commands: commands,
+                                    onSelect: onSlashCommand)
+                    .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
+                    .padding(.bottom, ChatLayoutMetrics.inputBarHeight + 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3, bounce: 0.15), value: slashTriggerIndex != nil)
+    }
+
+    /// 最后一个 "/" 之后没有空格即触发面板；任意位置输入 "/" 都开，删掉即关。
+    private var slashTriggerIndex: String.Index? {
+        guard let index = text.lastIndex(of: "/") else { return nil }
+        let after = text[text.index(after: index)...]
+        return after.contains(" ") ? nil : index
+    }
+
+    private var slashFilter: String {
+        guard let index = slashTriggerIndex else { return "" }
+        return String(text[text.index(after: index)...]).lowercased()
     }
 
     private var sendButton: some View {
