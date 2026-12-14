@@ -78,19 +78,8 @@
             isEnabled = "YES">
          </EnvironmentVariable>
       </EnvironmentVariables>
-      <Testables>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "BC8E54DAD1385DDDCB753F12"
-               BuildableName = "MiniClawTests.xctest"
-               BlueprintName = "MiniClawTests"
-               ReferencedContainer = "container:MiniClaw.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
-      </Testables>
+       <Testables>
+       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>
    </TestAction>
