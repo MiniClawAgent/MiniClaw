@@ -383,8 +383,17 @@ enum HeightSelfCheck {
                     lastMarkdown[ids[ids.count-1]] = md
                     attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0)
                 } else {
-                    // 没有状态也没有 markdown：工具/占位块，列表里是 EmptyView ⇒ 0 高。
-                    attrs.append(nil); constants.append(0); constKeys.insert(ids[ids.count-1])
+                    // 文本/工具都可能有 markdown 暂缺的一帧：优先沿用上一张表里同一 id 的高度，
+                    // 没有历史值才给 160 占位——绝不写 0（0 会让整行“消失”）。
+                    let k = ids[ids.count-1]
+                    if let prev = HeightTableProbe.lastTable, i < prev.count {
+                        constants.append(prev.heights[i])
+                    } else if st?.kind == nil {
+                        constants.append(0); constKeys.insert(k)
+                    } else {
+                        constants.append(160)
+                    }
+                    attrs.append(nil)
                 }
             case .wholeMessage:
                 if let md = markdown(item), !md.isEmpty { lastMarkdown[ids[ids.count-1]] = md; attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0) }

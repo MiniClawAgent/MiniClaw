@@ -216,7 +216,7 @@ public final class MessageListLayout: UICollectionViewLayout {
     private static var lastRebuildAt: CFAbsoluteTime = 0
     func requestTableRebuild(reason: String) {
         let now = CFAbsoluteTimeGetCurrent()
-        guard now - Self.lastRebuildAt > 0.5 else { return }
+        guard now - Self.lastRebuildAt > 0.15 else { return }   // 流式期表重建节流 150ms
         Self.lastRebuildAt = now
         HeightSelfCheck.forceRebuild = true
         AppLogger.shared.warn("[TableRebuild] why=\(reason)", category: "Height")
@@ -424,7 +424,6 @@ public final class MessageListLayout: UICollectionViewLayout {
         // 1) 更新 itemAttributes（高度）与 heightDeltaSincePrepare
         var deltaSum: CGFloat = 0
         for i in 0..<table.count {
-            if isStreamingCell(i) { continue }   // 流式行由 cell 实测驱动，表不能覆盖
             let oldH = itemAttributes[i].frame.height
             let newH = table.heights[i]
             if abs(newH - oldH) > 0.001 { deltaSum += newH - oldH }
@@ -715,13 +714,13 @@ public final class MessageListLayout: UICollectionViewLayout {
         var yy: CGFloat = 0
         for i in 0..<itemAttributes.count {
             // 流式行只认 cell 实测；其余行用固定值或原高度。
-            let h = isStreamingCell(i) ? itemAttributes[i].frame.height : (fixedH[i] ?? itemAttributes[i].frame.height)
+            let h = fixedH[i] ?? itemAttributes[i].frame.height
             itemAttributes[i].frame.origin.y = yy
             itemAttributes[i].frame.size.height = h
             guard h > 0.5 else { continue }   // 0 高行（工具占位）不占行距
             yy += h
             if i + 1 < itemAttributes.count {
-                let nextH = isStreamingCell(i+1) ? itemAttributes[i+1].frame.height : (fixedH[i+1] ?? itemAttributes[i+1].frame.height)
+                let nextH = fixedH[i+1] ?? itemAttributes[i+1].frame.height
                 if nextH > 0.5 { yy += 6 }   // 统一 6pt 行距（不再依赖旧帧差值）
             }
         }
@@ -938,34 +937,16 @@ public final class MessageListLayout: UICollectionViewLayout {
         withOriginalAttributes originalAttributes: UICollectionViewLayoutAttributes
     ) -> Bool {
         let index = preferredAttributes.indexPath.item
-        // [单一权威] 非流式行的高度一律由表决定：拒绝 cell 的 preferred 高度。
-        // cell 的实测只作为「举报」：与表值差 >1 时打 [CellMeasure] 并触发一次去抖重建。
-        if Self.plannedHeightsOnlyEnabled, !isStreamingCell(index),
-           let table = HeightTableProbe.lastTable, index < table.count {
-            let key = contentKey(at: index) ?? table.ids[index]
+        // [2026-12-14 · 单一权威] 高度只认表。cell 的 preferred 高度一律拒绝；
+        // 它只是“举报”：比表高 >1 时触发一次去抖重建，由表重新量后再排版。
+        if let table = HeightTableProbe.lastTable, index < table.count {
             let cellH = preferredAttributes.size.height
             let tableH = table.heights[index]
-            // [2026-12-14] 表给 0 的行（markdown 暂缺/工具未识别）不要压扁内容：
-            // 让 cell 自报高度。否则重开会话时正文行高 0，消息直接“消失”。
-            if tableH < 1, cellH > 1 {
-                return true
+            if cellH > tableH + 1 {
+                requestTableRebuild(reason: "cell-grow")
             }
-            if abs(cellH - tableH) > 1 {
-                // “常量行” = 建表时没有 markdown、只能靠常量/回写值的那一类（tool/附件/头尾）。
-                // Release 也要判定：常量行标记随表带出（HeightSelfCheck 仅 DEBUG 建表时写入）。
-                let isConst = HeightTableProbe.constantKeys.contains(table.ids[index])
-                if isConst, tableH > 1, cellH > 4 {
-                    HeightTableProbe.cellHeights[table.ids[index]] = cellH
-                    requestTableRebuild(reason: "cell-measure")
-                }
-                // [2026-12-14] 只长不缩：cell 实测比表高 = 文本真的在增长（流式尾行/刚到的
-                // markdown），立刻接受，别等表刷新；比表矮则仍由表决定（防抖动/防裁短）。
-                if cellH > tableH + 1 {
-                    return true
-                }
-            }
-            return false
         }
+        return false
         let prefH = preferredAttributes.size.height
         let origH = originalAttributes.size.height
 
