@@ -18,6 +18,8 @@ enum ChatLayoutMetrics {
     /// 指示器圆点直径 = 指示器行高（同一常量，不参与文本测量）。
     static let indicatorSize: CGFloat = 36
     static let indicatorSpacing: CGFloat = 6
+    /// 思考条宽度（与指示器同一行的左侧元素）。
+    static let thinkingBarWidth: CGFloat = 120
     /// 状态行固定高（不参与文本测量）。
     static let statusRowHeight: CGFloat = 24
     /// 输入栏单行高度（悬浮条本身，不含外边距与安全区）。

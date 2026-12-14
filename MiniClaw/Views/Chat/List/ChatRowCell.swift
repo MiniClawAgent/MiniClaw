@@ -8,6 +8,8 @@ final class ChatRowCell: UICollectionViewCell {
     private let selectionHost = ChatSelectionTextView()
     private var renderedRow: Row?
     private var renderedLayout: TextKitLayout?
+    /// 点思考条展示本轮思考内容（由控制器统一呈现，不在 cell 里造界面）。
+    var onThinkingTap: ((String) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -26,6 +28,7 @@ final class ChatRowCell: UICollectionViewCell {
     func render(row: Row, layout: TextKitLayout?, style: ChatTextStyle) {
         renderedRow = row
         renderedLayout = layout
+        canvas.onThinkingTap = onThinkingTap
         canvas.render(row: row, layout: layout, style: style)
         let selectable = row.kind == .assistantText || row.kind == .userText
         selectionHost.isHidden = !selectable
@@ -59,6 +62,9 @@ private final class ChatRowCanvas: UIView {
     private var row: Row?
     private var textLayout: TextKitLayout?
     private var style: ChatTextStyle?
+    var onThinkingTap: ((String) -> Void)?
+    private var thinkingText: String?
+    private var thinkingRect: CGRect?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -73,7 +79,19 @@ private final class ChatRowCanvas: UIView {
         self.row = row
         self.textLayout = layout
         self.style = style
+        self.thinkingText = nil
+        self.thinkingRect = nil
         setNeedsDisplay()
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let point = touches.first?.location(in: self),
+              let rect = thinkingRect, rect.contains(point),
+              let text = thinkingText else {
+            super.touchesEnded(touches, with: event)
+            return
+        }
+        onThinkingTap?(text)
     }
 
     override func draw(_ rect: CGRect) {
@@ -103,20 +121,45 @@ private final class ChatRowCanvas: UIView {
                                     width: width - 2 * paddingH, height: rect.height - 2 * paddingV))
     }
 
-    /// 同一轮的指示器排在一行，超过 3 个折成 +N（沿用旧 UI 圆点簇口径）。
+    /// 同一轮：思考条在最左，后面跟本轮工具圆点；工具超过 3 个折成 +N。
     private func drawIndicators(_ indicators: [Indicator], in rect: CGRect) {
         let size = ChatLayoutMetrics.indicatorSize
         let spacing = ChatLayoutMetrics.indicatorSpacing
-        let visible = min(indicators.count, 3)
         var x: CGFloat = 0
+        for indicator in indicators {
+            if case .thinking(_, let text) = indicator {
+                drawThinkingBar(at: x, size: size, text: text)
+                x += ChatLayoutMetrics.thinkingBarWidth + spacing
+                break
+            }
+        }
+        let tools = indicators.filter {
+            if case .tool = $0 { return true }
+            return false
+        }
+        let visible = min(tools.count, 3)
         for index in 0..<visible {
-            drawDot(at: x, size: size, indicator: indicators[index])
+            drawDot(at: x, size: size, indicator: tools[index])
             x += size + spacing
         }
-        let remaining = indicators.count - visible
+        let remaining = tools.count - visible
         if remaining > 0 {
             drawDot(at: x, size: size, indicator: nil, badge: "+\(remaining)")
         }
+    }
+
+    private func drawThinkingBar(at x: CGFloat, size: CGFloat, text: String) {
+        let rect = CGRect(x: x, y: 0, width: ChatLayoutMetrics.thinkingBarWidth, height: size)
+        let path = UIBezierPath(roundedRect: rect, cornerRadius: size / 2)
+        UIColor.secondarySystemFill.setFill()
+        path.fill()
+        (("✨ " + String(localized: "show_thinking_process")) as NSString).draw(
+            in: rect.insetBy(dx: 12, dy: 0),
+            withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold),
+                             .foregroundColor: UIColor.secondaryLabel,
+                             .paragraphStyle: centeredParagraph()])
+        thinkingRect = rect
+        thinkingText = text
     }
 
     private func drawDot(at x: CGFloat, size: CGFloat, indicator: Indicator?, badge: String? = nil) {

@@ -329,6 +329,7 @@
 		EBB4C22130CFD67600D97F16 /* ChatInputBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C22030CFD67600D97F16 /* ChatInputBar.swift */; };
 		EBB4C22330CFD79C00D97F16 /* ChatStreamBinding.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C22230CFD79C00D97F16 /* ChatStreamBinding.swift */; };
 		EBB4C22730CFECEA00D97F16 /* ChatTextSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C22630CFECEA00D97F16 /* ChatTextSelection.swift */; };
+		EBB4C22930CFF00700D97F16 /* ChatThinkingDetailController.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C22830CFF00700D97F16 /* ChatThinkingDetailController.swift */; };
 		EC64F49110B940D1A27E5C3671B5C5CE /* footnotes.c in Sources */ = {isa = PBXBuildFile; fileRef = D53F06A5CB4C8287CB98B739F8066B83 /* footnotes.c */; };
 		ED6E05496C47C5BD794B3BABF7803F40 /* AnthropicStreamDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F2FD37D7D62D882FF2A46BF4541CD1 /* AnthropicStreamDelegate.swift */; };
 		EDF9EA7272ACD9B168EBBF8A5CBE55AE /* MCPProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9618E90A48C99591B2452AFB338F7D9 /* MCPProtocol.swift */; };
@@ -761,6 +762,7 @@
 		EBB4C22030CFD67600D97F16 /* ChatInputBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatInputBar.swift; sourceTree = "<group>"; };
 		EBB4C22230CFD79C00D97F16 /* ChatStreamBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStreamBinding.swift; sourceTree = "<group>"; };
 		EBB4C22630CFECEA00D97F16 /* ChatTextSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatTextSelection.swift; sourceTree = "<group>"; };
+		EBB4C22830CFF00700D97F16 /* ChatThinkingDetailController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatThinkingDetailController.swift; sourceTree = "<group>"; };
 		ED3D1E7412ACE2CC16656D6820D9977C /* AgentTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTask.swift; sourceTree = "<group>"; };
 		EEEEA0567F3E2281EF1D9DA6A8461747 /* OAuthKeychainStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthKeychainStorage.swift; sourceTree = "<group>"; };
 		EF0B9C431715CD8FD9D37FAB2B54D26A /* ChatMemoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMemoryModels.swift; sourceTree = "<group>"; };
@@ -985,6 +987,7 @@
 				EBB4C21A30CFD51700D97F16 /* ChatListController.swift */,
 				EBB4C22230CFD79C00D97F16 /* ChatStreamBinding.swift */,
 				EBB4C22630CFECEA00D97F16 /* ChatTextSelection.swift */,
+				EBB4C22830CFF00700D97F16 /* ChatThinkingDetailController.swift */,
 			);
 			path = List;
 			sourceTree = "<group>";
@@ -1950,6 +1953,7 @@
 				3F93BA09DCA1E2C96B163793B9474329 /* PendingTaskShare.swift in Sources */,
 				2EB5BAF97288CB1AFD77CEF4E1690FC2 /* PermissionManager.swift in Sources */,
 				611FD44F26C5BC8EB7F0A529564732D6 /* PermissionsSettingsViews.swift in Sources */,
+				EBB4C22930CFF00700D97F16 /* ChatThinkingDetailController.swift in Sources */,
 				DE11A77967DF785E5C39DDE04F541FB3 /* PhotosTools.swift in Sources */,
 				CE7FB96A158BD7B6B21E5F6322B9A2E5 /* PluginModelCatalog.swift in Sources */,
 				1EF245CFF3BDBC535C9B3F62B0516D4F /* PluginTool.swift in Sources */,

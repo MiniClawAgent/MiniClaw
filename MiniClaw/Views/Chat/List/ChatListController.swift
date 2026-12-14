@@ -106,6 +106,13 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         }
         cell.render(row: table.rows[indexPath.item],
                     layout: table.layouts[indexPath.item], style: style)
+        cell.onThinkingTap = { [weak self] text in self?.presentThinking(text) }
         return cell
+    }
+
+    private func presentThinking(_ text: String) {
+        let navigation = UINavigationController(rootViewController: ChatThinkingDetailController(text: text))
+        navigation.modalPresentationStyle = .pageSheet
+        present(navigation, animated: true)
     }
 }

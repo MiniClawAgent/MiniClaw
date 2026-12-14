@@ -6,9 +6,9 @@ enum RowRole: String, Equatable {
     case other
 }
 
-/// 一轮里的一个指示器：思考或工具。同一轮的多个指示器画在同一行。
+/// 一轮里的一个指示器。思考指示器开启新一轮，工具指示器跟在本轮思考指示器之后。
 enum Indicator: Equatable {
-    case thinking(index: Int)
+    case thinking(index: Int, text: String)
     case tool(name: String, success: Bool)
 }
 
@@ -53,6 +53,8 @@ struct RowSource: Equatable {
         let text: String
         let position: Int
         let order: Int
+        /// 迭代轮次（1-based）。
+        let index: Int
     }
 
     struct Tool: Equatable {
@@ -78,7 +80,8 @@ struct RowSource: Equatable {
             role: RowRole(message.role),
             content: message.content,
             reasoning: message.reasoningSegments.map {
-                Reasoning(id: $0.id, text: $0.text, position: $0.position, order: $0.timelineOrder)
+                Reasoning(id: $0.id, text: $0.text, position: $0.position,
+                          order: $0.timelineOrder, index: $0.index)
             },
             tools: message.toolCalls.map {
                 Tool(id: $0.id, name: $0.name, success: $0.success,
@@ -137,34 +140,50 @@ enum RowProjection {
         return rows
     }
 
-    /// 正文按 `position` 切段；**同一 position（轮边界）的指示器合并成一行**，
-    /// 下一轮自然成为新的一行。指示器顺序取 `timelineOrder`。
+    /// 指示器按**全局时间线 `timelineOrder`** 交错排列，遇到思考指示器就开新一轮。
+    ///
+    /// 为什么不用 `position`：它是正文字符插入位置，真机数据里几乎所有工具事件都是 0，
+    /// 不是轮号。轮次由思考段（index=迭代轮次）在 timelineOrder 上划界。
     private static func assistantRows(_ source: RowSource) -> [Row] {
         struct Marker {
-            let position: Int
             let order: Int
+            let position: Int
+            let startsRound: Bool
+            let roundKey: String
             let indicator: Indicator
         }
 
         let count = source.content.count
         var markers: [Marker] = []
         for r in source.reasoning {
-            markers.append(Marker(position: min(max(0, r.position), count), order: r.order,
-                                 indicator: .thinking(index: r.order)))
+            markers.append(Marker(order: r.order,
+                                  position: min(max(0, r.position), count),
+                                  startsRound: true, roundKey: r.id.uuidString,
+                                  indicator: .thinking(index: r.index, text: r.text)))
         }
         for t in source.tools {
-            markers.append(Marker(position: min(max(0, t.position), count), order: t.order,
-                                 indicator: .tool(name: t.name, success: t.success)))
+            markers.append(Marker(order: t.order,
+                                  position: min(max(0, t.position), count),
+                                  startsRound: false, roundKey: "",
+                                  indicator: .tool(name: t.name, success: t.success)))
         }
-        markers.sort { ($0.position, $0.order) < ($1.position, $1.order) }
+        markers.sort { ($0.order, $0.startsRound ? 0 : 1) < ($1.order, $1.startsRound ? 0 : 1) }
 
-        // 轮边界 = position；同一轮的全部指示器进同一行（唯一分组口径）。
-        var groups: [(position: Int, indicators: [Indicator])] = []
+        struct Group {
+            var key: String
+            var position: Int
+            var indicators: [Indicator]
+        }
+        var groups: [Group] = []
+        var currentKey = "leading"
         for marker in markers {
-            if groups.last?.position == marker.position {
+            if marker.startsRound { currentKey = marker.roundKey }
+            if let last = groups.last, last.key == currentKey {
                 groups[groups.count - 1].indicators.append(marker.indicator)
+                groups[groups.count - 1].position = min(last.position, marker.position)
             } else {
-                groups.append((marker.position, [marker.indicator]))
+                groups.append(Group(key: currentKey, position: marker.position,
+                                    indicators: [marker.indicator]))
             }
         }
 
@@ -177,9 +196,13 @@ enum RowProjection {
                                     kind: .assistantText))
                 cursor = group.position
             }
-            rows.append(Row(id: "\(source.id.uuidString):\(group.position):indicators",
+            let thinkingText = group.indicators.compactMap {
+                if case .thinking(_, let text) = $0 { return text }
+                return nil
+            }.joined(separator: "\n")
+            rows.append(Row(id: "\(source.id.uuidString):\(group.key):indicators",
                             messageID: source.id, role: .assistant,
-                            kind: .indicators(group.indicators), markdown: ""))
+                            kind: .indicators(group.indicators), markdown: thinkingText))
         }
         if cursor < count {
             rows.append(textRow(source: source, start: cursor,
