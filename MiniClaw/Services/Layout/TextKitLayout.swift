@@ -1,0 +1,59 @@
+import UIKit
+
+/// Markdown 原文 → NSAttributedString 的**唯一构造点**。
+/// S5 在这里接入 cmark-gfm，接口不变；测量与绘制都只消费它的产物。
+enum RowTextBuilder {
+    static func build(markdown: String, style: ChatTextStyle, role: RowRole) -> NSAttributedString {
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: style.bodyFont,
+            .foregroundColor: role == .user ? style.userTextColor : style.assistantTextColor
+        ]
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = style.bodyLineSpacing
+        attributes[.paragraphStyle] = paragraph
+        return NSAttributedString(string: markdown, attributes: attributes)
+    }
+}
+
+/// 一次 TextKit 排版同时给出**高度**和**绘制能力**。
+///
+/// `HeightAuthority` 用它取高度，RowView 用它画字，二者共用一个 NSLayoutManager
+/// ⇒ 不存在「量一遍、画一遍」两套口径。
+final class TextKitLayout {
+    let attributedString: NSAttributedString
+    let height: CGFloat
+
+    private let storage: NSTextStorage
+    private let manager: NSLayoutManager
+    private let container: NSTextContainer
+
+    init(markdown: String, width: CGFloat, style: ChatTextStyle, role: RowRole) {
+        let attributed = RowTextBuilder.build(markdown: markdown, style: style, role: role)
+        let storage = NSTextStorage(attributedString: attributed)
+        let manager = NSLayoutManager()
+        manager.allowsNonContiguousLayout = false
+        let container = NSTextContainer(size: CGSize(width: max(1, width),
+                                                    height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.lineBreakMode = .byWordWrapping
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        manager.ensureLayout(for: container)
+
+        self.attributedString = attributed
+        self.storage = storage
+        self.manager = manager
+        self.container = container
+        self.height = ceil(manager.usedRect(for: container).height)
+            + 2 * ChatLayoutMetrics.textVerticalInset
+    }
+
+    /// 在给定行矩形内绘制（不测量、不回报高度）。
+    func draw(in rect: CGRect) {
+        guard manager.numberOfGlyphs > 0 else { return }
+        let origin = CGPoint(x: rect.origin.x,
+                             y: rect.origin.y + ChatLayoutMetrics.textVerticalInset)
+        manager.drawGlyphs(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs),
+                           at: origin)
+    }
+}
