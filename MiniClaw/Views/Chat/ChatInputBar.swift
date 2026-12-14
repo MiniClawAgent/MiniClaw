@@ -10,7 +10,8 @@ struct ChatInputBar: View {
     let commands: [SlashCommandItem]
     let onSlashCommand: (SlashCommandItem) -> Void
     let onPickAttachments: () -> Void
-    let onSend: (String) -> Void
+    /// 返回 true 才清空输入框：发送失败时文字必须留着。
+    let onSend: (String) -> Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -82,7 +83,6 @@ struct ChatInputBar: View {
 
     private func send() {
         guard !trimmed.isEmpty else { return }
-        onSend(trimmed)
-        text = ""
+        if onSend(trimmed) { text = "" }
     }
 }

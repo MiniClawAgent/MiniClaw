@@ -13,10 +13,18 @@ enum ChatSendPipeline {
         let deepLinkCallback: (xSuccess: URL?, xError: URL?)?
     }
 
-    /// 发送结果：started 供 headless 回跳判定；droppedNames 供 UI 提示「哪些附件未直传」。
+    /// 发送结果：consumed 表示「消息已被接管」（入队或已启动），调用方据此才清空输入/出队。
     struct Outcome {
         let started: Bool
+        let queued: Bool
         let droppedNames: [String]
+
+        var consumed: Bool { started || queued }
+    }
+
+    /// 发送前置校验的唯一入口：消费消息前先问它，避免「判定与提交混在一起」丢消息。
+    static func canStart() -> Bool {
+        AppState.shared?.resolveModelRoutingPlan(for: .main)?.endpoints.first != nil
     }
 
     @discardableResult
@@ -33,13 +41,13 @@ enum ChatSendPipeline {
             )
             PendingMessageStore.shared.save(AppState.shared?.pendingUserMessages[session.id] ?? [],
                                             for: session.id)
-            return Outcome(started: true, droppedNames: [])
+            return Outcome(started: false, queued: true, droppedNames: [])
         }
 
         // ② 路由解析（唯一口径）
         guard let routingPlan = AppState.shared?.resolveModelRoutingPlan(for: .main),
               let firstEndpoint = routingPlan.endpoints.first else {
-            return Outcome(started: false, droppedNames: [])
+            return Outcome(started: false, queued: false, droppedNames: [])
         }
 
         // ③ 附件模态过滤 + 拒收附件的路径 hints（唯一构造点）
@@ -70,7 +78,7 @@ enum ChatSendPipeline {
             deepLinkCallback: request.deepLinkCallback,
             uiHooks: nil
         ) != nil
-        return Outcome(started: started, droppedNames: droppedNames)
+        return Outcome(started: started, queued: false, droppedNames: droppedNames)
     }
 
     /// 深链附件数据的落盘（headless 特有；UI 侧附件已由输入栏落好）。

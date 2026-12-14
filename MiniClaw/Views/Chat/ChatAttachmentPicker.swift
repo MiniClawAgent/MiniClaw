@@ -19,6 +19,7 @@ struct ChatAttachmentPicker: View {
                 Button(String(localized: "files")) { mode = .files }
                 Button(String(localized: "photo_library")) { mode = .library }
                 Button(String(localized: "take_photo")) { mode = .camera }
+                    .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
             }
             .navigationTitle(String(localized: "add_attachment"))
             .toolbar {
@@ -39,6 +40,7 @@ struct ChatAttachmentPicker: View {
     private func handle(_ urls: [URL]) {
         if !urls.isEmpty { onPick(urls) }
         mode = nil
+        dismiss()
     }
 }
 
@@ -75,7 +77,7 @@ private struct ImagePicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let controller = UIImagePickerController()
         controller.sourceType = source
-        controller.mediaTypes = ["public.image", "public.movie"]
+        controller.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]
         controller.delegate = context.coordinator
         return controller
     }

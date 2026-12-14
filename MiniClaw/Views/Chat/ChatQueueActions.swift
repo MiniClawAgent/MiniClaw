@@ -23,13 +23,21 @@ enum ChatQueueActions {
     @discardableResult
     static func promote(_ item: PendingUserMessage, sessionID: UUID,
                         session: ChatSession) -> [PendingUserMessage] {
-        guard AppState.shared?.chatRuntimes[sessionID] == nil else { return items(sessionID: sessionID) }
+        guard AppState.shared?.chatRuntimes[sessionID] == nil,
+              ChatSendPipeline.canStart() else { return items(sessionID: sessionID) }
         let rest = remove(id: item.id, sessionID: sessionID)
-        ChatSendPipeline.submit(ChatSendPipeline.Request(
+        let outcome = ChatSendPipeline.submit(ChatSendPipeline.Request(
             session: session, text: item.text,
             attachmentPaths: item.attachments, skillName: item.skillName,
             deepLinkCallback: item.deepLinkCallback))
-        return rest
+        if !outcome.consumed {
+            // 引擎没接管就把队列项放回原位（保持 FIFO 顺序），不丢消息。
+            var restored = rest
+            restored.insert(item, at: 0)
+            AppState.shared?.pendingUserMessages[sessionID] = restored
+            PendingMessageStore.shared.save(restored, for: sessionID)
+        }
+        return items(sessionID: sessionID)
     }
 
     static func items(sessionID: UUID) -> [PendingUserMessage] {

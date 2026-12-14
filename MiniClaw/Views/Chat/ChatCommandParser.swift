@@ -12,10 +12,12 @@ enum ChatCommandParser {
     ]
 
     /// 内置命令优先于技能：body 等于命令 id 或以 "id " 开头即命中，参数忽略。
-    static func builtinCommand(matching text: String) -> SlashCommandItem? {
+    /// 命令表由外层注入（thinking 支持态/档位是动态的，静态默认表恒为 disabled）。
+    static func builtinCommand(matching text: String,
+                               in commands: [SlashCommandItem]) -> SlashCommandItem? {
         guard text.hasPrefix("/") else { return nil }
         let body = String(text.dropFirst())
-        return SlashCommandOverlay.defaultCommands.first {
+        return commands.first {
             body == $0.id || body.hasPrefix($0.id + " ")
         }
     }

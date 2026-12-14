@@ -115,8 +115,9 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         let textWidth = ChatLayoutMetrics.textWidth(containerWidth: view.bounds.width)
         let newTable = HeightAuthority.buildTable(rows: rows, textWidth: textWidth, style: style)
         table = newTable
-        collectionView.reloadData()
+        // 先装表（唯一写点）再 reload：布局永远不会读到旧表，也不会一帧两次 pass。
         scroll?.commit(table: newTable, insets: currentInsets(), intent: intent)
+        collectionView.reloadData()
     }
 
     /// 流式合批帧：只让 HeightAuthority 重算变化行，锚点/贴底意图交给唯一滚动权威。
@@ -131,12 +132,12 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         let pinned = scroll?.isPinnedToBottom ?? true
         let newTable = HeightAuthority.patch(table: old, rows: rows, style: style)
         table = newTable
-        collectionView.reloadData()
         let intent: ChatScrollAuthority.Intent
         if pinned { intent = .pinBottom }
         else if let anchorID { intent = .keepAnchor(rowID: anchorID) }
         else { intent = .none }
         scroll?.commit(table: newTable, intent: intent)
+        collectionView.reloadData()
     }
 
     /// inset 只是「意图的输入」，真正的写入由 ChatScrollAuthority 完成。

@@ -38,6 +38,8 @@ struct ChatView: View {
             ChatListRepresentable(session: session, revision: revision, bandHeight: bandHeight)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
+                // 会话切换必须重建控制器（其 session 是不可变的），否则标题切了列表还是旧会话。
+                .id(session.id)
         }
         .overlay(alignment: .bottom) {
             // 输入栏外层不加任何背景：底部安全区由列表与背景层穿透。
@@ -86,6 +88,10 @@ struct ChatView: View {
             if appState.pendingUserMessages[session.id] == nil,
                let stored = PendingMessageStore.shared.load(for: session.id), !stored.isEmpty {
                 appState.pendingUserMessages[session.id] = stored
+                // 盘上恢复的队列若当前空闲，立即按 FIFO 续跑，不会挂着不动。
+                if appState.chatRuntimes[session.id] == nil {
+                    appState.drainPendingQueueIfNeeded(sessionID: session.id)
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .chatInputAppendRequested)) { note in
@@ -199,19 +205,19 @@ struct ChatView: View {
     }
 
     /// 发送的唯一分流：内置命令 → 技能剥离 → 普通文本，之后才进 ChatSendPipeline。
-    private func send(_ raw: String) {
+    private func send(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        if let cmd = ChatCommandParser.builtinCommand(matching: trimmed) {
+        guard !trimmed.isEmpty else { return false }
+        if let cmd = ChatCommandParser.builtinCommand(matching: trimmed, in: slashCommands) {
             switch cmd.kind {
             case .action, .toggle, .thinkingPicker:
                 ChatCommandActions.handle(cmd, session: session)
                 revision += 1
                 dismissKeyboard()
-                return
+                return true
             case .disabled:
                 dismissKeyboard()
-                return
+                return true
             case .insertText, .skill:
                 break
             }
@@ -234,6 +240,11 @@ struct ChatView: View {
             session: session, text: text,
             attachmentPaths: pendingAttachments.map(\.relativePath),
             skillName: skill, deepLinkCallback: nil))
+        guard outcome.consumed else {
+            // 前置校验失败：文字、附件、队列项都保持原样，只给一条提示。
+            attachmentNotice = String(localized: "err_no_model_configured")
+            return false
+        }
         if !outcome.droppedNames.isEmpty {
             attachmentNotice = String(format: String(localized: "attachments_modal_notice"),
                                       outcome.droppedNames.count)
@@ -241,6 +252,7 @@ struct ChatView: View {
         pendingAttachments = []
         revision += 1
         dismissKeyboard()
+        return true
     }
 }
 

@@ -719,7 +719,7 @@ final class AppState: ObservableObject {
             skillName: nil,
             deepLinkCallback: (task.xSuccess, task.xError)
         ))
-        if !outcome.started {
+        if !outcome.consumed {
             // startRun 失败（会话无法持久化等）：确定性回跳，避免 waitForResult 挂满超时。
             fireDeepLinkError(task.xError)
         }
@@ -742,16 +742,23 @@ final class AppState: ObservableObject {
             if let first = queue.first { fireDeepLinkError(first.dlXError) }
             return
         }
+        // 消费前先校验路由；canStart 是发送前置校验的唯一入口。
+        guard ChatSendPipeline.canStart() else { return }
         let item = queue.removeFirst()
         pendingUserMessages[sessionID] = queue
         persistPending(sessionID)
-        _ = ChatSendPipeline.submit(ChatSendPipeline.Request(
+        let outcome = ChatSendPipeline.submit(ChatSendPipeline.Request(
             session: session,
             text: item.text,
             attachmentPaths: item.attachments,
             skillName: item.skillName,
             deepLinkCallback: item.deepLinkCallback
         ))
+        if !outcome.consumed {
+            // 校验通过但引擎未接管：把消息放回队首并落盘，绝不丢消息。
+            pendingUserMessages[sessionID, default: []].insert(item, at: 0)
+            persistPending(sessionID)
+        }
     }
 
     /// 排队队列落盘(与 ChatView.persistQueue 同一存储)。

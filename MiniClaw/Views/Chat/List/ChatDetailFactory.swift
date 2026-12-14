@@ -2,6 +2,7 @@ import UIKit
 
 /// 指示器点击 → 结构化详情弹卡的**唯一装配点**。
 /// 思考与工具共用同一张卡片版式；以后改弹卡样式只改这里的字段与 ChatDetailPage 的视图。
+@MainActor
 enum ChatDetailFactory {
     static func present(_ content: IndicatorContent, from host: UIViewController) {
         let navigation = UINavigationController(
