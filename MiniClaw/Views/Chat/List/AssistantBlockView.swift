@@ -305,22 +305,34 @@ struct AssistantBlockView: View {
             let toolBlocks = toolsAfterThinking(block, in: message)
             HStack(spacing: 8) {
                 Button { showThinkingCard = true } label: {
+                    // [2026-12-14] 回到改造前的胶囊规格：13pt 半粗文字 + wand.and.stars 图标
+                    // + 11pt 等宽字数 + 11pt 下箭头；高度 36 与工具圆点同径。
                     HStack(spacing: 6) {
-                        Image(systemName: "brain.head.profile")
-                        Text("深度思考")
-                        Text("\(block.content.count) 字")
-                            .foregroundStyle(.secondary)
+                        Image(systemName: "wand.and.stars")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(ChatColors.primaryText)
+                        Text("deep_thinking")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(ChatColors.primaryText)
+                        if block.content.count > 0 {
+                            let c = block.content.count
+                            Text(c > 1000 ? "\(c / 1000)K" : "\(c)")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(ChatColors.tertiaryText)
+                        }
                         if isActiveMessage && message.blocks.last?.id == block.id {
-                            ProgressView().controlSize(.mini)
+                            ProgressView().controlSize(.mini).tint(.blue)
                         } else {
-                            Image(systemName: "chevron.up.right.and.chevron.down.left")
-                                .foregroundStyle(.secondary)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(ChatColors.tertiaryText)
                         }
                     }
                     .lineLimit(1)
                     .padding(.horizontal, 12)
                     .frame(height: ThinkingRowMetrics.height)
-                    .background(Capsule().fill(Color.secondary.opacity(0.12)))
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color.secondary.opacity(0.12)))
                 }
                 .buttonStyle(.plain)
                 if !toolBlocks.isEmpty {
