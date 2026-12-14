@@ -1,23 +1,22 @@
 import SwiftUI
 
-/// [2026-12-14] 会话页重写占位：旧实现（24,926 行）已整体移除。
-/// 这里只保留导航入口与最小信息，重建新会话页时替换本文件。
 struct ChatView: View {
     let session: ChatSession
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "hammer")
-                .font(.system(size: 34))
-                .foregroundStyle(.secondary)
-            Text("会话页重建中")
-                .font(.headline)
-            Text(session.title)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(session.title)
-        .navigationBarTitleDisplayMode(.inline)
+        ChatListRepresentable(session: session)
+            .navigationTitle(session.title)
+            .navigationBarTitleDisplayMode(.inline)
     }
+}
+
+/// SwiftUI 只做宿主，列表与滚动全部由 UIKit 侧按单一权威消费 RowTable。
+private struct ChatListRepresentable: UIViewControllerRepresentable {
+    let session: ChatSession
+
+    func makeUIViewController(context: Context) -> ChatListController {
+        ChatListController(session: session, style: .current())
+    }
+
+    func updateUIViewController(_ uiViewController: ChatListController, context: Context) {}
 }

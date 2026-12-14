@@ -22,6 +22,8 @@ enum RowTextBuilder {
 final class TextKitLayout {
     let attributedString: NSAttributedString
     let height: CGFloat
+    /// 这次排版实际用到的文本宽度（用户气泡按它收窄，不另做测量）。
+    let usedWidth: CGFloat
 
     private let storage: NSTextStorage
     private let manager: NSLayoutManager
@@ -40,12 +42,13 @@ final class TextKitLayout {
         manager.addTextContainer(container)
         manager.ensureLayout(for: container)
 
+        let used = manager.usedRect(for: container)
         self.attributedString = attributed
         self.storage = storage
         self.manager = manager
         self.container = container
-        self.height = ceil(manager.usedRect(for: container).height)
-            + 2 * ChatLayoutMetrics.textVerticalInset
+        self.usedWidth = ceil(used.width)
+        self.height = ceil(used.height) + 2 * ChatLayoutMetrics.textVerticalInset
     }
 
     /// 在给定行矩形内绘制（不测量、不回报高度）。

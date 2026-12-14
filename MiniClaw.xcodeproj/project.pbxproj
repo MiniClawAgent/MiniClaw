@@ -321,6 +321,10 @@
 		EB9E4B0100000000000000A7 /* MessageErrorKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A8 /* MessageErrorKind.swift */; };
 		EB9E4B0100000000000000E1 /* RenderDiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000E2 /* RenderDiagnosticsView.swift */; };
 		EB9E4B0100000000000000F1 /* RenderHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000F2 /* RenderHealth.swift */; };
+		EBB4C21530CFD48C00D97F16 /* ChatListLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C21430CFD48C00D97F16 /* ChatListLayout.swift */; };
+		EBB4C21730CFD4D300D97F16 /* ChatScrollAuthority.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C21630CFD4D300D97F16 /* ChatScrollAuthority.swift */; };
+		EBB4C21930CFD50600D97F16 /* ChatRowCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C21830CFD50600D97F16 /* ChatRowCell.swift */; };
+		EBB4C21B30CFD51700D97F16 /* ChatListController.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB4C21A30CFD51700D97F16 /* ChatListController.swift */; };
 		EC64F49110B940D1A27E5C3671B5C5CE /* footnotes.c in Sources */ = {isa = PBXBuildFile; fileRef = D53F06A5CB4C8287CB98B739F8066B83 /* footnotes.c */; };
 		ED6E05496C47C5BD794B3BABF7803F40 /* AnthropicStreamDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F2FD37D7D62D882FF2A46BF4541CD1 /* AnthropicStreamDelegate.swift */; };
 		EDF9EA7272ACD9B168EBBF8A5CBE55AE /* MCPProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9618E90A48C99591B2452AFB338F7D9 /* MCPProtocol.swift */; };
@@ -745,6 +749,10 @@
 		EB9E4B0100000000000000A8 /* MessageErrorKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageErrorKind.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000E2 /* RenderDiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderDiagnosticsView.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000F2 /* RenderHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderHealth.swift; sourceTree = "<group>"; };
+		EBB4C21430CFD48C00D97F16 /* ChatListLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListLayout.swift; sourceTree = "<group>"; };
+		EBB4C21630CFD4D300D97F16 /* ChatScrollAuthority.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatScrollAuthority.swift; sourceTree = "<group>"; };
+		EBB4C21830CFD50600D97F16 /* ChatRowCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRowCell.swift; sourceTree = "<group>"; };
+		EBB4C21A30CFD51700D97F16 /* ChatListController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListController.swift; sourceTree = "<group>"; };
 		ED3D1E7412ACE2CC16656D6820D9977C /* AgentTask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTask.swift; sourceTree = "<group>"; };
 		EEEEA0567F3E2281EF1D9DA6A8461747 /* OAuthKeychainStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthKeychainStorage.swift; sourceTree = "<group>"; };
 		EF0B9C431715CD8FD9D37FAB2B54D26A /* ChatMemoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMemoryModels.swift; sourceTree = "<group>"; };
@@ -963,6 +971,10 @@
 			isa = PBXGroup;
 			children = (
 				93130D9818A799A44B8EB2AC36C61209 /* RenderModels.swift */,
+				EBB4C21430CFD48C00D97F16 /* ChatListLayout.swift */,
+				EBB4C21630CFD4D300D97F16 /* ChatScrollAuthority.swift */,
+				EBB4C21830CFD50600D97F16 /* ChatRowCell.swift */,
+				EBB4C21A30CFD51700D97F16 /* ChatListController.swift */,
 			);
 			path = List;
 			sourceTree = "<group>";
@@ -1858,6 +1870,7 @@
 				6F712D1A626776C819288DEA0E533DBB /* InfraTools.swift in Sources */,
 				C1BBC4713EFF0871265C648A2BCAF73A /* JSONSchema.swift in Sources */,
 				D8EB491CD32F454B4B3BA0DB5F8800FF /* LLMClient.swift in Sources */,
+				EBB4C21930CFD50600D97F16 /* ChatRowCell.swift in Sources */,
 				23C287CCD6045A6E8D734C199365B371 /* LLMProviderAdapter.swift in Sources */,
 				0AFBFABFE1458EC868049C31070FD8A1 /* LLMProviderFactory.swift in Sources */,
 				ACC1D353C5AEBD3551374668361C4D1B /* LinuxShellRuntime.swift in Sources */,
@@ -1901,6 +1914,7 @@
 				6114B3260482B077CA285AC4010D8DCD /* MirrorManager.swift in Sources */,
 				91FCC54F0F69A22103055C8BB1761EC3 /* ModelEntry.swift in Sources */,
 				BD6663AC4C6DA64821C40358F24121C3 /* ModelGroupEditViews.swift in Sources */,
+				EBB4C21530CFD48C00D97F16 /* ChatListLayout.swift in Sources */,
 				B220A3BBBFBADFAA7672B17C64C52BC5 /* ModelGroupModels.swift in Sources */,
 				88CCDF9F4822CCE618563A022E2F946B /* ModelRoutingModels.swift in Sources */,
 				F62C61A1CCE29DC8BD829E0B0778F7A9 /* MountMirrorManager.swift in Sources */,
@@ -1913,6 +1927,7 @@
 				CBB735978409D6204B4A7023498B2B4E /* OAuthCallbackServer.swift in Sources */,
 				D949BAEBC2D1BF3C98F4AE8328FF9890 /* OAuthKeychainStorage.swift in Sources */,
 				482A1F8321784744C3781DBDC1F824F5 /* OAuthManager.swift in Sources */,
+				EBB4C21730CFD4D300D97F16 /* ChatScrollAuthority.swift in Sources */,
 				F62A1DD71505D09285A99B34AF0BF939 /* OAuthRefreshSingleFlight.swift in Sources */,
 				21C9DBF0509503742BDC919CE80DD58C /* OpenAIOAuthManager.swift in Sources */,
 				C8A931AA74B35473C47706857DC6EE77 /* OpenAIProviderAdapter.swift in Sources */,
@@ -1942,6 +1957,7 @@
 				195E8133F64EA1362EEC43839E7D24EE /* RetryPolicy.swift in Sources */,
 				F616E265E2FE151B112FC24751B1DB8D /* CancellableTimeout.swift in Sources */,
 				36280AE9C43DAB3625701019399C3337 /* RootfsManagerView.swift in Sources */,
+				EBB4C21B30CFD51700D97F16 /* ChatListController.swift in Sources */,
 				C0B3A36D689B2696B945B536E39F6B2A /* RuntimeStatus.swift in Sources */,
 				F2345E7D68227A0C93DEDDB19A0B2831 /* RuntimeStatusView.swift in Sources */,
 				A67F87586C9A3864888FA89E5A1D6956 /* SQLiteStore.swift in Sources */,
