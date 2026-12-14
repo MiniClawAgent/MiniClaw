@@ -32,7 +32,9 @@ enum HeightAuthority {
     /// 文本容器宽度由唯一表宽派生（气泡内边距属于行内装饰，不是第二个宽度源）。
     static func textContainerWidth(for row: Row, tableWidth: CGFloat) -> CGFloat {
         let inner: CGFloat
-        if case .userText = row.kind { inner = 2 * ChatLayoutMetrics.bubblePaddingH } else { inner = 0 }
+        if case .userText = row.kind {
+            inner = ChatLayoutMetrics.bubbleLeadingSpacer + 2 * ChatLayoutMetrics.bubblePaddingH
+        } else { inner = 0 }
         return max(1, tableWidth - inner)
     }
 

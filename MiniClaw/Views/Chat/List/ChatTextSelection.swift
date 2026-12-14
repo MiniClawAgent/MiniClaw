@@ -1,0 +1,60 @@
+import UIKit
+
+extension Notification.Name {
+    /// 「添加到输入框」的唯一通知名（发送与接收共用，禁止再写字面量）。
+    static let chatInputAppendRequested = Notification.Name("chatInputAppendRequested")
+}
+
+/// 只承接系统选中交互的透明宿主：文字由 `ChatRowCanvas` 用同一次排版绘制，
+/// 本视图把前景设为透明，不画字、不回报高度、不改布局。
+final class ChatSelectionTextView: UITextView, UITextViewDelegate {
+    override init(frame: CGRect, textContainer: NSTextContainer?) {
+        super.init(frame: frame, textContainer: nil)
+        isEditable = false
+        isSelectable = true
+        isScrollEnabled = false
+        backgroundColor = .clear
+        tintColor = ChatLayoutMetrics.accentColor
+        textContainerInset = UIEdgeInsets(top: ChatLayoutMetrics.textVerticalInset,
+                                          left: 0, bottom: ChatLayoutMetrics.textVerticalInset, right: 0)
+        if let container = textContainer {
+            container.lineFragmentPadding = 0
+            container.lineBreakMode = .byWordWrapping
+        }
+        layoutManager.allowsNonContiguousLayout = false
+        delegate = self
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// 用同一份 attributedString，仅把前景改透明，避免画两遍字。
+    func install(attributed: NSAttributedString) {
+        let copy = NSMutableAttributedString(attributedString: attributed)
+        let range = NSRange(location: 0, length: copy.length)
+        copy.addAttribute(.foregroundColor, value: UIColor.clear, range: range)
+        copy.removeAttribute(.backgroundColor, range: range)
+        attributedText = copy
+    }
+
+    private var selectedText: String? {
+        guard let range = selectedTextRange, !range.isEmpty else { return nil }
+        return text(in: range)
+    }
+
+    /// 系统选中菜单里补一项「添加到输入框」（iOS 16+ 的 UITextViewDelegate 官方口子）。
+    func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
+                  suggestedActions: [UIMenuElement]) -> UIMenu? {
+        let append = UIAction(title: String(localized: "Add to Chat Input")) { [weak self] _ in
+            guard let text = self?.selectedText, !text.isEmpty else { return }
+            NotificationCenter.default.post(name: .chatInputAppendRequested, object: nil,
+                                            userInfo: ["text": text])
+        }
+        return UIMenu(children: suggestedActions + [append])
+    }
+
+    /// 链接点击不在这里接管，避免与后续路由重复。
+    func textView(_ textView: UITextView, shouldInteractWith URL: URL,
+                  in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool {
+        false
+    }
+}

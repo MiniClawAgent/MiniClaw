@@ -39,6 +39,10 @@ struct ChatView: View {
                 TerminalView(initialSessionID: session.id, initialSessionTitle: session.title)
             }
             .onAppear { BrowserEngineAdapter.shared.setSession(session.id) }
+            .onReceive(NotificationCenter.default.publisher(for: .chatInputAppendRequested)) { note in
+                guard let text = note.userInfo?["text"] as? String else { return }
+                inputText += text
+            }
     }
 
     /// 右上角菜单：只接现成页面，不放假按钮。

@@ -10,33 +10,6 @@ struct FullscreenImageItem: Identifiable, Equatable {
     var id: String { url.absoluteString }
 }
 
-/// 2026-08-12:长按菜单通知监听(「添加到输入框」/「从这里重跑」)。
-/// 独立 modifier 承载——直接挂 ChatView body 会触发 type-check 超时。
-struct ChatMenuListeners: ViewModifier {
-    let onAppend: (String) -> Void
-    let onRerun: (UUID) -> Void
-
-    func body(content: Content) -> some View {
-        content
-            // 通知名字符串与 Kit(AssistantBlockView.swift) 的
-            // chatInputAppendRequested / rerunFromToolBlock 常量同值;
-            // Kit 常量是 internal,宿主无法引用,这里用字面量构造同名通知。
-            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("chatInputAppendRequested"))) { note in
-                guard let text = note.userInfo?["text"] as? String else {
-                    // 运行时打点(2026-08-13):通知到达但 userInfo 缺失 text。
-                    AppLogger.shared.warn("ChatMenuListeners: 收到 chatInputAppendRequested 但 userInfo 无 text", category: "ChatInputInject")
-                    return
-                }
-                // 运行时打点(2026-08-13):宿主收到「添加到输入框」通知。
-                onAppend(text)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("rerunFromToolBlock"))) { note in
-                guard let blockId = note.userInfo?["blockId"] as? UUID else { return }
-                onRerun(blockId)
-            }
-    }
-}
-
 /// 系统共享面板(UIActivityViewController)——「分享」按钮接入的系统自带共享功能。
 struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
@@ -123,5 +96,4 @@ struct PreviewZoomableImageView: UIViewRepresentable {
         return rect
     }
 }
-
 

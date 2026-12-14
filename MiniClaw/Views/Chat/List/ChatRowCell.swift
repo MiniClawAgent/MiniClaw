@@ -5,10 +5,14 @@ final class ChatRowCell: UICollectionViewCell {
     static let reuseID = "ChatRowCell"
 
     private let canvas = ChatRowCanvas()
+    private let selectionHost = ChatSelectionTextView()
+    private var renderedRow: Row?
+    private var renderedLayout: TextKitLayout?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentView.addSubview(canvas)
+        contentView.addSubview(selectionHost)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -16,10 +20,37 @@ final class ChatRowCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         canvas.frame = contentView.bounds
+        selectionHost.frame = selectionFrame(in: contentView.bounds)
     }
 
     func render(row: Row, layout: TextKitLayout?, style: ChatTextStyle) {
+        renderedRow = row
+        renderedLayout = layout
         canvas.render(row: row, layout: layout, style: style)
+        let selectable = row.kind == .assistantText || row.kind == .userText
+        selectionHost.isHidden = !selectable
+        if selectable, let attributed = layout?.attributedString {
+            selectionHost.install(attributed: attributed)
+        }
+        setNeedsLayout()
+    }
+
+    /// 选中宿主的框与「绘制文字的起点」完全对齐（同一份常量，不另算一套）。
+    private func selectionFrame(in bounds: CGRect) -> CGRect {
+        guard let row = renderedRow else { return .zero }
+        switch row.kind {
+        case .assistantText:
+            return bounds
+        case .userText:
+            let paddingH = ChatLayoutMetrics.bubblePaddingH
+            let paddingV = ChatLayoutMetrics.bubblePaddingV
+            let width = min(bounds.width - ChatLayoutMetrics.bubbleLeadingSpacer,
+                            (renderedLayout?.usedWidth ?? 0) + 2 * paddingH)
+            return CGRect(x: bounds.width - width + paddingH, y: paddingV,
+                          width: width - 2 * paddingH, height: bounds.height - paddingV)
+        default:
+            return .zero
+        }
     }
 }
 
@@ -62,7 +93,8 @@ private final class ChatRowCanvas: UIView {
     private func drawUserBubble(_ rect: CGRect, style: ChatTextStyle) {
         let paddingH = ChatLayoutMetrics.bubblePaddingH
         let paddingV = ChatLayoutMetrics.bubblePaddingV
-        let width = min(rect.width - 60, (textLayout?.usedWidth ?? 0) + 2 * paddingH)
+        let width = min(rect.width - ChatLayoutMetrics.bubbleLeadingSpacer,
+                        (textLayout?.usedWidth ?? 0) + 2 * paddingH)
         let bubble = CGRect(x: rect.width - width, y: 0, width: width, height: rect.height)
         let path = UIBezierPath(roundedRect: bubble, cornerRadius: ChatLayoutMetrics.bubbleCornerRadius)
         style.userBubbleColor.setFill()

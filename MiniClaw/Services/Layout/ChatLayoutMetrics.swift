@@ -11,6 +11,8 @@ enum ChatLayoutMetrics {
     static let bubblePaddingH: CGFloat = 14
     static let bubblePaddingV: CGFloat = 10
     static let bubbleCornerRadius: CGFloat = 18
+    /// 用户气泡右侧保留的左侧空档（旧 UI 的 Spacer(minLength:60)）。
+    static let bubbleLeadingSpacer: CGFloat = 60
     static let textVerticalInset: CGFloat = 4
 
     /// 指示器圆点直径 = 指示器行高（同一常量，不参与文本测量）。
