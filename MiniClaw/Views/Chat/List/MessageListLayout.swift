@@ -713,11 +713,16 @@ public final class MessageListLayout: UICollectionViewLayout {
         }
         var yy: CGFloat = 0
         for i in 0..<itemAttributes.count {
-            let h = fixedH[i] ?? itemAttributes[i].frame.height
+            // 流式行只认 cell 实测；其余行用固定值或原高度。
+            let h = isStreamingCell(i) ? itemAttributes[i].frame.height : (fixedH[i] ?? itemAttributes[i].frame.height)
             itemAttributes[i].frame.origin.y = yy
             itemAttributes[i].frame.size.height = h
+            guard h > 0.5 else { continue }   // 0 高行（工具占位）不占行距
             yy += h
-            if i < gaps.count { yy += gaps[i] }
+            if i < gaps.count, i + 1 < itemAttributes.count {
+                let nextH = isStreamingCell(i+1) ? itemAttributes[i+1].frame.height : (fixedH[i+1] ?? itemAttributes[i+1].frame.height)
+                if nextH > 0.5 { yy += gaps[i] }
+            }
         }
         totalHeight = yy
         // [F2] 布局改用整表：覆盖每行 y 与 height
@@ -751,7 +756,7 @@ public final class MessageListLayout: UICollectionViewLayout {
                 let oldH = itemAttributes[i].frame.height
                 itemAttributes[i].frame.size.height = table.heights[i]
                 ty += table.heights[i]
-                if i + 1 < table.count { ty += 6 }
+                if i + 1 < table.count, table.heights[i] > 0.5, table.heights[i+1] > 0.5 { ty += 6 }
             }
             var sumH: CGFloat = 0
             for i in 0..<itemAttributes.count { sumH += itemAttributes[i].frame.size.height }
@@ -939,6 +944,11 @@ public final class MessageListLayout: UICollectionViewLayout {
             let key = contentKey(at: index) ?? table.ids[index]
             let cellH = preferredAttributes.size.height
             let tableH = table.heights[index]
+            // [2026-12-14] 表给 0 的行（markdown 暂缺/工具未识别）不要压扁内容：
+            // 让 cell 自报高度。否则重开会话时正文行高 0，消息直接“消失”。
+            if tableH < 1, cellH > 1 {
+                return true
+            }
             if abs(cellH - tableH) > 1 {
                 // “常量行” = 建表时没有 markdown、只能靠常量/回写值的那一类（tool/附件/头尾）。
                 // Release 也要判定：常量行标记随表带出（HeightSelfCheck 仅 DEBUG 建表时写入）。
