@@ -64,10 +64,19 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        // 意图快照必须早于任何几何写入（事后判定会被新 bounds 影响）。
+        let intent = intentForInsetChange()
+        let oldHeight = collectionView.bounds.height
         collectionView.frame = view.bounds
+        // 键盘事实不变但几何变了，按当前几何重推遮挡量，不缓存推导值。
+        let occlusionChanged = keyboardMetrics?.recompute() ?? false
         let width = ChatLayoutMetrics.textWidth(containerWidth: view.bounds.width)
-        guard width != table?.textWidth else { return }
-        rebuild(intent: .pinBottom)
+        let heightChanged = abs(collectionView.bounds.height - oldHeight) > 0.5
+        if width != table?.textWidth {
+            rebuild(intent: intent)
+        } else if heightChanged || occlusionChanged {
+            applyInsets(intent)
+        }
     }
 
     /// 外部状态变化（发送、流式帧、终态）统一走这里刷新，意图由调用方给出。
