@@ -12,10 +12,13 @@ struct ChatInputInjection: Equatable {
 /// 输入框里已选中的附件：复制进 attachments/ 目录后的本地副本 + 展示信息。
 struct InputAttachment: Identifiable, Equatable {
     let id: UUID
-    /// 已复制到 FileSystemManager.attachmentsDir 内的本地 URL（发送后由消息引用，删除 chip 时一并清除副本）。
+    /// 已复制进会话 attachments/ 目录的本地 URL（文件名含 UUID 前缀；删除 chip 时一并清除副本）。
     let url: URL
     let fileName: String
     let kind: AttachmentKind
+
+    /// 落盘后的会话相对路径（消息与发送管线唯一认这个格式）。
+    var relativePath: String { "attachments/\(url.lastPathComponent)" }
 }
 
 /// 附件类型，用于选择展示用的 SF 图标。
@@ -41,5 +44,3 @@ enum AttachmentKind: Equatable {
         }
     }
 }
-
-/// 三选项弹窗中实际拉起的系统选择器。

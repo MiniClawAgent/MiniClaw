@@ -61,6 +61,8 @@ struct RowStatus: Equatable {
 /// 行的种类。携带绘图所需的最小信息，不含任何布局/高度状态。
 enum RowKind: Equatable {
     case userText
+    /// 用户消息随带的附件（会话相对路径），同一行平铺 chip。
+    case attachments([String])
     /// 每条助手消息一行的身份头（✨ + 名字）。
     case header(name: String)
     case assistantText
@@ -107,6 +109,8 @@ struct RowSource: Equatable {
     let status: RowStatus?
     /// 头部名字（助手身份的唯一来源）。
     let headerName: String
+    /// 用户消息的附件相对路径（"attachments/<name>"）。
+    let attachments: [String]
 
     /// `ChatMessage` → 值类型快照的**唯一转换点**。
     static func make(from message: ChatMessage) -> RowSource {
@@ -127,7 +131,8 @@ struct RowSource: Equatable {
                                         wasInterrupted: $0.wasInterrupted))
             },
             status: message.role == .assistant ? status(of: message) : nil,
-            headerName: SoulStore.cachedMetadata.name
+            headerName: SoulStore.cachedMetadata.name,
+            attachments: message.attachments
         )
     }
 
@@ -171,6 +176,11 @@ enum RowProjection {
             case .user:
                 guard !source.content.isEmpty else { continue }
                 rows.append(textRow(source: source, start: 0, text: source.content, kind: .userText))
+                if !source.attachments.isEmpty {
+                    rows.append(Row(id: "\(source.id.uuidString):attachments",
+                                    messageID: source.id, role: .user,
+                                    kind: .attachments(source.attachments), markdown: ""))
+                }
             case .assistant:
                 rows.append(Row(id: "\(source.id.uuidString):header", messageID: source.id,
                                 role: .assistant, kind: .header(name: source.headerName),

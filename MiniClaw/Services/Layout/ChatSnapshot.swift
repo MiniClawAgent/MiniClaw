@@ -27,7 +27,8 @@ enum ChatSnapshot {
                                                       wasInterrupted: $0.wasInterrupted))
                 },
                 status: base.status,
-                headerName: base.headerName
+                headerName: base.headerName,
+                attachments: base.attachments
             )
         }
     }

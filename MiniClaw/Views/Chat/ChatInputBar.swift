@@ -9,10 +9,19 @@ struct ChatInputBar: View {
     /// 命令列表与选中回调由外层提供，输入栏只负责触发与展示。
     let commands: [SlashCommandItem]
     let onSlashCommand: (SlashCommandItem) -> Void
+    let onPickAttachments: () -> Void
     let onSend: (String) -> Void
 
     var body: some View {
         HStack(spacing: 6) {
+            Button(action: onPickAttachments) {
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 34)
+                    .background(Color(.secondarySystemBackground), in: Circle())
+            }
+            .buttonStyle(.plain)
             TextField(String(localized: "type_a_message"), text: $text)
                 .font(.body)
                 .lineLimit(1)

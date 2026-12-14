@@ -110,6 +110,8 @@ private final class ChatRowCanvas: UIView {
         switch row.kind {
         case .userText:
             drawUserBubble(rect, style: style)
+        case .attachments(let paths):
+            drawAttachments(paths, in: rect)
         case .header(let name):
             drawHeader(name, in: rect)
         case .assistantText:
@@ -135,6 +137,40 @@ private final class ChatRowCanvas: UIView {
     }
 
     /// ✨ + 名字：旧 UI 的助理身份头（每条助手消息一行）。
+    /// 用户消息的附件 chip 行：只读相对路径，展示名与图标同源。
+    private func drawAttachments(_ paths: [String], in rect: CGRect) {
+        let size = ChatLayoutMetrics.queueRowHeight
+        let spacing = ChatLayoutMetrics.queueRowSpacing
+        var x: CGFloat = 0
+        for path in paths.prefix(ChatLayoutMetrics.indicatorMaxVisible) where x < rect.width {
+            let width = min(120, rect.width - x)
+            let chip = CGRect(x: x, y: 0, width: width, height: size)
+            let chipPath = UIBezierPath(roundedRect: chip, cornerRadius: 10)
+            UIColor.secondarySystemFill.setFill()
+            chipPath.fill()
+            let kind = AttachmentKind.from(ext: (path as NSString).pathExtension)
+            if let image = UIImage(systemName: kind.icon,
+                                   withConfiguration: UIImage.SymbolConfiguration(pointSize: 13)) {
+                image.withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
+                    .draw(in: CGRect(x: x + 8, y: (size - 15) / 2, width: 15, height: 15))
+            }
+            ((path as NSString).lastPathComponent as NSString).draw(
+                in: CGRect(x: x + 28, y: (size - 16) / 2, width: width - 34, height: 16),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 12),
+                                 .foregroundColor: UIColor.secondaryLabel,
+                                 .paragraphStyle: truncatingParagraph()])
+            x += width + spacing
+        }
+        let remaining = paths.count - ChatLayoutMetrics.indicatorMaxVisible
+        if remaining > 0, x < rect.width {
+            ("+\(remaining)" as NSString).draw(
+                in: CGRect(x: x, y: 0, width: 36, height: size),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold),
+                                 .foregroundColor: UIColor.secondaryLabel,
+                                 .paragraphStyle: centeredParagraph()])
+        }
+    }
+
     private func drawHeader(_ name: String, in rect: CGRect) {
         ("✨" as NSString).draw(in: CGRect(x: 0, y: 2, width: 22, height: 22),
                                withAttributes: [.font: UIFont.systemFont(ofSize: 18)])

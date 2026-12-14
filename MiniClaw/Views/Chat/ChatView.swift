@@ -11,6 +11,8 @@ struct ChatView: View {
     @State private var showTokenUsage = false
     @State private var showTerminal = false
     @State private var showBrowser = false
+    @State private var pendingAttachments: [InputAttachment] = []
+    @State private var showAttachmentPicker = false
     @EnvironmentObject private var appState: AppState
 
     /// 排队队列的展示快照；配件带高度由同一组常量算，交给列表侧作为 inset 输入。
@@ -20,9 +22,14 @@ struct ChatView: View {
 
     private var bandHeight: CGFloat {
         let count = queueItems.count
-        guard count > 0 else { return 0 }
-        return CGFloat(count) * ChatLayoutMetrics.queueRowHeight
-            + CGFloat(count - 1) * ChatLayoutMetrics.queueRowSpacing
+        var height = count > 0
+            ? CGFloat(count) * ChatLayoutMetrics.queueRowHeight
+                + CGFloat(count - 1) * ChatLayoutMetrics.queueRowSpacing
+            : 0
+        if !pendingAttachments.isEmpty {
+            height += ChatLayoutMetrics.queueRowHeight + ChatLayoutMetrics.queueRowSpacing
+        }
+        return height
     }
 
     var body: some View {
@@ -36,6 +43,9 @@ struct ChatView: View {
         .overlay(alignment: .bottom) {
             // 输入栏外层不加任何背景：底部安全区由列表与背景层穿透。
             VStack(spacing: ChatLayoutMetrics.queueRowSpacing) {
+                if !pendingAttachments.isEmpty {
+                    ChatAttachmentStrip(attachments: $pendingAttachments)
+                }
                 if !queueItems.isEmpty {
                     ChatQueueBand(items: queueItems, session: session)
                 }
@@ -43,6 +53,7 @@ struct ChatView: View {
                              onDismissKeyboard: dismissKeyboard,
                              commands: slashCommands,
                              onSlashCommand: handleSlashCommand,
+                             onPickAttachments: { showAttachmentPicker = true },
                              onSend: send)
             }
             .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
@@ -60,6 +71,12 @@ struct ChatView: View {
         }
         .fullScreenCover(isPresented: $showTerminal) {
             TerminalView(initialSessionID: session.id, initialSessionTitle: session.title)
+        }
+        .sheet(isPresented: $showAttachmentPicker) {
+            ChatAttachmentPicker { urls in
+                pendingAttachments.append(contentsOf:
+                    ChatAttachmentStore.importFiles(urls, sessionID: session.id))
+            }
         }
         .onAppear {
             BrowserEngineAdapter.shared.setSession(session.id)
@@ -207,8 +224,10 @@ struct ChatView: View {
             skill = nil
         }
         ChatSendPipeline.submit(ChatSendPipeline.Request(
-            session: session, text: text, attachmentPaths: [],
+            session: session, text: text,
+            attachmentPaths: pendingAttachments.map(\.relativePath),
             skillName: skill, deepLinkCallback: nil))
+        pendingAttachments = []
         revision += 1
         dismissKeyboard()
     }
