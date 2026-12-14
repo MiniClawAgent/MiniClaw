@@ -83,6 +83,12 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     }
 
     private func applyInsetsForKeyboard() {
+        // 生产可见：键盘抬起/收起时留一条遮挡量与最终 inset，便于从 Release 日志核对根因。
+        let insets = currentInsets()
+        AppLogger.shared.info(
+            "[Keyboard] occlusion=\(String(format: "%.1f", keyboardMetrics?.occlusion ?? 0))"
+                + " bottomInset=\(String(format: "%.1f", insets.bottom))",
+            category: "Keyboard")
         applyInsets(intentForInsetChange())
     }
 

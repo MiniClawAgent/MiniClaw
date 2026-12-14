@@ -21,19 +21,14 @@ struct ChatView: View {
         appState.pendingUserMessages[session.id] ?? []
     }
 
+    /// 配件带高度的**唯一规则**：VStack 中 N 个配件项 + 输入栏共有 N 个 spacing，
+    /// 所以输入栏上方的带高 = N × (行高 + 间距)。与 body 的 VStack 用同一组常量。
     private var bandHeight: CGFloat {
-        let count = queueItems.count
-        var height = count > 0
-            ? CGFloat(count) * ChatLayoutMetrics.queueRowHeight
-                + CGFloat(count - 1) * ChatLayoutMetrics.queueRowSpacing
-            : 0
-        if !pendingAttachments.isEmpty {
-            height += ChatLayoutMetrics.queueRowHeight + ChatLayoutMetrics.queueRowSpacing
-        }
-        if attachmentNotice != nil {
-            height += ChatLayoutMetrics.queueRowHeight + ChatLayoutMetrics.queueRowSpacing
-        }
-        return height
+        let accessoryCount = queueItems.count
+            + (pendingAttachments.isEmpty ? 0 : 1)
+            + (attachmentNotice == nil ? 0 : 1)
+        return CGFloat(accessoryCount)
+            * (ChatLayoutMetrics.queueRowHeight + ChatLayoutMetrics.queueRowSpacing)
     }
 
     var body: some View {
