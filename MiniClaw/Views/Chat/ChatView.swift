@@ -24,7 +24,8 @@ struct ChatView: View {
     /// 配件带高度的**唯一规则**：VStack 中 N 个配件项 + 输入栏共有 N 个 spacing，
     /// 所以输入栏上方的带高 = N × (行高 + 间距)。与 body 的 VStack 用同一组常量。
     private var bandHeight: CGFloat {
-        let accessoryCount = queueItems.count
+        let visibleQueueRows = min(queueItems.count, ChatLayoutMetrics.queueMaxVisibleRows)
+        let accessoryCount = visibleQueueRows
             + (pendingAttachments.isEmpty ? 0 : 1)
             + (attachmentNotice == nil ? 0 : 1)
         return CGFloat(accessoryCount)
@@ -95,8 +96,14 @@ struct ChatView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .chatInputAppendRequested)) { note in
+            if let sid = note.userInfo?["sessionID"] as? String, sid != session.id.uuidString { return }
             guard let text = note.userInfo?["text"] as? String else { return }
+            if !inputText.isEmpty { inputText += "\n" }
             inputText += text
+            if let paths = note.userInfo?["attachments"] as? [String], !paths.isEmpty {
+                pendingAttachments.append(contentsOf:
+                    ChatAttachmentStore.restore(paths, sessionID: session.id))
+            }
         }
         .task(id: attachmentNotice) {
             guard attachmentNotice != nil else { return }
@@ -162,7 +169,7 @@ struct ChatView: View {
                     subtitle = String(localized: session.thinkingLevel == "off"
                                       ? "deep_thinking_off" : "deep_thinking_enabled")
                     kind = .thinkingPicker(selectedLevel: session.thinkingLevel,
-                                           levels: ChatCommandParser.thinkingLevels)
+                                           levels: availableThinkingLevels)
                 } else {
                     subtitle = String(localized: "current_model_not_supported")
                     kind = .disabled(subtitle)
@@ -175,6 +182,21 @@ struct ChatView: View {
                                     subtitle: subtitle, kind: kind)
         }
         return base + SkillManager.shared.skillSlashCommands()
+    }
+
+    /// 思考档位按当前端点在模型目录里声明的能力裁剪，避免选出模型不支持的档位。
+    private var availableThinkingLevels: [(id: String, label: String)] {
+        let endpoint = AppState.shared?.resolveModelRoutingPlan(for: .main)?.endpoints.first
+        let declared = endpoint.flatMap {
+            PluginModelCatalog.modelCapabilities(providerType: $0.providerType,
+                                                 modelID: $0.modelId)?.thinkingLevels
+        } ?? []
+        guard !declared.isEmpty else {
+            return Array(ChatCommandParser.thinkingLevels.prefix(3))
+        }
+        return declared.compactMap { id in
+            ChatCommandParser.thinkingLevels.first { $0.id == id }
+        }
     }
 
     /// 面板选中：清掉 "/xxx" 残留后，动作统一交给 ChatCommandActions。

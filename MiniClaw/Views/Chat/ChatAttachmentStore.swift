@@ -27,4 +27,16 @@ enum ChatAttachmentStore {
     static func remove(_ attachment: InputAttachment) {
         try? FileManager.default.removeItem(at: attachment.url)
     }
+
+    /// 编辑排队消息回填：把会话相对路径还原成可再发的 InputAttachment（不复制文件）。
+    static func restore(_ paths: [String], sessionID: UUID) -> [InputAttachment] {
+        let directory = AttachmentRules.directory(for: sessionID)
+        return paths.map { relative in
+            let name = (relative as NSString).lastPathComponent
+            return InputAttachment(id: UUID(),
+                                   url: directory.appendingPathComponent(name),
+                                   fileName: AttachmentRules.displayName(forStoredName: name),
+                                   kind: .from(ext: (name as NSString).pathExtension))
+        }
+    }
 }

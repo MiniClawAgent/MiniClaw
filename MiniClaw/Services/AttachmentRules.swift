@@ -14,6 +14,9 @@ enum AttachmentDisposition: Equatable {
 /// 附件规则的**唯一来源**：模态去向、落盘命名、落盘目录。
 /// 判定只做一次，供 filterAttachments、发送管线与 UI 预览共同派生。
 enum AttachmentRules {
+    /// 落盘名前缀长度（8 位 UUID + "_"），显示名反推同源。
+    static let storedNamePrefixLength = 9
+
     static func disposition(for path: String, endpoint: ModelRouteEndpoint) -> AttachmentDisposition {
         switch AttachmentKind.from(ext: (path as NSString).pathExtension) {
         case .image:
@@ -38,5 +41,10 @@ enum AttachmentRules {
     static func directory(for sessionID: UUID) -> URL {
         SessionFileRouter.shared.sessionHostDirectory(for: sessionID)
             .appendingPathComponent("attachments", isDirectory: true)
+    }
+
+    /// 落盘名 → 用户看到的原始文件名。
+    static func displayName(forStoredName name: String) -> String {
+        name.count >= storedNamePrefixLength ? String(name.dropFirst(storedNamePrefixLength)) : name
     }
 }

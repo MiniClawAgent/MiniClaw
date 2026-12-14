@@ -174,8 +174,9 @@ enum RowProjection {
         for source in sources {
             switch source.role {
             case .user:
-                guard !source.content.isEmpty else { continue }
-                rows.append(textRow(source: source, start: 0, text: source.content, kind: .userText))
+                if !source.content.isEmpty {
+                    rows.append(textRow(source: source, start: 0, text: source.content, kind: .userText))
+                }
                 if !source.attachments.isEmpty {
                     rows.append(Row(id: "\(source.id.uuidString):attachments",
                                     messageID: source.id, role: .user,

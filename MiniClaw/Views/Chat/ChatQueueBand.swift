@@ -8,11 +8,16 @@ struct ChatQueueBand: View {
     let session: ChatSession
 
     var body: some View {
-        VStack(spacing: ChatLayoutMetrics.queueRowSpacing) {
-            ForEach(items) { item in
-                row(item)
+        let visible = min(items.count, ChatLayoutMetrics.queueMaxVisibleRows)
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: ChatLayoutMetrics.queueRowSpacing) {
+                ForEach(items) { item in
+                    row(item)
+                }
             }
         }
+        .frame(height: CGFloat(visible) * ChatLayoutMetrics.queueRowHeight
+            + CGFloat(max(0, visible - 1)) * ChatLayoutMetrics.queueRowSpacing)
     }
 
     private func row(_ item: PendingUserMessage) -> some View {

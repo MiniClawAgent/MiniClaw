@@ -13,8 +13,11 @@ enum ChatQueueActions {
     @discardableResult
     static func edit(_ item: PendingUserMessage, sessionID: UUID) -> [PendingUserMessage] {
         let rest = remove(id: item.id, sessionID: sessionID)
+        // 定向到本会话并带上附件相对路径，避免跨会话污染与编辑后丢附件。
         NotificationCenter.default.post(name: .chatInputAppendRequested, object: nil,
-                                        userInfo: ["text": item.text])
+                                        userInfo: ["sessionID": sessionID.uuidString,
+                                                   "text": item.text,
+                                                   "attachments": item.attachments])
         return rest
     }
 

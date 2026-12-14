@@ -34,6 +34,8 @@ enum ChatLayoutMetrics {
     /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。
     static let queueRowHeight: CGFloat = 36
     static let queueRowSpacing: CGFloat = 6
+    /// 排队带最多平铺几行，超出滚动；带高与绘制都读它。
+    static let queueMaxVisibleRows = 3
 
     static let baseFontSize: CGFloat = 16.5
     static let accentColor = UIColor(red: 0.098, green: 0.549, blue: 0.996, alpha: 1)
