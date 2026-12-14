@@ -719,9 +719,9 @@ public final class MessageListLayout: UICollectionViewLayout {
             itemAttributes[i].frame.size.height = h
             guard h > 0.5 else { continue }   // 0 高行（工具占位）不占行距
             yy += h
-            if i < gaps.count, i + 1 < itemAttributes.count {
+            if i + 1 < itemAttributes.count {
                 let nextH = isStreamingCell(i+1) ? itemAttributes[i+1].frame.height : (fixedH[i+1] ?? itemAttributes[i+1].frame.height)
-                if nextH > 0.5 { yy += gaps[i] }
+                if nextH > 0.5 { yy += 6 }   // 统一 6pt 行距（不再依赖旧帧差值）
             }
         }
         totalHeight = yy

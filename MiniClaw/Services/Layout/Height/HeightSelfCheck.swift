@@ -382,10 +382,6 @@ enum HeightSelfCheck {
                 } else if let md = markdown(item) {
                     lastMarkdown[ids[ids.count-1]] = md
                     attrs.append(AttributedStringFactory.build(markdown: md)); constants.append(0)
-                } else if st?.kind == "text" {
-                    // 文本块但这一帧没拿到 markdown：给一个保守高度，绝不写 0
-                    // （0 会让整条消息在重开会话时“消失”）。内容到了会重建表修正。
-                    attrs.append(nil); constants.append(200)
                 } else {
                     // 没有状态也没有 markdown：工具/占位块，列表里是 EmptyView ⇒ 0 高。
                     attrs.append(nil); constants.append(0); constKeys.insert(ids[ids.count-1])
