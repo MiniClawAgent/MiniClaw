@@ -253,7 +253,8 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
         super.init(frame: frame)
         imageView.contentMode = .scaleAspectFit
         imageView.clipsToBounds = true
-        imageView.layer.cornerRadius = 8
+        imageView.layer.cornerRadius = ChatAttachmentMetrics.mediaCornerRadius
+        imageView.layer.cornerCurve = .continuous
         imageView.backgroundColor = .clear
         caption.font = .systemFont(ofSize: 12)
         caption.textColor = .secondaryLabel
