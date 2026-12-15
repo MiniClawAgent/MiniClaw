@@ -5,13 +5,16 @@ import MiniClawKit
 /// 高度仍只由 TextKit 那一次排版计入 usedRect，这里只回答「占多大」，不改表、不写 offset。
 enum ChatAttachmentMetrics {
     static let codeCornerRadius: CGFloat = 8
-    /// 顶部「语言 + 复制按钮」那一行沿用参考项目的 28pt（语言标签 y=8、高 16）；
-    /// 复制按钮仍是 44pt 命中区（图标落在这一行里），下面只留 0.5pt 细分隔线。
+    /// 顶部「语言 + 复制按钮」那一行沿用参考项目的 28pt，两者中线对齐行中线；
+    /// 复制按钮仍是 44pt 命中区，下面只留 0.5pt 细分隔线。
     static let codeCopyButtonSize: CGFloat = 44
     static let codeHeaderHeight: CGFloat = 28
     static let codeHeaderDividerHeight: CGFloat = 0.5
-    static let codeTopWithLanguage: CGFloat = codeHeaderHeight + codeHeaderDividerHeight
     static let codeBottomPadding: CGFloat = 12
+    /// 代码正文离上（分隔线）/下边框的距离同源：上下都 12pt，上下居中。
+    static let codeContentTopPadding: CGFloat = codeBottomPadding
+    static let codeTopWithLanguage: CGFloat =
+        codeHeaderHeight + codeHeaderDividerHeight + codeContentTopPadding
     static let codeMaxHeight: CGFloat = 400
     static let codeLineSpacing: CGFloat = 4
 

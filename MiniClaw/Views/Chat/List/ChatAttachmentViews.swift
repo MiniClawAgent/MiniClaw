@@ -113,10 +113,12 @@ private final class ChatCodeBlockView: UIView, ChatAttachmentUpdating {
         super.layoutSubviews()
         let width = bounds.width, height = bounds.height
         let header = ChatAttachmentMetrics.codeHeaderHeight
-        langLabel.frame = CGRect(x: 12, y: 8, width: max(0, width - 60), height: 16)
-        copyButton.frame = CGRect(x: width - ChatAttachmentMetrics.codeCopyButtonSize, y: 0,
-                                  width: ChatAttachmentMetrics.codeCopyButtonSize,
-                                  height: ChatAttachmentMetrics.codeCopyButtonSize)
+        // 语言标签与复制按钮的中线都对齐到头部行中线（复制的 44pt 命中区会上下溢出，
+        // 只把它当作有效点击范围，图标本身随中线走）。
+        langLabel.frame = CGRect(x: 12, y: 0, width: max(0, width - 60), height: header)
+        let copySize = ChatAttachmentMetrics.codeCopyButtonSize
+        copyButton.frame = CGRect(x: width - copySize, y: (header - copySize) / 2,
+                                  width: copySize, height: copySize)
         headerDivider.frame = CGRect(x: 0, y: header, width: width,
                                      height: ChatAttachmentMetrics.codeHeaderDividerHeight)
         let top = ChatAttachmentMetrics.codeTopWithLanguage
