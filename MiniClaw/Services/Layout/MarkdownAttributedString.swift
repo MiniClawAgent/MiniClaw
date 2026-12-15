@@ -130,7 +130,9 @@ enum MarkdownAttributedString {
             appendText("\n", into: out, context: context, traits: traits)
         case "paragraph", "table_cell":
             appendChildren(node, into: out, context: context, traits: traits)
-            if type(of: node) == "paragraph" {
+            // 图片段落里的块级 attachment 自己已经写了结尾换行；
+            // 再补一个会多出一个空段落，表现是图片下方空白比上方大。
+            if type(of: node) == "paragraph", !out.string.hasSuffix("\n") {
                 appendText("\n", into: out, context: context, traits: traits)
             }
         case "item", "tasklist":
