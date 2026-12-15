@@ -235,10 +235,11 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
         guard attachment.key != currentKey else { return }
         currentKey = attachment.key
         caption.text = alt.isEmpty ? source : alt
-        imageView.image = nil
-        if let url = URL(string: source), url.isFileURL,
-           let data = try? Data(contentsOf: url) {
-            imageView.image = UIImage(data: data)
+        imageView.image = ChatImageLoader.cached(source)
+        let key = currentKey
+        ChatImageLoader.load(source) { [weak self] image in
+            guard let self, self.currentKey == key else { return }
+            self.imageView.image = image
         }
         setNeedsLayout()
     }

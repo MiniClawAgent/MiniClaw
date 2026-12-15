@@ -25,7 +25,8 @@ public enum SwiftMathRenderer {
         let label = MTMathUILabel()
         label.latex = prep
         label.fontSize = fontSize
-        label.textColor = UIColor.label
+        // bitmap 烘进具体颜色：离屏渲染拿不到 trait，且缓存须按外观区分。
+        label.textColor = UIColor.label.resolvedColor(with: UITraitCollection.current)
         label.labelMode = displayMode ? .display : .text
         label.textAlignment = displayMode ? .center : .left
         label.backgroundColor = .clear
@@ -71,7 +72,8 @@ public enum SwiftMathRenderer {
     // MARK: - Internal
 
     private static func keyFor(latex: String,displayMode: Bool,fontSize: CGFloat) -> String {
-        (displayMode ? "D:" : "I:") + "\(Int(fontSize)):" + latex
+        (displayMode ? "D:" : "I:") + "\(Int(fontSize)):" +
+            "\(UITraitCollection.current.userInterfaceStyle.rawValue):" + latex
     }
 
     /// Normalize LaTeX commands that SwiftMath doesn't support well.
@@ -113,11 +115,12 @@ public enum SwiftMathRenderer {
         let uni = latexToUnicode(latex)
         guard !uni.isEmpty else { return nil }
 
+        let textColor = UIColor.label.resolvedColor(with: UITraitCollection.current)
         let tf = UIFont.systemFont(ofSize: fontSize)
         let mf = UIFont(name: "STIXTwoMath-Regular", size: fontSize) ?? tf
         let bf = UIFont.boldSystemFont(ofSize: fontSize)
 
-        let attributed = buildAttributedString(uni,tf: tf,mf: mf,bf: bf)
+        let attributed = buildAttributedString(uni,tf: tf,mf: mf,bf: bf,color: textColor)
         guard attributed.length>0 else { return nil }
 
         let constraintWidth: CGFloat = displayMode ? 600 : 2000
@@ -138,9 +141,8 @@ public enum SwiftMathRenderer {
         return result
     }
 
-    private static func buildAttributedString(_ text: String,tf: UIFont,mf: UIFont,bf: UIFont) -> NSAttributedString {
+    private static func buildAttributedString(_ text: String,tf: UIFont,mf: UIFont,bf: UIFont,color: UIColor) -> NSAttributedString {
         let result = NSMutableAttributedString()
-        let textColor = UIColor.label
         for ch in text.unicodeScalars {
             let s = String(ch)
             let font: UIFont
@@ -149,7 +151,7 @@ public enum SwiftMathRenderer {
             } else {
                 font = mf
             }
-            result.append(NSAttributedString(string: s,attributes: [.font: font,.foregroundColor: textColor]))
+            result.append(NSAttributedString(string: s,attributes: [.font: font,.foregroundColor: color]))
         }
         return result
     }

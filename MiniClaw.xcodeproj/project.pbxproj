@@ -322,6 +322,7 @@
 		EB7BFAD130D15051002C6D30 /* ChatRespondingRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFAD030D15051002C6D30 /* ChatRespondingRing.swift */; };
 		EB7BFAE130D16855002C6D30 /* ChatAttachmentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFAE030D16855002C6D30 /* ChatAttachmentViews.swift */; };
 		EB7BFAE330D16879002C6D30 /* ChatAttachmentPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFAE230D16879002C6D30 /* ChatAttachmentPresenter.swift */; };
+		EB7BFAE730D17239002C6D30 /* ChatImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFAE630D17239002C6D30 /* ChatImageLoader.swift */; };
 		EB9E4B0100000000000000A3 /* FramePacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A4 /* FramePacer.swift */; };
 		EB9E4B0100000000000000A5 /* FaultInjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A6 /* FaultInjection.swift */; };
 		EB9E4B0100000000000000A7 /* MessageErrorKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A8 /* MessageErrorKind.swift */; };
@@ -772,6 +773,7 @@
 		EB7BFAD030D15051002C6D30 /* ChatRespondingRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRespondingRing.swift; sourceTree = "<group>"; };
 		EB7BFAE030D16855002C6D30 /* ChatAttachmentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAttachmentViews.swift; sourceTree = "<group>"; };
 		EB7BFAE230D16879002C6D30 /* ChatAttachmentPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAttachmentPresenter.swift; sourceTree = "<group>"; };
+		EB7BFAE630D17239002C6D30 /* ChatImageLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatImageLoader.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A4 /* FramePacer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FramePacer.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A6 /* FaultInjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaultInjection.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A8 /* MessageErrorKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageErrorKind.swift; sourceTree = "<group>"; };
@@ -1028,6 +1030,7 @@
 				EB7BFAD030D15051002C6D30 /* ChatRespondingRing.swift */,
 				EB7BFAE030D16855002C6D30 /* ChatAttachmentViews.swift */,
 				EB7BFAE230D16879002C6D30 /* ChatAttachmentPresenter.swift */,
+				EB7BFAE630D17239002C6D30 /* ChatImageLoader.swift */,
 			);
 			path = List;
 			sourceTree = "<group>";
@@ -1939,6 +1942,7 @@
 				E48C5901CA0472C8FA5BA898AF8CAE02 /* HomeView.swift in Sources */,
 				C40695CE70ECE94CBE09F09C168AE64B /* HostExecutor.swift in Sources */,
 				BAA4C17D3A706F44A4FAD3CD0107283C /* ISHShellExecutor.m in Sources */,
+				EB7BFAE730D17239002C6D30 /* ChatImageLoader.swift in Sources */,
 				6F712D1A626776C819288DEA0E533DBB /* InfraTools.swift in Sources */,
 				C1BBC4713EFF0871265C648A2BCAF73A /* JSONSchema.swift in Sources */,
 				D8EB491CD32F454B4B3BA0DB5F8800FF /* LLMClient.swift in Sources */,
