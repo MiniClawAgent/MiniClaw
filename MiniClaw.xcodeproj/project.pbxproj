@@ -317,7 +317,6 @@
 		EB758E1230B361F2005DD53C /* ConversationRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E1330B361F2005DD53C /* ConversationRuntime.swift */; };
 		EB758E1D30B387DE005DD53C /* StreamPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E1C30B387DE005DD53C /* StreamPipeline.swift */; };
 		EB7BFAC930D134E5002C6D30 /* ChatGlassStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */; };
-		EB7BFACB30D13C01002C6D30 /* ChatInputBarGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFACA30D13C01002C6D30 /* ChatInputBarGeometry.swift */; };
 		EB7BFACD30D14994002C6D30 /* ChatViewportMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFACC30D14994002C6D30 /* ChatViewportMetrics.swift */; };
 		EB7BFACF30D14AED002C6D30 /* ChatBarAnchorProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFACE30D14AED002C6D30 /* ChatBarAnchorProbe.swift */; };
 		EB9E4B0100000000000000A3 /* FramePacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A4 /* FramePacer.swift */; };
@@ -765,7 +764,6 @@
 		EB758E1330B361F2005DD53C /* ConversationRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationRuntime.swift; sourceTree = "<group>"; };
 		EB758E1C30B387DE005DD53C /* StreamPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamPipeline.swift; sourceTree = "<group>"; };
 		EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGlassStyle.swift; sourceTree = "<group>"; };
-		EB7BFACA30D13C01002C6D30 /* ChatInputBarGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatInputBarGeometry.swift; sourceTree = "<group>"; };
 		EB7BFACC30D14994002C6D30 /* ChatViewportMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatViewportMetrics.swift; sourceTree = "<group>"; };
 		EB7BFACE30D14AED002C6D30 /* ChatBarAnchorProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBarAnchorProbe.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A4 /* FramePacer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FramePacer.swift; sourceTree = "<group>"; };
@@ -1053,7 +1051,6 @@
 				EBB4C24130D02C8400D97F16 /* ChatAttachmentPicker.swift */,
 				EBB4C24530D02F3000D97F16 /* ChatAttachmentNotice.swift */,
 				EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */,
-				EB7BFACA30D13C01002C6D30 /* ChatInputBarGeometry.swift */,
 				EB7BFACC30D14994002C6D30 /* ChatViewportMetrics.swift */,
 				EB7BFACE30D14AED002C6D30 /* ChatBarAnchorProbe.swift */,
 			);
@@ -1923,7 +1920,6 @@
 				4E01E3E160B678530F8490FF0FFB6E16 /* FontSettings.swift in Sources */,
 				B74565AAC3922DBA5E16AEB9285FA310 /* GeminiModels.swift in Sources */,
 				6F16D9BD8C77EA79C2B4895E8144DE65 /* GeminiProviderAdapter.swift in Sources */,
-				EB7BFACB30D13C01002C6D30 /* ChatInputBarGeometry.swift in Sources */,
 				165DC9D0DC6E3E65B49B0ADD0962F77C /* GeminiStreamDelegate.swift in Sources */,
 				FAEEE8CA4647E16FBEC760FC22C46582 /* GeneralSettingsView.swift in Sources */,
 				3937A6CFE46AACD8281373D5D3175045 /* GroupsSettingsView.swift in Sources */,
