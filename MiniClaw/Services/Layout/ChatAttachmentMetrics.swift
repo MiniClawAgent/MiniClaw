@@ -26,8 +26,6 @@ enum ChatAttachmentMetrics {
     static let imageMaxWidth: CGFloat = 400
     /// 会话内图片/视频的统一展示框：原始尺寸超过这个框就等比缩进来，不放大。
     static let mediaMaxHeight: CGFloat = 400
-    /// 图片/视频缩略图的圆角（文件卡片仍是 8）。
-    static let mediaCornerRadius: CGFloat = 16
     static let imagePlaceholderHeight: CGFloat = 200
 
     nonisolated(unsafe) private static let cache = NSCache<NSString, NSValue>()
