@@ -316,6 +316,7 @@
 		EB758E1030B361F2005DD53C /* ConversationLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E1130B361F2005DD53C /* ConversationLifecycle.swift */; };
 		EB758E1230B361F2005DD53C /* ConversationRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E1330B361F2005DD53C /* ConversationRuntime.swift */; };
 		EB758E1D30B387DE005DD53C /* StreamPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E1C30B387DE005DD53C /* StreamPipeline.swift */; };
+		EB7BFAC930D134E5002C6D30 /* ChatGlassStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */; };
 		EB9E4B0100000000000000A3 /* FramePacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A4 /* FramePacer.swift */; };
 		EB9E4B0100000000000000A5 /* FaultInjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A6 /* FaultInjection.swift */; };
 		EB9E4B0100000000000000A7 /* MessageErrorKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A8 /* MessageErrorKind.swift */; };
@@ -760,6 +761,7 @@
 		EB758E1130B361F2005DD53C /* ConversationLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationLifecycle.swift; sourceTree = "<group>"; };
 		EB758E1330B361F2005DD53C /* ConversationRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationRuntime.swift; sourceTree = "<group>"; };
 		EB758E1C30B387DE005DD53C /* StreamPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamPipeline.swift; sourceTree = "<group>"; };
+		EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGlassStyle.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A4 /* FramePacer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FramePacer.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A6 /* FaultInjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaultInjection.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A8 /* MessageErrorKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageErrorKind.swift; sourceTree = "<group>"; };
@@ -1044,6 +1046,7 @@
 				EBB4C23F30D02C4F00D97F16 /* ChatAttachmentStore.swift */,
 				EBB4C24130D02C8400D97F16 /* ChatAttachmentPicker.swift */,
 				EBB4C24530D02F3000D97F16 /* ChatAttachmentNotice.swift */,
+				EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */,
 			);
 			path = Chat;
 			sourceTree = "<group>";
@@ -1853,6 +1856,7 @@
 				EB9E4B0100000000000000A7 /* MessageErrorKind.swift in Sources */,
 				4C09217CD1E5A2A5D7B988CB04D236F0 /* AppSettingsModels.swift in Sources */,
 				EBB4C23830D02A2600D97F16 /* ChatCommandActions.swift in Sources */,
+				EB7BFAC930D134E5002C6D30 /* ChatGlassStyle.swift in Sources */,
 				1A4DD021276BA45278D781886DF4892D /* AppState.swift in Sources */,
 				51C4A7CF98B9A7E0BC8474AECDE2B4FB /* AppearanceSettingsView.swift in Sources */,
 				F9B3C836470A3324A49C1001212B4C8F /* AppleDeviceTools.swift in Sources */,
