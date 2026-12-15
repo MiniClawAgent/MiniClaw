@@ -141,7 +141,7 @@ enum MarkdownMath {
 
     /// 渲染成 attachment 属性串；失败时返回 nil，调用方退回 LaTeX 原文。
     static func attributed(for formula: Formula, style: ChatTextStyle,
-                           maxWidth: CGFloat) -> NSAttributedString? {
+                           maxWidth: CGFloat, sessionID: UUID? = nil) -> NSAttributedString? {
         let failureKey = ((formula.display ? "D:" : "I:") + formula.latex) as NSString
         guard failures.object(forKey: failureKey) == nil else { return nil }
         let fontSize = style.bodyFont.pointSize
@@ -160,7 +160,7 @@ enum MarkdownMath {
         // 图片交给 ChatBlockAttachment 子视图渲染（与代码块/表格同源），占位尺寸由 metrics 给。
         let attachment = ChatBlockAttachment(
             content: .math(latex: formula.latex, display: formula.display),
-            style: style, maxWidth: maxWidth)
+            style: style, maxWidth: maxWidth, sessionID: sessionID)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = style.bodyLineSpacing
         paragraph.lineBreakMode = .byWordWrapping

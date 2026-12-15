@@ -29,16 +29,19 @@ enum MarkdownAttributedString {
         let width: CGFloat
         let math: MarkdownMath.Extraction
         let source: String
+        let sessionID: UUID?
         init(style: ChatTextStyle, width: CGFloat, math: MarkdownMath.Extraction,
-             source: String) {
+             source: String, sessionID: UUID?) {
             self.style = style
             self.width = width
             self.math = math
             self.source = source
+            self.sessionID = sessionID
         }
     }
 
-    static func make(_ markdown: String, style: ChatTextStyle, width: CGFloat) -> NSAttributedString {
+    static func make(_ markdown: String, style: ChatTextStyle, width: CGFloat,
+                     sessionID: UUID? = nil) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = style.bodyLineSpacing
         paragraph.lineBreakMode = .byWordWrapping
@@ -48,7 +51,8 @@ enum MarkdownAttributedString {
         // 先抽公式占位符，再跑预处理链：ZWSP 等改写只作用于正文，不会插进 LaTeX。
         let math = MarkdownMath.extract(from: markdown)
         let context = Context(style: style, width: width, math: math,
-                              source: MarkdownPrep.prepare(math.markdown))
+                              source: MarkdownPrep.prepare(math.markdown),
+                              sessionID: sessionID)
 
         cmark_gfm_core_extensions_ensure_registered()
         let parser = cmark_parser_new(CMARK_OPT_DEFAULT | CMARK_OPT_STRIKETHROUGH_DOUBLE_TILDE)
@@ -240,7 +244,8 @@ enum MarkdownAttributedString {
                                     into out: NSMutableAttributedString,
                                     context: Context, traits: Traits) {
         let attachment = ChatBlockAttachment(content: content, style: context.style,
-                                            maxWidth: context.width)
+                                            maxWidth: context.width,
+                                            sessionID: context.sessionID)
         let margins = ChatAttachmentMetrics.blockMargins(for: content, style: context.style)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = context.style.bodyLineSpacing
@@ -393,7 +398,8 @@ enum MarkdownAttributedString {
             if cellMode {
                 appendPlain(formula.latex, into: out, context: context, traits: traits)
             } else if let art = MarkdownMath.attributed(for: formula, style: context.style,
-                                                        maxWidth: context.width) {
+                                                        maxWidth: context.width,
+                                                        sessionID: context.sessionID) {
                 out.append(art)
             } else {
                 appendPlain(formula.latex, into: out, context: context, traits: traits)

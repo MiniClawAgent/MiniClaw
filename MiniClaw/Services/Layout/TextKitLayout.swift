@@ -4,7 +4,7 @@ import UIKit
 /// 助手正文走 cmark-gfm，用户气泡保持纯文本；测量与绘制都只消费它的产物。
 enum RowTextBuilder {
     static func build(markdown: String, style: ChatTextStyle, role: RowRole,
-                      width: CGFloat) -> NSAttributedString {
+                      width: CGFloat, sessionID: UUID? = nil) -> NSAttributedString {
         if role == .user {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = style.bodyLineSpacing
@@ -14,7 +14,8 @@ enum RowTextBuilder {
                 .paragraphStyle: paragraph
             ])
         }
-        return MarkdownAttributedString.make(markdown, style: style, width: width)
+        return MarkdownAttributedString.make(markdown, style: style, width: width,
+                                             sessionID: sessionID)
     }
 }
 
@@ -53,9 +54,10 @@ final class TextKitLayout {
         return ceil(manager.usedRect(for: container).height)
     }
 
-    init(markdown: String, width: CGFloat, style: ChatTextStyle, role: RowRole) {
+    init(markdown: String, width: CGFloat, style: ChatTextStyle, role: RowRole,
+         sessionID: UUID? = nil) {
         let attributed = RowTextBuilder.build(markdown: markdown, style: style,
-                                             role: role, width: width)
+                                             role: role, width: width, sessionID: sessionID)
         let storage = NSTextStorage(attributedString: attributed)
         let manager = ChatTextLayoutManager()
         manager.allowsNonContiguousLayout = false

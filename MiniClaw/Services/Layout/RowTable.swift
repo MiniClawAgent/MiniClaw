@@ -38,18 +38,22 @@ enum HeightAuthority {
         return max(1, tableWidth - inner)
     }
 
-    static func buildTable(rows: [Row], textWidth: CGFloat, style: ChatTextStyle) -> RowTable {
-        return assemble(rows: rows, textWidth: textWidth, style: style, reusing: nil)
+    static func buildTable(rows: [Row], textWidth: CGFloat, style: ChatTextStyle,
+                           sessionID: UUID? = nil) -> RowTable {
+        return assemble(rows: rows, textWidth: textWidth, style: style, reusing: nil,
+                        sessionID: sessionID)
     }
 
     /// 流式增量：逐行内容指纹（id + markdown）命中则复用旧排版，只重算变化的行。
     /// offsets / total 始终整表重算，保证仍是唯一一张表。
-    static func patch(table old: RowTable, rows: [Row], style: ChatTextStyle) -> RowTable {
-        return assemble(rows: rows, textWidth: old.textWidth, style: style, reusing: old)
+    static func patch(table old: RowTable, rows: [Row], style: ChatTextStyle,
+                      sessionID: UUID? = nil) -> RowTable {
+        return assemble(rows: rows, textWidth: old.textWidth, style: style, reusing: old,
+                        sessionID: sessionID)
     }
 
     private static func assemble(rows: [Row], textWidth: CGFloat, style: ChatTextStyle,
-                                reusing old: RowTable?) -> RowTable {
+                                reusing old: RowTable?, sessionID: UUID?) -> RowTable {
         var heights: [CGFloat] = []
         var layouts: [TextKitLayout?] = []
         var offsets: [CGFloat] = []
@@ -67,7 +71,8 @@ enum HeightAuthority {
                 return (table.heights[index], table.layouts[index])
             }
             // 命中则沿用同一次排版；否则只给这一行排版一次。
-            let layout = reusable?.1 ?? makeLayout(for: row, textWidth: textWidth, style: style)
+            let layout = reusable?.1 ?? makeLayout(for: row, textWidth: textWidth, style: style,
+                                                   sessionID: sessionID)
             let height = reusable?.0 ?? height(of: row, layout: layout)
             if index > 0 { y += spacing }
             heights.append(height)
@@ -95,12 +100,13 @@ enum HeightAuthority {
         }
     }
 
-    private static func makeLayout(for row: Row, textWidth: CGFloat, style: ChatTextStyle) -> TextKitLayout? {
+    private static func makeLayout(for row: Row, textWidth: CGFloat, style: ChatTextStyle,
+                                   sessionID: UUID?) -> TextKitLayout? {
         switch row.kind {
         case .userText, .assistantText:
             return TextKitLayout(markdown: row.markdown,
                                  width: textContainerWidth(for: row, tableWidth: textWidth),
-                                 style: style, role: row.role)
+                                 style: style, role: row.role, sessionID: sessionID)
         case .indicators, .header, .status, .attachments:
             return nil
         }

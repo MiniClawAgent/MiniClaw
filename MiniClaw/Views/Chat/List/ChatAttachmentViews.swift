@@ -244,6 +244,7 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
     private let caption = UILabel()
     private var currentKey = ""
     private var source = ""
+    private var sourceURL: URL?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -269,6 +270,7 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
         caption.text = alt.isEmpty ? source : alt
         guard ChatAttachmentMetrics.isImageSource(source) else {
             imageView.image = nil
+            sourceURL = nil
             caption.text = "📎 " + (alt.isEmpty ? (source as NSString).lastPathComponent : alt)
             backgroundColor = .secondarySystemBackground
             layer.cornerRadius = 8
@@ -277,11 +279,17 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
         }
         backgroundColor = .clear
         layer.cornerRadius = 0
-        imageView.image = ChatImageLoader.cached(source)
+        // miniclaw://workspace/… 必须按当前会话解析成磁盘文件（不能只认 http/file）。
+        let url = ChatImageLoader.url(for: source, sessionID: attachment.sessionID)
+        sourceURL = url
+        if alt.isEmpty { caption.text = url?.lastPathComponent ?? source }
+        imageView.image = url.flatMap { ChatImageLoader.cached($0) }
         let key = currentKey
-        ChatImageLoader.load(source) { [weak self] image in
-            guard let self, self.currentKey == key else { return }
-            self.imageView.image = image
+        if let url {
+            ChatImageLoader.load(url) { [weak self] image in
+                guard let self, self.currentKey == key else { return }
+                self.imageView.image = image
+            }
         }
         setNeedsLayout()
     }
@@ -299,8 +307,8 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
     }
 
     @objc private func openSource() {
-        guard let url = URL(string: source), let scheme = url.scheme,
-              scheme == "http" || scheme == "https" || url.isFileURL else { return }
+        guard let url = sourceURL, let scheme = url.scheme,
+              scheme == "http" || scheme == "https" else { return }
         UIApplication.shared.open(url)
     }
 }

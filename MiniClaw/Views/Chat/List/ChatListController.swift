@@ -144,7 +144,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         let sources = ChatSnapshot.sources(session: session, runtime: runtime)
         let rows = RowProjection.rows(from: sources)
         let textWidth = ChatLayoutMetrics.textWidth(containerWidth: view.bounds.width)
-        let newTable = HeightAuthority.buildTable(rows: rows, textWidth: textWidth, style: style)
+        let newTable = HeightAuthority.buildTable(rows: rows, textWidth: textWidth, style: style,
+                                                  sessionID: session.id)
         table = newTable
         // 先装表（唯一写点）再 reload：布局永远不会读到旧表，也不会一帧两次 pass。
         scroll?.commit(table: newTable, insets: currentInsets(), intent: intent)
@@ -161,7 +162,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         let rows = RowProjection.rows(from: ChatSnapshot.sources(session: session, runtime: runtime))
         let anchorID = scroll?.anchorRowID(in: old)
         let pinned = scroll?.isPinnedToBottom ?? true
-        let newTable = HeightAuthority.patch(table: old, rows: rows, style: style)
+        let newTable = HeightAuthority.patch(table: old, rows: rows, style: style,
+                                             sessionID: session.id)
         table = newTable
         let intent: ChatScrollAuthority.Intent
         if pinned { intent = .pinBottom }

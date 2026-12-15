@@ -15,6 +15,8 @@ final class ChatBlockAttachment: NSTextAttachment {
     let content: Content
     let style: ChatTextStyle
     let maxWidth: CGFloat
+    /// 图片 `miniclaw://` 资源按会话解析（会话独享目录隔离），绝不跨会话扫。
+    let sessionID: UUID?
 
     /// 稳定内容指纹：流式每帧重建属性串时靠它复用子视图。
     let key: String
@@ -27,11 +29,12 @@ final class ChatBlockAttachment: NSTextAttachment {
         }
     }
 
-    init(content: Content, style: ChatTextStyle, maxWidth: CGFloat) {
+    init(content: Content, style: ChatTextStyle, maxWidth: CGFloat, sessionID: UUID? = nil) {
         self.content = content
         self.style = style
         self.maxWidth = maxWidth
-        self.key = Self.makeKey(content)
+        self.sessionID = sessionID
+        self.key = Self.makeKey(content, sessionID: sessionID)
         super.init(data: nil, ofType: nil)
         // 1×1 透明占位，真正尺寸由 attachmentBounds 给。
         image = ChatBlockAttachment.transparent
@@ -55,7 +58,7 @@ final class ChatBlockAttachment: NSTextAttachment {
         return CGRect(x: 0, y: y, width: width, height: size.height)
     }
 
-    private static func makeKey(_ content: Content) -> String {
+    private static func makeKey(_ content: Content, sessionID: UUID?) -> String {
         switch content {
         case .code(let code, let language, let depth):
             return "code:\(depth):\(language ?? ""):\(code)"
@@ -63,7 +66,7 @@ final class ChatBlockAttachment: NSTextAttachment {
             let columns = alignments.map { String($0.rawValue) }.joined(separator: ",")
             return "table:\(depth):\(columns):\(rows.flatMap { $0.map(\.string) }.joined(separator: "|"))"
         case .image(let source, let alt, let depth):
-            return "image:\(depth):\(source):\(alt)"
+            return "image:\(depth):\(sessionID?.uuidString ?? "-"):\(source):\(alt)"
         case .math(let latex, let display):
             return "math:\(display ? "D" : "I"):\(latex)"
         case .rule:
