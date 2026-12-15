@@ -319,6 +319,7 @@
 		EB7BFAC930D134E5002C6D30 /* ChatGlassStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */; };
 		EB7BFACB30D13C01002C6D30 /* ChatInputBarGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFACA30D13C01002C6D30 /* ChatInputBarGeometry.swift */; };
 		EB7BFACD30D14994002C6D30 /* ChatViewportMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFACC30D14994002C6D30 /* ChatViewportMetrics.swift */; };
+		EB7BFACF30D14AED002C6D30 /* ChatBarAnchorProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFACE30D14AED002C6D30 /* ChatBarAnchorProbe.swift */; };
 		EB9E4B0100000000000000A3 /* FramePacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A4 /* FramePacer.swift */; };
 		EB9E4B0100000000000000A5 /* FaultInjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A6 /* FaultInjection.swift */; };
 		EB9E4B0100000000000000A7 /* MessageErrorKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A8 /* MessageErrorKind.swift */; };
@@ -766,6 +767,7 @@
 		EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGlassStyle.swift; sourceTree = "<group>"; };
 		EB7BFACA30D13C01002C6D30 /* ChatInputBarGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatInputBarGeometry.swift; sourceTree = "<group>"; };
 		EB7BFACC30D14994002C6D30 /* ChatViewportMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatViewportMetrics.swift; sourceTree = "<group>"; };
+		EB7BFACE30D14AED002C6D30 /* ChatBarAnchorProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBarAnchorProbe.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A4 /* FramePacer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FramePacer.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A6 /* FaultInjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaultInjection.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A8 /* MessageErrorKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageErrorKind.swift; sourceTree = "<group>"; };
@@ -1053,6 +1055,7 @@
 				EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */,
 				EB7BFACA30D13C01002C6D30 /* ChatInputBarGeometry.swift */,
 				EB7BFACC30D14994002C6D30 /* ChatViewportMetrics.swift */,
+				EB7BFACE30D14AED002C6D30 /* ChatBarAnchorProbe.swift */,
 			);
 			path = Chat;
 			sourceTree = "<group>";
@@ -2093,6 +2096,7 @@
 				4FE95DD069F78A0B235C379EF74174C3 /* ToolPluginManager.swift in Sources */,
 				7D2A8FCB3347D4BBE5CA06D736C74C99 /* ToolProtocol.swift in Sources */,
 				933D8848D994CCCE1CC8014A043BCF18 /* ToolStreamingParser.swift in Sources */,
+				EB7BFACF30D14AED002C6D30 /* ChatBarAnchorProbe.swift in Sources */,
 				0C06159FC0866067C8B9B57BB110B0D5 /* UnifiedFileBrowser.swift in Sources */,
 				843350DE909A0810B60E85567EC36B2A /* VisionAnalyzer.swift in Sources */,
 				EBB4C24630D02F3000D97F16 /* ChatAttachmentNotice.swift in Sources */,

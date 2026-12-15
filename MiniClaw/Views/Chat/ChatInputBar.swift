@@ -41,20 +41,22 @@ struct ChatInputBar: View {
         }
         .animation(.spring(duration: 0.3, bounce: 0.15), value: slashTriggerIndex != nil)
         .background {
+            ChatBarAnchorProbe(viewport: viewport)
+        }
+        .background {
             GeometryReader { geo in
-                Color.clear.preference(
-                    key: ChatInputBarGeometryKey.self,
-                    value: ChatInputBarGeometry(height: geo.size.height,
-                                               top: geo.frame(in: .global).minY))
+                Color.clear.preference(key: ChatInputBarHeightKey.self, value: geo.size.height)
             }
         }
-        .onPreferenceChange(ChatInputBarGeometryKey.self) { geometry in
-            measuredHeight = geometry.height
-            viewport.update(top: geometry.top)
-        }
+        .onPreferenceChange(ChatInputBarHeightKey.self) { measuredHeight = $0 }
         .onPreferenceChange(ChatPillHeightKey.self) { height in
             pillHeight = height
         }
+    }
+
+    private struct ChatInputBarHeightKey: PreferenceKey {
+        nonisolated(unsafe) static var defaultValue: CGFloat = ChatLayoutMetrics.inputBarHeight
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
     }
 
     private struct ChatPillHeightKey: PreferenceKey {
