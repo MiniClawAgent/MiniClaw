@@ -18,11 +18,13 @@ struct ChatInputBar: View {
     let onHeightChange: (CGFloat) -> Void
 
     @State private var measuredHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
+    /// 胶囊实测高度：左侧圆按钮按它取边长，保证与输入框等高。
+    @State private var pillHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            ChatGlass.apply(pill, cornerRadius: ChatLayoutMetrics.inputBarCornerRadius)
             plusMenu
+            ChatGlass.apply(pill, cornerRadius: ChatLayoutMetrics.inputBarCornerRadius)
         }
         .gesture(DragGesture(minimumDistance: 20).onEnded { value in
             if value.translation.height > 40 { onDismissKeyboard() }
@@ -46,9 +48,17 @@ struct ChatInputBar: View {
             measuredHeight = height
             onHeightChange(height)
         }
+        .onPreferenceChange(ChatPillHeightKey.self) { height in
+            pillHeight = height
+        }
     }
 
     private struct ChatInputBarHeightKey: PreferenceKey {
+        nonisolated(unsafe) static var defaultValue: CGFloat = ChatLayoutMetrics.inputBarHeight
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    }
+
+    private struct ChatPillHeightKey: PreferenceKey {
         nonisolated(unsafe) static var defaultValue: CGFloat = ChatLayoutMetrics.inputBarHeight
         static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
     }
@@ -57,7 +67,7 @@ struct ChatInputBar: View {
     private var pill: some View {
         VStack(spacing: 8) {
             if !attachments.isEmpty { attachmentRow }
-            HStack(alignment: .bottom, spacing: 6) {
+            HStack(alignment: .center, spacing: 6) {
                 TextField(String(localized: "type_a_message"), text: $text, axis: .vertical)
                     .font(.body)
                     .lineLimit(1...6)
@@ -70,6 +80,11 @@ struct ChatInputBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(minHeight: ChatLayoutMetrics.inputBarHeight)
+        .background {
+            GeometryReader { geo in
+                Color.clear.preference(key: ChatPillHeightKey.self, value: geo.size.height)
+            }
+        }
     }
 
     /// 「+」就地弹小菜单，不占半屏；圆按钮与胶囊共用同一个玻璃样式来源。
@@ -91,8 +106,9 @@ struct ChatInputBar: View {
                     .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: ChatLayoutMetrics.inputBarButtonSize,
-                           height: ChatLayoutMetrics.inputBarButtonSize),
-                cornerRadius: ChatLayoutMetrics.inputBarButtonSize / 2)
+                           height: ChatLayoutMetrics.inputBarButtonSize)
+                    .frame(width: pillHeight, height: pillHeight),
+                cornerRadius: pillHeight / 2)
         }
     }
 
