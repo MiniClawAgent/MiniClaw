@@ -33,6 +33,8 @@ enum ChatLayoutMetrics {
     static let inputBarHeight: CGFloat = 46
     static let inputBarCornerRadius: CGFloat = 22
     static let inputBarButtonSize: CGFloat = 36
+    /// 内容底边与输入栏顶边之间的固定间距（唯一来源）。
+    static let inputBarGap: CGFloat = 4
     /// 输入框内附件正方形缩略图边长。
     static let attachmentThumbnailSize: CGFloat = 44
     /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。

@@ -15,7 +15,8 @@ struct ChatInputBar: View {
     let onPickAttachments: (ChatAttachmentSource) -> Void
     /// 返回 true 才清空输入框：发送失败时文字必须留着。
     let onSend: (String) -> Bool
-    let onHeightChange: (CGFloat) -> Void
+    /// 顶边在屏幕坐标系的位置，直接作为列表 inset 的唯一事实来源。
+    let onBarTopChange: (CGFloat) -> Void
 
     @State private var measuredHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
     /// 胶囊实测高度：左侧圆按钮按它取边长，保证与输入框等高。
@@ -41,21 +42,19 @@ struct ChatInputBar: View {
         .animation(.spring(duration: 0.3, bounce: 0.15), value: slashTriggerIndex != nil)
         .background {
             GeometryReader { geo in
-                Color.clear.preference(key: ChatInputBarHeightKey.self, value: geo.size.height)
+                Color.clear.preference(
+                    key: ChatInputBarGeometryKey.self,
+                    value: ChatInputBarGeometry(height: geo.size.height,
+                                               top: geo.frame(in: .global).minY))
             }
         }
-        .onPreferenceChange(ChatInputBarHeightKey.self) { height in
-            measuredHeight = height
-            onHeightChange(height)
+        .onPreferenceChange(ChatInputBarGeometryKey.self) { geometry in
+            measuredHeight = geometry.height
+            onBarTopChange(geometry.top)
         }
         .onPreferenceChange(ChatPillHeightKey.self) { height in
             pillHeight = height
         }
-    }
-
-    private struct ChatInputBarHeightKey: PreferenceKey {
-        nonisolated(unsafe) static var defaultValue: CGFloat = ChatLayoutMetrics.inputBarHeight
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
     }
 
     private struct ChatPillHeightKey: PreferenceKey {

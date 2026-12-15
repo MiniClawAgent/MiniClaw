@@ -14,8 +14,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private var keyboardMetrics: ChatKeyboardMetrics?
     /// 输入栏上方的配件带高度（排队气泡等），由 SwiftUI 侧显式传入。
     private var accessoryBandHeight: CGFloat = 0
-    /// 输入栏实测高度（多行文本/缩略图会变），同一入口传入。
-    private var barHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
+    /// 输入栏顶边在屏幕坐标系的位置（0 = 尚未实测）。
+    private var inputBarTop: CGFloat = 0
     /// SwiftUI 侧发送代际；只用于避免重复刷新。
     var lastRevision: Int = 0
 
@@ -87,12 +87,12 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     }
 
     /// 底部几何变化：一次提交，只改 inset，不重建行表（唯一写点仍是 ChatScrollAuthority）。
-    func setViewportInsets(bandHeight: CGFloat, inputBarHeight: CGFloat) {
+    func setViewportInsets(bandHeight: CGFloat, inputBarTop: CGFloat) {
         let changed = abs(bandHeight - accessoryBandHeight) > 0.5
-            || abs(inputBarHeight - barHeight) > 0.5
+            || abs(inputBarTop - self.inputBarTop) > 0.5
         guard changed else { return }
         accessoryBandHeight = bandHeight
-        barHeight = inputBarHeight
+        self.inputBarTop = inputBarTop
         applyInsets(intentForInsetChange())
     }
 
@@ -159,14 +159,20 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
 
     /// inset 只是「意图的输入」，真正的写入由 ChatScrollAuthority 完成。
     private func currentInsets() -> ChatScrollAuthority.Insets {
-        let keyboard = keyboardMetrics?.occlusion ?? 0
-        // window 口径的稳定安全区：键盘态容器瞬时态不影响它。
-        let safeBottom = view.window?.safeAreaInsets.bottom ?? view.safeAreaInsets.bottom
-        let safeContribution = keyboard > 0 ? 0 : safeBottom
-        return ChatScrollAuthority.Insets(
-            top: view.safeAreaInsets.top,
-            bottom: keyboard + safeContribution + accessoryBandHeight
-                + barHeight + 8)
+        let cvBottom = collectionView.convert(collectionView.bounds, to: nil).maxY
+        // 唯一事实：量到的输入栏顶边。内容底边落在它上方一个固定小间距。
+        // 首帧未实测时用键盘遮挡+安全区兜底，之后绝不再拼这几个量。
+        let bottom: CGFloat
+        if inputBarTop > 0 {
+            bottom = max(0, cvBottom - inputBarTop) + ChatLayoutMetrics.inputBarGap
+        } else {
+            let keyboard = keyboardMetrics?.occlusion ?? 0
+            let safeBottom = view.window?.safeAreaInsets.bottom ?? view.safeAreaInsets.bottom
+            bottom = keyboard + (keyboard > 0 ? 0 : safeBottom)
+                + accessoryBandHeight + ChatLayoutMetrics.inputBarHeight + 8
+        }
+        return ChatScrollAuthority.Insets(top: view.safeAreaInsets.top,
+                                         bottom: bottom + accessoryBandHeight)
     }
 
     // MARK: - UICollectionViewDataSource
