@@ -41,6 +41,9 @@ enum ChatLayoutMetrics {
     static let quoteBarColor = UIColor.systemOrange.withAlphaComponent(0.5)
     /// 列表每层悬挂缩进（参考实现 24pt）。
     static let listIndentPerLevel: CGFloat = 24
+    /// 段落/标题间距：正文段后 12pt，标题上下各 16.5pt（对齐参考常量）。
+    static let paragraphSpacing: CGFloat = 12
+    static let headingMargin: CGFloat = 16.5
     /// 输入框内附件正方形缩略图边长。
     static let attachmentThumbnailSize: CGFloat = 44
     /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。
@@ -70,13 +73,8 @@ struct ChatTextStyle {
     /// 代码与行内代码配色：唯一风格来源，渲染件不改常量。
     let codeBackground: UIColor
     let codePlainColor: UIColor
-    let codeKeywordColor: UIColor
-    let codeStringColor: UIColor
-    let codeCommentColor: UIColor
-    let codeNumberColor: UIColor
     let inlineCodeBackground: UIColor
     let inlineCodeColor: UIColor
-    let codeCornerRadius: CGFloat
 
     /// 唯一构造点：字号统一走 `FontSettings.scaledMessage`。
     @MainActor
@@ -92,13 +90,8 @@ struct ChatTextStyle {
             userBubbleColor: .tertiarySystemFill,
             codeBackground: UIColor(white: 0.15, alpha: 1),
             codePlainColor: UIColor(red: 0.55, green: 0.95, blue: 0.55, alpha: 1),
-            codeKeywordColor: UIColor(red: 0.98, green: 0.55, blue: 0.72, alpha: 1),
-            codeStringColor: UIColor(red: 0.98, green: 0.78, blue: 0.45, alpha: 1),
-            codeCommentColor: UIColor(red: 0.55, green: 0.60, blue: 0.65, alpha: 1),
-            codeNumberColor: UIColor(red: 0.62, green: 0.80, blue: 0.98, alpha: 1),
             inlineCodeBackground: UIColor(white: 0.23, alpha: 1),
             inlineCodeColor: .systemOrange,
-            codeCornerRadius: 8
         )
     }
 }

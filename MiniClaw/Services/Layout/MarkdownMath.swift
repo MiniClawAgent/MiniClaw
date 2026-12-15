@@ -165,6 +165,7 @@ enum MarkdownMath {
         paragraph.lineSpacing = style.bodyLineSpacing
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.alignment = formula.display ? .center : .left
+        paragraph.paragraphSpacing = formula.display ? style.bodyLineSpacing : 0
         return NSAttributedString(string: "\u{FFFC}", attributes: [
             .attachment: attachment,
             .font: style.bodyFont,

@@ -42,6 +42,7 @@ enum MarkdownAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = style.bodyLineSpacing
         paragraph.lineBreakMode = .byWordWrapping
+        paragraph.paragraphSpacing = ChatLayoutMetrics.paragraphSpacing
         let base = Traits(font: style.bodyFont, color: style.assistantTextColor,
                           paragraph: paragraph)
         // 先抽公式占位符，再跑预处理链：ZWSP 等改写只作用于正文，不会插进 LaTeX。
@@ -120,12 +121,13 @@ enum MarkdownAttributedString {
         case "heading":
             var t = traits
             t.font = headingFont(level: Int(cmark_node_get_heading_level(node)), style: context.style)
+            t.paragraph = headingParagraph(style: context.style)
             appendChildren(node, into: out, context: context, traits: t)
-            appendText("\n\n", into: out, context: context, traits: traits)
+            appendText("\n", into: out, context: context, traits: traits)
         case "paragraph", "table_cell":
             appendChildren(node, into: out, context: context, traits: traits)
             if type(of: node) == "paragraph" {
-                appendText("\n\n", into: out, context: context, traits: traits)
+                appendText("\n", into: out, context: context, traits: traits)
             }
         case "item", "tasklist":
             appendText(listPrefix(node, depth: traits.listDepth),
@@ -230,7 +232,7 @@ enum MarkdownAttributedString {
             .font: context.style.bodyFont,
             .paragraphStyle: paragraph
         ]))
-        appendText("\n\n", into: out, context: context, traits: traits)
+        appendText("\n", into: out, context: context, traits: traits)
     }
 
     private static func tableRows(_ node: Node) -> [[String]] {
@@ -280,13 +282,15 @@ enum MarkdownAttributedString {
         guard !text.isEmpty else { return }
         var cursor = text.startIndex
         while let hit = text[cursor...].range(of: MarkdownMath.tokenPrefix) {
-            appendPlain(String(text[cursor..<hit.lowerBound]), into: out, traits: traits)
+            appendPlain(String(text[cursor..<hit.lowerBound]), into: out,
+                        context: context, traits: traits)
             var j = hit.upperBound
             while j < text.endIndex, text[j].isNumber { j = text.index(after: j) }
             guard j < text.endIndex, text[j] == MarkdownMath.tokenSuffix,
                   let index = Int(text[hit.upperBound..<j]),
                   index < context.math.formulas.count else {
-                appendPlain(String(text[hit.lowerBound..<j]), into: out, traits: traits)
+                appendPlain(String(text[hit.lowerBound..<j]), into: out,
+                            context: context, traits: traits)
                 cursor = j
                 continue
             }
@@ -295,24 +299,24 @@ enum MarkdownAttributedString {
                                                  maxWidth: context.width) {
                 out.append(art)
             } else {
-                appendPlain(formula.latex, into: out, traits: traits)
+                appendPlain(formula.latex, into: out, context: context, traits: traits)
             }
             cursor = text.index(after: j)
         }
-        appendPlain(String(text[cursor...]), into: out, traits: traits)
+        appendPlain(String(text[cursor...]), into: out, context: context, traits: traits)
     }
 
     private static func appendPlain(_ text: String, into out: NSMutableAttributedString,
-                                    traits: Traits) {
+                                    context: Context, traits: Traits) {
         guard !text.isEmpty else { return }
         var attributes: [NSAttributedString.Key: Any] = [
             .font: traits.font,
             .foregroundColor: traits.color,
             .paragraphStyle: traits.paragraph
         ]
-        // 只有绝对 URL 才进 .link 交互路径；`#`、相对写法只保留蓝色下划线外观，
-        // 避免 UIKit 在点击时构造非法交互而崩溃。
-        if let link = traits.link, let url = URL(string: link), url.scheme != nil {
+        // 只有绝对 URL 才进 .link 交互路径；中文/空格先幂等编码；
+        // `#`、相对写法只保留蓝色下划线外观，避免 UIKit 构造非法交互而崩溃。
+        if let link = traits.link, let url = normalizedURL(link) {
             attributes[.link] = url
         }
         if traits.underline { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
@@ -332,7 +336,43 @@ enum MarkdownAttributedString {
             indented.headIndent = indent + (traits.listDepth > 0 ? ChatLayoutMetrics.listIndentPerLevel : 0)
             attributes[.paragraphStyle] = indented
         }
-        out.append(NSAttributedString(string: text, attributes: attributes))
+        let piece = NSMutableAttributedString(string: text, attributes: attributes)
+        detectBareLinks(in: text, into: piece, linkColor: context.style.linkColor)
+        out.append(piece)
+    }
+
+    /// 参考实现同款兜底：cmark 漏掉的裸 URL（CJK 紧邻、全角标点）补 .link。
+    private static func detectBareLinks(in text: String, into piece: NSMutableAttributedString,
+                                        linkColor: UIColor) {
+        guard text.contains("http") || text.contains("www."),
+              let detector = linkDetector else { return }
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        for match in detector.matches(in: text, options: [], range: range) {
+            guard let url = match.url, url.scheme != nil else { continue }
+            piece.addAttribute(.link, value: url, range: match.range)
+            piece.addAttribute(.foregroundColor, value: linkColor, range: match.range)
+            piece.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue,
+                               range: match.range)
+        }
+    }
+
+    private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    /// 幂等编码：已是合法绝对 URL 直接用，否则补百分号编码再试。
+    private static func normalizedURL(_ raw: String) -> URL? {
+        if let url = URL(string: raw), url.scheme != nil { return url }
+        guard let encoded = raw.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: encoded), url.scheme != nil else { return nil }
+        return url
+    }
+
+    private static func headingParagraph(style: ChatTextStyle) -> NSParagraphStyle {
+        let p = NSMutableParagraphStyle()
+        p.lineSpacing = 0
+        p.lineBreakMode = .byWordWrapping
+        p.paragraphSpacingBefore = ChatLayoutMetrics.headingMargin
+        p.paragraphSpacing = ChatLayoutMetrics.headingMargin
+        return p
     }
 
     private static func headingFont(level: Int, style: ChatTextStyle) -> UIFont {
