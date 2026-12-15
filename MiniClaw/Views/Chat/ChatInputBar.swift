@@ -15,8 +15,6 @@ struct ChatInputBar: View {
     let onPickAttachments: (ChatAttachmentSource) -> Void
     /// 返回 true 才清空输入框：发送失败时文字必须留着。
     let onSend: (String) -> Bool
-    /// 顶边在屏幕坐标系的位置，直接作为列表 inset 的唯一事实来源。
-    let onBarTopChange: (CGFloat) -> Void
 
     @State private var measuredHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
     /// 胶囊实测高度：左侧圆按钮按它取边长，保证与输入框等高。
@@ -50,7 +48,6 @@ struct ChatInputBar: View {
         }
         .onPreferenceChange(ChatInputBarGeometryKey.self) { geometry in
             measuredHeight = geometry.height
-            onBarTopChange(geometry.top)
         }
         .onPreferenceChange(ChatPillHeightKey.self) { height in
             pillHeight = height

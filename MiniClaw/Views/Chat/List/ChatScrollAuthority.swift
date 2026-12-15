@@ -47,6 +47,8 @@ final class ChatScrollAuthority {
         if resolvedInsets != oldInsets {
             cv.contentInset = UIEdgeInsets(top: resolvedInsets.top, left: 0,
                                            bottom: resolvedInsets.bottom, right: 0)
+            // 滚动指示器与内容同源：否则滚动条到底的位置 ≠ 内容到底的位置，锚点会被误读为漂移。
+            cv.scrollIndicatorInsets = cv.contentInset
         }
         if let resolvedTable { layout.install(resolvedTable) }
         table = resolvedTable

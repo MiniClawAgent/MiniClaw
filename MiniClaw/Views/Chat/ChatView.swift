@@ -59,8 +59,7 @@ struct ChatView: View {
                              commands: slashCommands,
                              onSlashCommand: handleSlashCommand,
                              onPickAttachments: { attachmentSource = $0 },
-                             onSend: send,
-                             onBarTopChange: { inputBarTop = $0 })
+                             onSend: send)
             }
             .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
             .padding(.bottom, 8)
@@ -106,6 +105,8 @@ struct ChatView: View {
                     ChatAttachmentStore.restore(paths, sessionID: session.id))
             }
         }
+        // 输入栏几何沿视图树向上传到这里：顶边是列表底部 inset 的唯一事实来源。
+        .onPreferenceChange(ChatInputBarGeometryKey.self) { inputBarTop = $0.top }
         .task(id: attachmentNotice) {
             guard attachmentNotice != nil else { return }
             try? await Task.sleep(nanoseconds: 5_000_000_000)

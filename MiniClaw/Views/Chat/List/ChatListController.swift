@@ -33,6 +33,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         view.backgroundColor = .clear
         collectionView.backgroundColor = .clear
         collectionView.contentInsetAdjustmentBehavior = .never
+        // 指示器 inset 由唯一滚动权威显式写入，不让系统自动叠加另一套值。
+        collectionView.automaticallyAdjustsScrollIndicatorInsets = false
         // 系统交互式下滑收键盘：不禁用列表 pan，不另装手势，不与滚动权威打架。
         collectionView.keyboardDismissMode = .interactive
         collectionView.register(ChatRowCell.self, forCellWithReuseIdentifier: ChatRowCell.reuseID)
