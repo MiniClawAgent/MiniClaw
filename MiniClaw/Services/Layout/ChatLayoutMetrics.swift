@@ -35,6 +35,10 @@ enum ChatLayoutMetrics {
     static let inputBarButtonSize: CGFloat = 36
     /// 内容底边与输入栏顶边之间的固定间距（唯一来源）。
     static let inputBarGap: CGFloat = 4
+    /// 引用缩进：每层 13pt = 3pt 竖线 + 10pt 文字内边距（对齐参考实现）。
+    static let quoteIndentPerLevel: CGFloat = 13
+    static let quoteBarWidth: CGFloat = 3
+    static let quoteBarColor = UIColor.systemOrange.withAlphaComponent(0.5)
     /// 输入框内附件正方形缩略图边长。
     static let attachmentThumbnailSize: CGFloat = 44
     /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。

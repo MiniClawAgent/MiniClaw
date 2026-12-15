@@ -288,6 +288,13 @@ enum MarkdownAttributedString {
         }
         if traits.quoteDepth > 0 {
             attributes[.chatQuoteDepth] = NSNumber(value: traits.quoteDepth)
+            // 引用每层缩进 13pt：竖线 3 + 文字内边距 10，与竖线 x=13*d+1 同规则。
+            let indented = NSMutableParagraphStyle()
+            indented.setParagraphStyle(traits.paragraph)
+            let indent = CGFloat(traits.quoteDepth) * ChatLayoutMetrics.quoteIndentPerLevel
+            indented.headIndent = indent
+            indented.firstLineHeadIndent = indent
+            attributes[.paragraphStyle] = indented
         }
         out.append(NSAttributedString(string: text, attributes: attributes))
     }

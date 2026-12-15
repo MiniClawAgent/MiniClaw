@@ -71,32 +71,48 @@ final class TextKitLayout {
         // NSLayoutManager.fillBackgroundRectArray，必须在字形之前调用。
         manager.drawBackground(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs),
                                at: origin)
+        // 竖线在字形之前画：附件图片会盖在竖线上，与参考项目「子视图盖在 draw 之上」一致。
+        drawQuoteBars(in: rect)
         manager.drawGlyphs(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs),
                            at: origin)
-        drawQuoteBars(in: rect)
     }
 
-    /// 引用竖线：只读属性串里的深度与 layout manager 的行片段，不新算高度/宽度。
+    /// 引用竖线：按属性串里的深度合并连续 span，每个 span 画 depth 根并行竖线。
+    /// 高度取逐行 fragment 的 usedRect 并集（不把段落间距算进去），与参考实现同算法。
     private func drawQuoteBars(in rect: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        struct Span { var depth: Int; var minY: CGFloat; var maxY: CGFloat }
+        var spans: [Span] = []
         let full = NSRange(location: 0, length: storage.length)
         storage.enumerateAttribute(.chatQuoteDepth, in: full, options: []) { value, range, _ in
             guard let depth = (value as? NSNumber)?.intValue, depth > 0 else { return }
             let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            manager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, lineGlyphs, _ in
-                // 附件（表格/公式卡片）那一行不画竖线，与旧版「从条带挖掉」同规则。
-                let chars = self.manager.characterRange(forGlyphRange: lineGlyphs,
-                                                        actualGlyphRange: nil)
-                var hasAttachment = false
-                self.storage.enumerateAttribute(.attachment, in: chars, options: []) { value, _, stop in
-                    if value != nil { hasAttachment = true; stop.pointee = true }
-                }
-                guard !hasAttachment else { return }
-                let bar = CGRect(x: rect.origin.x + CGFloat(depth - 1) * 13 + 1,
-                                 y: rect.origin.y + ChatLayoutMetrics.textVerticalInset + used.minY,
-                                 width: 3, height: used.height)
-                UIColor.systemOrange.withAlphaComponent(0.5).setFill()
-                UIBezierPath(roundedRect: bar, cornerRadius: 2).fill()
+            guard glyphs.length > 0 else { return }
+            var spanRect: CGRect = .null
+            manager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, _, _ in
+                spanRect = spanRect.isNull ? used : spanRect.union(used)
+            }
+            guard !spanRect.isNull, !spanRect.isEmpty else { return }
+            if let last = spans.last, last.depth == depth,
+               spanRect.minY <= last.maxY + 2 {
+                spans[spans.count - 1].maxY = spanRect.maxY
+            } else {
+                spans.append(Span(depth: depth, minY: spanRect.minY, maxY: spanRect.maxY))
             }
         }
+        guard !spans.isEmpty else { return }
+        ctx.saveGState()
+        ctx.setFillColor(ChatLayoutMetrics.quoteBarColor.cgColor)
+        for span in spans where span.maxY > span.minY {
+            for level in 0..<span.depth {
+                let bar = CGRect(x: rect.origin.x + CGFloat(level) * ChatLayoutMetrics.quoteIndentPerLevel + 1,
+                                 y: rect.origin.y + ChatLayoutMetrics.textVerticalInset + span.minY,
+                                 width: ChatLayoutMetrics.quoteBarWidth,
+                                 height: span.maxY - span.minY)
+                ctx.addPath(UIBezierPath(roundedRect: bar, cornerRadius: 2).cgPath)
+            }
+        }
+        ctx.fillPath()
+        ctx.restoreGState()
     }
 }
