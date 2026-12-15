@@ -1,0 +1,58 @@
+import UIKit
+
+/// 富文本装饰的**唯一描述**：由 MarkdownAttributedString 写入属性串，
+/// 由 ChatTextLayoutManager 在 drawGlyphs 时画背景，文字仍由 NSLayoutManager 画。
+enum ChatDecoration {
+    case inlineCode
+    case codeBlock(language: String?)
+
+    /// 存进 NSAttributedString 属性字典的装箱对象（值类型进 Any 不可靠）。
+    final class Box: NSObject {
+        let kind: ChatDecoration
+        init(_ kind: ChatDecoration) { self.kind = kind }
+    }
+}
+
+extension NSAttributedString.Key {
+    static let chatDecoration = NSAttributedString.Key("chatDecoration")
+}
+
+/// 只负责「画背景」的排版器：行内代码圆角药丸、代码块整块圆角卡片。
+/// 不参与高度计算；`usedRect` 与文字仍由同一次排版给出。
+final class ChatTextLayoutManager: NSLayoutManager {
+    var decorationBackground: (ChatDecoration) -> UIColor = { _ in .clear }
+    var cornerRadius: CGFloat = 8
+
+    override func fillBackgroundRectArray(_ rectArray: UnsafePointer<CGRect>, count: Int,
+                                          forCharacterRange charRange: NSRange,
+                                          color: UIColor) {
+        // 不调 super：方角底改由这里按 decoration 画圆角。
+        guard count > 0, let storage = textStorage else { return }
+        var kind: ChatDecoration?
+        storage.enumerateAttribute(.chatDecoration, in: charRange, options: []) { value, _, stop in
+            if let box = value as? ChatDecoration.Box {
+                kind = box.kind
+                stop.pointee = true
+            }
+        }
+        guard let kind else { return }
+        let rects = (0..<count).map { rectArray[$0] }
+        let fill = decorationBackground(kind)
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        ctx.saveGState()
+        fill.setFill()
+        switch kind {
+        case .inlineCode:
+            for rect in rects {
+                let padded = rect.insetBy(dx: -2, dy: -2)
+                UIBezierPath(roundedRect: padded, cornerRadius: 5).fill()
+            }
+        case .codeBlock:
+            // 多行片段合并成一块卡片；语言标签由属性串里的首行文字承担。
+            let union = rects.reduce(rects[0]) { $0.union($1) }
+                .insetBy(dx: -8, dy: -8)
+            UIBezierPath(roundedRect: union, cornerRadius: cornerRadius).fill()
+        }
+        ctx.restoreGState()
+    }
+}

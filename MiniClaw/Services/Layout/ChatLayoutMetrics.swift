@@ -61,6 +61,16 @@ struct ChatTextStyle {
     let assistantTextColor: UIColor
     let linkColor: UIColor
     let userBubbleColor: UIColor
+    /// 代码与行内代码配色：唯一风格来源，渲染件不改常量。
+    let codeBackground: UIColor
+    let codePlainColor: UIColor
+    let codeKeywordColor: UIColor
+    let codeStringColor: UIColor
+    let codeCommentColor: UIColor
+    let codeNumberColor: UIColor
+    let inlineCodeBackground: UIColor
+    let inlineCodeColor: UIColor
+    let codeCornerRadius: CGFloat
 
     /// 唯一构造点：字号统一走 `FontSettings.scaledMessage`。
     @MainActor
@@ -73,7 +83,16 @@ struct ChatTextStyle {
             userTextColor: .label,
             assistantTextColor: .label,
             linkColor: .systemBlue,
-            userBubbleColor: .tertiarySystemFill
+            userBubbleColor: .tertiarySystemFill,
+            codeBackground: UIColor(white: 0.15, alpha: 1),
+            codePlainColor: UIColor(red: 0.55, green: 0.95, blue: 0.55, alpha: 1),
+            codeKeywordColor: UIColor(red: 0.98, green: 0.55, blue: 0.72, alpha: 1),
+            codeStringColor: UIColor(red: 0.98, green: 0.78, blue: 0.45, alpha: 1),
+            codeCommentColor: UIColor(red: 0.55, green: 0.60, blue: 0.65, alpha: 1),
+            codeNumberColor: UIColor(red: 0.62, green: 0.80, blue: 0.98, alpha: 1),
+            inlineCodeBackground: UIColor(white: 0.23, alpha: 1),
+            inlineCodeColor: .systemOrange,
+            codeCornerRadius: 8
         )
     }
 }
