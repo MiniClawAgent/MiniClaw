@@ -208,7 +208,7 @@ enum MarkdownAttributedString {
     /// 表格整块交给子视图（列宽/边框/横滚/单元格由视图负责）。
     private static func appendTable(_ node: Node, into out: NSMutableAttributedString,
                                     context: Context, traits: Traits) {
-        let rows = tableRows(node)
+        let rows = tableRows(node, context: context, traits: traits)
         guard !rows.isEmpty else {
             appendChildren(node, into: out, context: context, traits: traits)
             return
@@ -235,20 +235,82 @@ enum MarkdownAttributedString {
         appendText("\n", into: out, context: context, traits: traits)
     }
 
-    private static func tableRows(_ node: Node) -> [[String]] {
-        var rows: [[String]] = []
+    private static func tableRows(_ node: Node, context: Context,
+                                  traits: Traits) -> [[NSAttributedString]] {
+        var rows: [[NSAttributedString]] = []
         var row = cmark_node_first_child(node)
+        var rowIndex = 0
         while let current = row {
-            var cells: [String] = []
+            var cells: [NSAttributedString] = []
             var cell = cmark_node_first_child(current)
             while let c = cell {
-                cells.append(plainText(c))
+                var t = traits
+                if rowIndex == 0 {
+                    t.font = .systemFont(ofSize: context.style.bodyFont.pointSize, weight: .semibold)
+                }
+                let rendered = NSMutableAttributedString()
+                appendInlineChildren(c, into: rendered, context: context, traits: t)
+                cells.append(rendered)
                 cell = cmark_node_next(c)
             }
             if !cells.isEmpty { rows.append(cells) }
+            rowIndex += 1
             row = cmark_node_next(current)
         }
         return rows
+    }
+
+    /// 表格单元格内联渲染：粗斜/删除线/行内代码/链接/软换行，公式与图片降级为文本。
+    /// 与正文共用 appendText/appendPlain，所以颜色、圆角药丸、缩进口径都同源。
+    private static func appendInlineChildren(_ node: Node, into out: NSMutableAttributedString,
+                                             context: Context, traits: Traits) {
+        var child = cmark_node_first_child(node)
+        while let c = child {
+            appendInline(c, into: out, context: context, traits: traits)
+            child = cmark_node_next(c)
+        }
+    }
+
+    private static func appendInline(_ node: Node, into out: NSMutableAttributedString,
+                                     context: Context, traits: Traits) {
+        switch type(of: node) {
+        case "text", "html_inline":
+            appendText(literal(of: node), into: out, context: context,
+                       traits: traits, cellMode: true)
+        case "code":
+            var t = traits
+            t.font = context.style.codeFont
+            t.color = context.style.inlineCodeColor
+            t.background = context.style.inlineCodeBackground
+            t.inlineCode = true
+            appendText("\u{200A}\(breakableInlineCode(literal(of: node)))\u{200A}",
+                       into: out, context: context, traits: t, cellMode: true)
+        case "emph":
+            var t = traits
+            t.font = withTraits(traits.font, .traitItalic)
+            appendInlineChildren(node, into: out, context: context, traits: t)
+        case "strong":
+            var t = traits
+            t.font = withTraits(traits.font, .traitBold)
+            appendInlineChildren(node, into: out, context: context, traits: t)
+        case "strikethrough":
+            var t = traits
+            t.strikethrough = true
+            appendInlineChildren(node, into: out, context: context, traits: t)
+        case "link":
+            var t = traits
+            t.link = url(of: node)
+            t.color = context.style.linkColor
+            t.underline = true
+            appendInlineChildren(node, into: out, context: context, traits: t)
+        case "softbreak":
+            appendText(" ", into: out, context: context, traits: traits, cellMode: true)
+        case "image":
+            appendText(plainText(node), into: out, context: context,
+                       traits: traits, cellMode: true)
+        default:
+            appendInlineChildren(node, into: out, context: context, traits: traits)
+        }
     }
 
     private static func plainText(_ node: Node) -> String {
@@ -278,7 +340,8 @@ enum MarkdownAttributedString {
     }
     /// 文本字面量里可能夹着公式占位符；切段后逐段写属性或插入公式 attachment。
     private static func appendText(_ text: String, into out: NSMutableAttributedString,
-                                   context: Context, traits: Traits) {
+                                   context: Context, traits: Traits,
+                                   cellMode: Bool = false) {
         guard !text.isEmpty else { return }
         var cursor = text.startIndex
         while let hit = text[cursor...].range(of: MarkdownMath.tokenPrefix) {
@@ -295,8 +358,10 @@ enum MarkdownAttributedString {
                 continue
             }
             let formula = context.math.formulas[index]
-            if let art = MarkdownMath.attributed(for: formula, style: context.style,
-                                                 maxWidth: context.width) {
+            if cellMode {
+                appendPlain(formula.latex, into: out, context: context, traits: traits)
+            } else if let art = MarkdownMath.attributed(for: formula, style: context.style,
+                                                        maxWidth: context.width) {
                 out.append(art)
             } else {
                 appendPlain(formula.latex, into: out, context: context, traits: traits)

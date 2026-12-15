@@ -168,7 +168,6 @@ private final class ChatTableBlockView: UIView, ChatAttachmentUpdating {
         scrollView.subviews.forEach { $0.removeFromSuperview() }
         let layout = ChatAttachmentMetrics.tableLayout(rows: rows, style: attachment.style,
                                                        maxWidth: attachment.maxWidth)
-        let headFont = UIFont.systemFont(ofSize: attachment.style.bodyFont.pointSize, weight: .semibold)
         var y: CGFloat = 0
         for (rowIndex, row) in rows.enumerated() {
             let rowHeight = rowIndex < layout.heights.count ? layout.heights[rowIndex] : ChatAttachmentMetrics.tableMinRowHeight
@@ -178,10 +177,8 @@ private final class ChatTableBlockView: UIView, ChatAttachmentUpdating {
                 let label = UILabel(frame: CGRect(x: x + ChatAttachmentMetrics.tableCellPaddingH, y: y,
                                                   width: max(0, width - ChatAttachmentMetrics.tableCellPaddingH * 2),
                                                   height: rowHeight))
-                label.font = rowIndex == 0 ? headFont : attachment.style.bodyFont
-                label.textColor = .label
                 label.numberOfLines = 0
-                label.text = cell
+                label.attributedText = cell
                 scrollView.addSubview(label)
                 if column > 0 {
                     scrollView.addSubview(separator(CGRect(x: x - 0.25, y: y, width: 0.5, height: rowHeight)))

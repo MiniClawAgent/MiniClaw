@@ -6,7 +6,7 @@ import UIKit
 final class ChatBlockAttachment: NSTextAttachment {
     enum Content {
         case code(code: String, language: String?, quoteDepth: Int)
-        case table(rows: [[String]], quoteDepth: Int)
+        case table(rows: [[NSAttributedString]], quoteDepth: Int)
         case image(source: String, alt: String, quoteDepth: Int)
         case math(latex: String, display: Bool)
         case rule
@@ -60,7 +60,7 @@ final class ChatBlockAttachment: NSTextAttachment {
         case .code(let code, let language, let depth):
             return "code:\(depth):\(language ?? ""):\(code)"
         case .table(let rows, let depth):
-            return "table:\(depth):\(rows.flatMap { $0 }.joined(separator: "|"))"
+            return "table:\(depth):\(rows.flatMap { $0.map(\.string) }.joined(separator: "|"))"
         case .image(let source, let alt, let depth):
             return "image:\(depth):\(source):\(alt)"
         case .math(let latex, let display):

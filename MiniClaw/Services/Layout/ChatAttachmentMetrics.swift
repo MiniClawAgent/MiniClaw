@@ -55,15 +55,15 @@ enum ChatAttachmentMetrics {
     }
 
     /// 表格列宽：单行测量 + 单列 5× 软上限，窄表铺满、宽表横向滚动（对齐参考实现）。
-    static func tableLayout(rows: [[String]], style: ChatTextStyle,
+    static func tableLayout(rows: [[NSAttributedString]], style: ChatTextStyle,
                             maxWidth: CGFloat) -> (widths: [CGFloat], heights: [CGFloat], total: CGFloat) {
         let columns = rows.map(\.count).max() ?? 0
         guard columns > 0 else { return ([], [], 0) }
-        let head = UIFont.systemFont(ofSize: style.bodyFont.pointSize, weight: .semibold)
         var widths = [CGFloat](repeating: 80, count: columns)
         for row in rows {
             for (index, cell) in row.enumerated() {
-                let w = (cell as NSString).size(withAttributes: [.font: head]).width
+                let w = cell.boundingRect(with: CGSize(width: 100_000, height: 100),
+                                          options: [.usesLineFragmentOrigin], context: nil).width
                 let requested = ceil(w) + tableCellPaddingH * 2 + 12
                 widths[index] = min(maxWidth * 5, max(widths[index], requested))
             }
@@ -75,15 +75,14 @@ enum ChatAttachmentMetrics {
             sum = total
         }
         var heights: [CGFloat] = []
-        for (rowIndex, row) in rows.enumerated() {
-            let font = rowIndex == 0 ? head : style.bodyFont
+        for row in rows {
             var rowHeight = tableMinRowHeight
             for (column, cell) in row.enumerated() {
                 let available = max(1, widths[column] - tableCellPaddingH * 2)
-                let rect = (cell as NSString).boundingRect(
+                let rect = cell.boundingRect(
                     with: CGSize(width: available, height: .greatestFiniteMagnitude),
                     options: [.usesLineFragmentOrigin, .usesFontLeading],
-                    attributes: [.font: font], context: nil)
+                    context: nil)
                 rowHeight = max(rowHeight, ceil(rect.height) + tableCellPaddingV * 2)
             }
             heights.append(rowHeight)
@@ -100,7 +99,7 @@ enum ChatAttachmentMetrics {
         return CGSize(width: width, height: top + content + codeBottomPadding)
     }
 
-    private static func tableSize(rows: [[String]], style: ChatTextStyle,
+    private static func tableSize(rows: [[NSAttributedString]], style: ChatTextStyle,
                                   maxWidth: CGFloat) -> CGSize {
         let layout = tableLayout(rows: rows, style: style, maxWidth: maxWidth)
         return CGSize(width: maxWidth, height: layout.heights.reduce(0, +))
@@ -126,7 +125,7 @@ enum ChatAttachmentMetrics {
         case .code(let code, let language, let depth):
             base = "c:\(depth):\(language ?? ""):\(code)"
         case .table(let rows, let depth):
-            base = "t:\(depth):\(rows.flatMap { $0 }.joined(separator: "|"))"
+            base = "t:\(depth):\(rows.flatMap { $0.map(\.string) }.joined(separator: "|"))"
         case .image(let source, let alt, let depth):
             base = "i:\(depth):\(source):\(alt)"
         case .math(let latex, let display):
