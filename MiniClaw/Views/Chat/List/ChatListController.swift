@@ -3,7 +3,7 @@ import UIKit
 /// 会话列表容器：把消息投影成行表，交给只读布局与唯一滚动权威。
 /// 本类不计算高度、不写 contentOffset、不写 contentInset。
 @MainActor
-final class ChatListController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate {
+final class ChatListController: UIViewController, UICollectionViewDataSource {
     private let session: ChatSession
     private let style: ChatTextStyle
     private let listLayout = ChatListLayout()
@@ -16,8 +16,6 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
     private var accessoryBandHeight: CGFloat = 0
     /// 输入栏实测高度（多行文本/缩略图会变），同一入口传入。
     private var barHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
-    /// 交互收键盘期间的待结算标记：同一手势只让一套机制写距离。
-    private var pendingKeyboardInsets = false
     /// SwiftUI 侧发送代际；只用于避免重复刷新。
     var lastRevision: Int = 0
 
@@ -39,7 +37,6 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         collectionView.keyboardDismissMode = .interactive
         collectionView.register(ChatRowCell.self, forCellWithReuseIdentifier: ChatRowCell.reuseID)
         collectionView.dataSource = self
-        collectionView.delegate = self
         view.addSubview(collectionView)
         scroll = ChatScrollAuthority(collectionView: collectionView, layout: listLayout)
         let keyboard = ChatKeyboardMetrics(referenceView: collectionView)
@@ -100,19 +97,16 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
     }
 
     private func applyInsetsForKeyboard() {
-        // .interactive 收键盘时系统也在改 offset/键盘帧；拖动期间本侧不提交，
-        // 等手势结束再按最终几何一次性对齐，避免两套机制同时写同一个量。
-        guard !collectionView.isDragging, !collectionView.isDecelerating else {
-            pendingKeyboardInsets = true
-            return
-        }
-        // 生产可见：键盘抬起/收起时留一条遮挡量与最终 inset，便于从 Release 日志核对根因。
-        let insets = currentInsets()
+        applyInsets(intentForInsetChange())
+        // 生产可见：提交**之后**记录最终几何，便于从 Release 日志核对空白来源。
+        let cv = collectionView
         AppLogger.shared.info(
             "[Keyboard] occlusion=\(String(format: "%.1f", keyboardMetrics?.occlusion ?? 0))"
-                + " bottomInset=\(String(format: "%.1f", insets.bottom))",
+                + " top=\(String(format: "%.1f", cv.contentInset.top))"
+                + " bottom=\(String(format: "%.1f", cv.contentInset.bottom))"
+                + " total=\(String(format: "%.1f", table?.total ?? 0))"
+                + " offset=\(String(format: "%.1f", cv.contentOffset.y))",
             category: "Keyboard")
-        applyInsets(intentForInsetChange())
     }
 
     /// inset 变化前先取一次贴底/锚点，避免事后判定被新 bounds 影响（旧实现的坑）。
@@ -128,22 +122,6 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
 
     private func applyInsets(_ intent: ChatScrollAuthority.Intent) {
         scroll?.commit(insets: currentInsets(), intent: intent)
-    }
-
-    private func flushPendingKeyboardInsets() {
-        guard pendingKeyboardInsets else { return }
-        pendingKeyboardInsets = false
-        applyInsets(intentForInsetChange())
-    }
-
-    // MARK: - UIScrollViewDelegate
-
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate { flushPendingKeyboardInsets() }
-    }
-
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-        flushPendingKeyboardInsets()
     }
 
     /// 唯一的建表入口：宽度来自唯一口径，高度来自唯一权威，位置来自唯一滚动权威。

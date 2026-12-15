@@ -3,7 +3,8 @@ import UIKit
 /// 会话页纵向位置的**唯一写点**：`contentInset` 与 `contentOffset` 的调整只在这里发生。
 ///
 /// 键盘、贴底、流式跟随、贴表都不许自己 `setContentOffset`，只提交一个 `Intent`；
-/// 最终统一经 `UICollectionViewLayoutInvalidationContext.contentOffsetAdjustment` 一次生效。
+/// offset 由本类按「表 + 视口几何 + inset」算出后**直接写一次**，
+/// 不依赖 invalidation context 的 offset 调整（应用时机不确定会留下空白）。
 @MainActor
 final class ChatScrollAuthority {
     /// 意图：不写坐标，只表达「想保持什么」。
@@ -28,7 +29,7 @@ final class ChatScrollAuthority {
         self.layout = layout
     }
 
-    /// 提交一次变更：表 / inset / 意图可任意组合，只发一个 invalidation context。
+    /// 提交一次变更：表 / inset / 意图可任意组合，只写一次 inset 与一次 offset。
     func commit(table newTable: RowTable? = nil, insets newInsets: Insets? = nil,
                 intent: Intent = .none) {
         guard let cv = collectionView, let layout else { return }
@@ -36,14 +37,13 @@ final class ChatScrollAuthority {
         let oldInsets = insets
         let resolvedTable = newTable ?? oldTable
         let requestedInsets = newInsets ?? oldInsets
-        // 短会话把剩余空间补进 top inset：内容底边贴住输入栏，而不是贴着导航栏留一大块空白。
-        // 长会话此项为负，max 后仍取安全区 top，行为不变。
+
+        // ① 短会话把剩余空间补进 top inset：内容底边贴住输入栏；长会话此项为负，仍取安全区 top。
         let total = resolvedTable?.total ?? 0
         let filledTop = max(requestedInsets.top,
                             cv.bounds.height - requestedInsets.bottom - total)
         let resolvedInsets = Insets(top: filledTop, bottom: requestedInsets.bottom)
 
-        // ① 唯一 inset 写入
         if resolvedInsets != oldInsets {
             cv.contentInset = UIEdgeInsets(top: resolvedInsets.top, left: 0,
                                            bottom: resolvedInsets.bottom, right: 0)
@@ -52,12 +52,13 @@ final class ChatScrollAuthority {
         table = resolvedTable
         insets = resolvedInsets
 
-        // ② 唯一 offset 建议：由表与意图算出增量，交给 invalidation context 一次应用
-        let delta = adjustment(intent: intent, oldTable: oldTable, newTable: resolvedTable,
-                               oldInsets: oldInsets, newInsets: resolvedInsets, cv: cv)
-        let context = UICollectionViewLayoutInvalidationContext()
-        context.contentOffsetAdjustment = CGPoint(x: 0, y: delta)
-        layout.invalidateLayout(with: context)
+        // ② 唯一 offset 写入：算好目标后一次到位，不做两段式、不交给别人补。
+        let target = adjustment(intent: intent, oldTable: oldTable, newTable: resolvedTable,
+                                oldInsets: oldInsets, newInsets: resolvedInsets, cv: cv)
+        if abs(target - cv.contentOffset.y) > 0.5 {
+            cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: false)
+        }
+        layout.invalidateLayout()
     }
 
     /// 只读判定：当前是否贴在底部（贴底时流式跟随，否则保持锚点）。
@@ -74,6 +75,7 @@ final class ChatScrollAuthority {
         return table.rows[index].id
     }
 
+    /// 由意图与几何推出**目标 offset**（已夹紧），调用方直接写一次。
     private func adjustment(intent: Intent, oldTable: RowTable?, newTable: RowTable?,
                             oldInsets: Insets, newInsets: Insets, cv: UICollectionView) -> CGFloat {
         let current = cv.contentOffset.y
@@ -97,6 +99,6 @@ final class ChatScrollAuthority {
                     + (newInsets.bottom - oldInsets.bottom)
             }
         }
-        return min(max(target, minOffset), maxOffset) - current
+        return min(max(target, minOffset), maxOffset)
     }
 }
