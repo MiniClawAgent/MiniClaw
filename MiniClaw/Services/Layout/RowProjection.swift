@@ -245,9 +245,13 @@ enum RowProjection {
         var cursor = 0
         for group in groups {
             if group.position > cursor {
-                rows.append(textRow(source: source, start: cursor,
-                                    text: slice(source.content, from: cursor, to: group.position),
-                                    kind: .assistantText))
+                let piece = slice(source.content, from: cursor, to: group.position)
+                // 只含换行/空白的切片不可显示，但它仍会排出一整行高度 → 思考指示器之间
+                // 出现莫名大空白（多轮工具调用时模型常吐 '\n\n\n\n'）。
+                if !isBlank(piece) {
+                    rows.append(textRow(source: source, start: cursor, text: piece,
+                                        kind: .assistantText))
+                }
                 cursor = group.position
             }
             let thinkingText = group.indicators.compactMap {
@@ -259,9 +263,11 @@ enum RowProjection {
                             kind: .indicators(group.indicators), markdown: thinkingText))
         }
         if cursor < count {
-            rows.append(textRow(source: source, start: cursor,
-                                text: slice(source.content, from: cursor, to: count),
-                                kind: .assistantText))
+            let piece = slice(source.content, from: cursor, to: count)
+            if !isBlank(piece) {
+                rows.append(textRow(source: source, start: cursor, text: piece,
+                                    kind: .assistantText))
+            }
         }
         if let status = source.status {
             rows.append(Row(id: "\(source.id.uuidString):status", messageID: source.id,
@@ -279,5 +285,9 @@ enum RowProjection {
         let start = text.index(text.startIndex, offsetBy: from)
         let end = text.index(text.startIndex, offsetBy: to)
         return String(text[start..<end])
+    }
+
+    private static func isBlank(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
