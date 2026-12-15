@@ -6,15 +6,28 @@ enum ChatDecoration {
     case inlineCode
     case codeBlock(language: String?)
 
-    /// 存进 NSAttributedString 属性字典的装箱对象（值类型进 Any 不可靠）。
-    final class Box: NSObject {
-        let kind: ChatDecoration
-        init(_ kind: ChatDecoration) { self.kind = kind }
+    /// 属性值只用可安全复制/归档的 NSString：UIKit 在链接交互、菜单、复制时
+    /// 会复制属性字典，自定义 NSObject 会触发 copyWithZone: 崩溃。
+    var rawValue: String {
+        switch self {
+        case .inlineCode: return "inlineCode"
+        case .codeBlock(let language): return "codeBlock:\(language ?? "")"
+        }
+    }
+
+    init?(rawValue: String) {
+        if rawValue == "inlineCode" { self = .inlineCode }
+        else if rawValue.hasPrefix("codeBlock:") {
+            let language = String(rawValue.dropFirst("codeBlock:".count))
+            self = .codeBlock(language: language.isEmpty ? nil : language)
+        } else { return nil }
     }
 }
 
 extension NSAttributedString.Key {
     static let chatDecoration = NSAttributedString.Key("chatDecoration")
+    /// 引用深度（NSNumber）：由排版器画竖线；值只用可安全复制/归档的类型。
+    static let chatQuoteDepth = NSAttributedString.Key("chatQuoteDepth")
 }
 
 /// 只负责「画背景」的排版器：行内代码圆角药丸、代码块整块圆角卡片。
@@ -30,8 +43,8 @@ final class ChatTextLayoutManager: NSLayoutManager {
         guard count > 0, let storage = textStorage else { return }
         var kind: ChatDecoration?
         storage.enumerateAttribute(.chatDecoration, in: charRange, options: []) { value, _, stop in
-            if let box = value as? ChatDecoration.Box {
-                kind = box.kind
+            if let raw = value as? String, let decoration = ChatDecoration(rawValue: raw) {
+                kind = decoration
                 stop.pointee = true
             }
         }

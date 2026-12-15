@@ -67,7 +67,28 @@ final class TextKitLayout {
         guard manager.numberOfGlyphs > 0 else { return }
         let origin = CGPoint(x: rect.origin.x,
                              y: rect.origin.y + ChatLayoutMetrics.textVerticalInset)
+        // drawGlyphs 只画字形；背景（行内代码/代码块卡片）由 drawBackground 触发
+        // NSLayoutManager.fillBackgroundRectArray，必须在字形之前调用。
+        manager.drawBackground(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs),
+                               at: origin)
         manager.drawGlyphs(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs),
                            at: origin)
+        drawQuoteBars(in: rect)
+    }
+
+    /// 引用竖线：只读属性串里的深度与 layout manager 的行片段，不新算高度/宽度。
+    private func drawQuoteBars(in rect: CGRect) {
+        let full = NSRange(location: 0, length: storage.length)
+        storage.enumerateAttribute(.chatQuoteDepth, in: full, options: []) { value, range, _ in
+            guard let depth = (value as? NSNumber)?.intValue, depth > 0 else { return }
+            let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            manager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, _, _ in
+                let bar = CGRect(x: rect.origin.x + CGFloat(depth - 1) * 13 + 1,
+                                 y: rect.origin.y + ChatLayoutMetrics.textVerticalInset + used.minY,
+                                 width: 3, height: used.height)
+                UIColor.systemOrange.withAlphaComponent(0.5).setFill()
+                UIBezierPath(roundedRect: bar, cornerRadius: 2).fill()
+            }
+        }
     }
 }

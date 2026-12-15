@@ -19,6 +19,7 @@ enum MarkdownAttributedString {
         var strikethrough = false
         var background: UIColor?
         var decoration: ChatDecoration?
+        var quoteDepth = 0
     }
 
     /// 一次构造的上下文：风格、排版宽度、抽出的公式表，沿节点遍历传递（同一引用）。
@@ -118,7 +119,9 @@ enum MarkdownAttributedString {
         case "item", "tasklist":
             appendText(listPrefix(node), into: out, context: context, traits: traits)
             appendChildren(node, into: out, context: context, traits: traits)
-        case "list", "table_row", "table_header", "table":
+        case "table":
+            appendTable(node, into: out, context: context, traits: traits)
+        case "list", "table_row", "table_header":
             appendChildren(node, into: out, context: context, traits: traits)
             if type(of: node) == "table_row" || type(of: node) == "table_header" {
                 appendText("\n", into: out, context: context, traits: traits)
@@ -126,6 +129,7 @@ enum MarkdownAttributedString {
         case "block_quote":
             var t = traits
             t.color = .secondaryLabel
+            t.quoteDepth += 1
             appendChildren(node, into: out, context: context, traits: t)
         case "thematic_break":
             appendText("───\n\n", into: out, context: context, traits: traits)
@@ -160,6 +164,52 @@ enum MarkdownAttributedString {
     }
 
     // MARK: - 属性与取值
+
+    /// 表格整块画成卡片图，作为 attachment 交给 TextKit；不再平铺成文本行。
+    private static func appendTable(_ node: Node, into out: NSMutableAttributedString,
+                                    context: Context, traits: Traits) {
+        guard let image = MarkdownTableArtwork.image(rows: tableRows(node),
+                                                     style: context.style,
+                                                     maxWidth: context.width) else {
+            appendChildren(node, into: out, context: context, traits: traits)
+            return
+        }
+        appendText("\n", into: out, context: context, traits: traits)
+        out.append(MarkdownArtwork.attachmentString(image: image, style: context.style,
+                                                    maxWidth: context.width, display: true))
+        appendText("\n\n", into: out, context: context, traits: traits)
+    }
+
+    private static func tableRows(_ node: Node) -> [[String]] {
+        var rows: [[String]] = []
+        var row = cmark_node_first_child(node)
+        while let current = row {
+            var cells: [String] = []
+            var cell = cmark_node_first_child(current)
+            while let c = cell {
+                cells.append(plainText(c))
+                cell = cmark_node_next(c)
+            }
+            if !cells.isEmpty { rows.append(cells) }
+            row = cmark_node_next(current)
+        }
+        return rows
+    }
+
+    private static func plainText(_ node: Node) -> String {
+        switch type(of: node) {
+        case "text", "code": return literal(of: node)
+        case "softbreak": return " "
+        default:
+            var result = ""
+            var child = cmark_node_first_child(node)
+            while let c = child {
+                result += plainText(c)
+                child = cmark_node_next(c)
+            }
+            return result
+        }
+    }
 
     /// 代码块：语言标签 + 逐 token 着色，整块挂 .codeBlock 装饰（背景由排版器画）。
     private static func appendCodeBlock(_ node: Node, into out: NSMutableAttributedString,
@@ -225,12 +275,19 @@ enum MarkdownAttributedString {
             .foregroundColor: traits.color,
             .paragraphStyle: traits.paragraph
         ]
-        if let link = traits.link { attributes[.link] = link }
+        // 只有绝对 URL 才进 .link 交互路径；`#`、相对写法只保留蓝色下划线外观，
+        // 避免 UIKit 在点击时构造非法交互而崩溃。
+        if let link = traits.link, let url = URL(string: link), url.scheme != nil {
+            attributes[.link] = url
+        }
         if traits.underline { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         if traits.strikethrough { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         if let background = traits.background { attributes[.backgroundColor] = background }
         if let decoration = traits.decoration {
-            attributes[.chatDecoration] = ChatDecoration.Box(decoration)
+            attributes[.chatDecoration] = decoration.rawValue as NSString
+        }
+        if traits.quoteDepth > 0 {
+            attributes[.chatQuoteDepth] = NSNumber(value: traits.quoteDepth)
         }
         out.append(NSAttributedString(string: text, attributes: attributes))
     }

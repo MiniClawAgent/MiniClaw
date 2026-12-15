@@ -20,6 +20,8 @@ enum MarkdownMath {
     /// 占位符用纯 ASCII，cmark 不会改写；`0` 是公式在 formulas 里的下标。
     static let tokenPrefix = "MCMF"
     static let tokenSuffix: Character = "Z"
+    /// 渲染失败负缓存：流式每帧都会重排，不能让同一条坏公式反复渲染刷日志。
+    nonisolated(unsafe) private static let failures = NSCache<NSString, NSString>()
 
     static func extract(from markdown: String) -> Extraction {
         let cs = Array(markdown)
@@ -90,7 +92,7 @@ enum MarkdownMath {
                 let start = i + delimiter.count
                 if let end = closing(cs, from: start, delimiter: delimiter, multiline: display) {
                     let latex = String(cs[start..<end])
-                    if display || looksLikeMath(latex) {
+                    if looksLikeMath(latex) {
                         token(latex, display: display)
                         i = end + delimiter.count
                         continue
@@ -102,9 +104,12 @@ enum MarkdownMath {
                 let start = i + 2
                 if let end = closing(cs, from: start,
                                      delimiter: ["\\", closeChar], multiline: display) {
-                    token(String(cs[start..<end]), display: display)
-                    i = end + 2
-                    continue
+                    let latex = String(cs[start..<end])
+                    if looksLikeMath(latex) {
+                        token(latex, display: display)
+                        i = end + 2
+                        continue
+                    }
                 }
             }
 
@@ -115,16 +120,30 @@ enum MarkdownMath {
         return Extraction(markdown: out, formulas: formulas)
     }
 
-    /// 单个 `$` 太容易是价格符号，要求含典型数学记号或足够长。
+    /// 公式判定：排除中文示例/价格符号，要求含数学结构记号。
+    /// `\[不是链接\]`、`` `$HOME` ``、`$5 和 $10` 这类都不能被抽成公式。
     private static func looksLikeMath(_ latex: String) -> Bool {
-        guard !latex.isEmpty, !latex.contains("\n") else { return false }
-        let marks: Set<Character> = ["\\", "^", "_", "{", "}", "∫", "∑", "∏", "√", "="]
-        return latex.count > 2 || latex.contains(where: { marks.contains($0) })
+        let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !containsCJK(trimmed) else { return false }
+        let marks: Set<Character> = ["\\", "^", "_", "{", "}", "=", "+", "-", "/", "*",
+                                     "(", ")", "∫", "∑", "∏", "√", "<", ">"]
+        return trimmed.contains(where: { marks.contains($0) })
+    }
+
+    private static func containsCJK(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            let v = scalar.value
+            return (0x3000...0x303F).contains(v)      // 中文标点
+                || (0x4E00...0x9FFF).contains(v)      // 汉字
+                || (0xFF00...0xFFEF).contains(v)      // 全角字符
+        }
     }
 
     /// 渲染成 attachment 属性串；失败时返回 nil，调用方退回 LaTeX 原文。
     static func attributed(for formula: Formula, style: ChatTextStyle,
                            maxWidth: CGFloat) -> NSAttributedString? {
+        let failureKey = ((formula.display ? "D:" : "I:") + formula.latex) as NSString
+        guard failures.object(forKey: failureKey) == nil else { return nil }
         let fontSize = style.bodyFont.pointSize
         let result = SwiftMathRenderer.render(latex: formula.latex,
                                               displayMode: formula.display,
@@ -133,34 +152,12 @@ enum MarkdownMath {
                                                 displayMode: formula.display,
                                                 fontSize: fontSize)
         guard let result else {
+            failures.setObject("failed", forKey: failureKey)
             AppLogger.shared.warning("[Math] 渲染失败，退回原文: \(formula.latex.prefix(60))",
                                      category: "Math")
             return nil
         }
-        let image = result.image
-        let scale = min(1, maxWidth / max(1, image.size.width))
-        let width = ceil(image.size.width * scale)
-        let height = ceil(image.size.height * scale)
-
-        let attachment = NSTextAttachment()
-        attachment.image = image
-        // 行内公式按 cap-height 中线对齐基线；块级独占一行、居中。
-        attachment.bounds = CGRect(x: 0,
-                                   y: formula.display ? 0 : -(height - style.bodyFont.capHeight) / 2,
-                                   width: width, height: height)
-        let out = NSMutableAttributedString(string: "\u{FFFC}", attributes: [
-            .attachment: attachment,
-            .font: style.bodyFont,
-            .paragraphStyle: paragraph(style: style, display: formula.display)
-        ])
-        return out
-    }
-
-    private static func paragraph(style: ChatTextStyle, display: Bool) -> NSParagraphStyle {
-        let p = NSMutableParagraphStyle()
-        p.lineSpacing = style.bodyLineSpacing
-        p.lineBreakMode = .byWordWrapping
-        p.alignment = display ? .center : .left
-        return p
+        return MarkdownArtwork.attachmentString(image: result.image, style: style,
+                                                maxWidth: maxWidth, display: formula.display)
     }
 }
