@@ -13,7 +13,7 @@ final class ChatScrollAuthority {
         case keepAnchor(rowID: String)
     }
 
-    struct Insets {
+    struct Insets: Equatable {
         var top: CGFloat
         var bottom: CGFloat
     }
@@ -35,10 +35,16 @@ final class ChatScrollAuthority {
         let oldTable = table
         let oldInsets = insets
         let resolvedTable = newTable ?? oldTable
-        let resolvedInsets = newInsets ?? oldInsets
+        let requestedInsets = newInsets ?? oldInsets
+        // 短会话把剩余空间补进 top inset：内容底边贴住输入栏，而不是贴着导航栏留一大块空白。
+        // 长会话此项为负，max 后仍取安全区 top，行为不变。
+        let total = resolvedTable?.total ?? 0
+        let filledTop = max(requestedInsets.top,
+                            cv.bounds.height - requestedInsets.bottom - total)
+        let resolvedInsets = Insets(top: filledTop, bottom: requestedInsets.bottom)
 
         // ① 唯一 inset 写入
-        if resolvedInsets.top != oldInsets.top || resolvedInsets.bottom != oldInsets.bottom {
+        if resolvedInsets != oldInsets {
             cv.contentInset = UIEdgeInsets(top: resolvedInsets.top, left: 0,
                                            bottom: resolvedInsets.bottom, right: 0)
         }
