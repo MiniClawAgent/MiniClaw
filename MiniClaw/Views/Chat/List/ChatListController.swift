@@ -88,13 +88,20 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         rebuild(intent: intent)
     }
 
-    /// 底部几何变化：一次提交，只改 inset，不重建行表（唯一写点仍是 ChatScrollAuthority）。
-    func setViewportInsets(bandHeight: CGFloat, inputBarTop: CGFloat) {
-        let changed = abs(bandHeight - accessoryBandHeight) > 0.5
-            || abs(inputBarTop - self.inputBarTop) > 0.5
-        guard changed else { return }
+    /// 绑定几何事实源：输入栏每次移动都直接触发一次 inset 重算，不经 SwiftUI 往返。
+    func attach(_ metrics: ChatViewportMetrics) {
+        metrics.onChange = { [weak self] in
+            guard let self else { return }
+            self.inputBarTop = metrics.barTop
+            self.applyInsets(self.intentForInsetChange())
+        }
+        inputBarTop = metrics.barTop
+    }
+
+    /// 配件带高度变化：一次提交，只改 inset，不重建行表（唯一写点仍是 ChatScrollAuthority）。
+    func setViewportInsets(bandHeight: CGFloat) {
+        guard abs(bandHeight - accessoryBandHeight) > 0.5 else { return }
         accessoryBandHeight = bandHeight
-        self.inputBarTop = inputBarTop
         applyInsets(intentForInsetChange())
     }
 

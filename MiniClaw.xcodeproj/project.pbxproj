@@ -318,6 +318,7 @@
 		EB758E1D30B387DE005DD53C /* StreamPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E1C30B387DE005DD53C /* StreamPipeline.swift */; };
 		EB7BFAC930D134E5002C6D30 /* ChatGlassStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */; };
 		EB7BFACB30D13C01002C6D30 /* ChatInputBarGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFACA30D13C01002C6D30 /* ChatInputBarGeometry.swift */; };
+		EB7BFACD30D14994002C6D30 /* ChatViewportMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7BFACC30D14994002C6D30 /* ChatViewportMetrics.swift */; };
 		EB9E4B0100000000000000A3 /* FramePacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A4 /* FramePacer.swift */; };
 		EB9E4B0100000000000000A5 /* FaultInjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A6 /* FaultInjection.swift */; };
 		EB9E4B0100000000000000A7 /* MessageErrorKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB9E4B0100000000000000A8 /* MessageErrorKind.swift */; };
@@ -764,6 +765,7 @@
 		EB758E1C30B387DE005DD53C /* StreamPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamPipeline.swift; sourceTree = "<group>"; };
 		EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGlassStyle.swift; sourceTree = "<group>"; };
 		EB7BFACA30D13C01002C6D30 /* ChatInputBarGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatInputBarGeometry.swift; sourceTree = "<group>"; };
+		EB7BFACC30D14994002C6D30 /* ChatViewportMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatViewportMetrics.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A4 /* FramePacer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FramePacer.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A6 /* FaultInjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaultInjection.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A8 /* MessageErrorKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageErrorKind.swift; sourceTree = "<group>"; };
@@ -1050,6 +1052,7 @@
 				EBB4C24530D02F3000D97F16 /* ChatAttachmentNotice.swift */,
 				EB7BFAC830D134E5002C6D30 /* ChatGlassStyle.swift */,
 				EB7BFACA30D13C01002C6D30 /* ChatInputBarGeometry.swift */,
+				EB7BFACC30D14994002C6D30 /* ChatViewportMetrics.swift */,
 			);
 			path = Chat;
 			sourceTree = "<group>";
@@ -2055,6 +2058,7 @@
 				563B7C460FA3AEDC0892B29FAC9569F8 /* StdioMCPClient.swift in Sources */,
 				20CB1D95D7EDC9EED9D76A9D22B5110A /* StorageSettingsViews.swift in Sources */,
 				8D796F4A19697A21EE251552FF4BD41D /* WebSearchSettingsViews.swift in Sources */,
+				EB7BFACD30D14994002C6D30 /* ChatViewportMetrics.swift in Sources */,
 				D6233E59B15492435D1ED58704337A30 /* SubAgentGuide.swift in Sources */,
 				B71B8436956722834B3901A8ADA7B754 /* SubAgentProfile.swift in Sources */,
 				36BD6D9F4E381783B3B0510683570007 /* SubAgentProfileStore.swift in Sources */,

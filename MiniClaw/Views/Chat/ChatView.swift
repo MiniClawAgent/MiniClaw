@@ -14,8 +14,7 @@ struct ChatView: View {
     @State private var pendingAttachments: [InputAttachment] = []
     @State private var attachmentSource: ChatAttachmentSource?
     @State private var attachmentNotice: String?
-    /// 输入栏顶边在屏幕坐标系的位置：底部 inset 由它一个事实算出。
-    @State private var inputBarTop: CGFloat = 0
+    @StateObject private var viewport = ChatViewportMetrics()
     @EnvironmentObject private var appState: AppState
 
     /// 排队队列的展示快照；配件带高度由同一组常量算，交给列表侧作为 inset 输入。
@@ -38,7 +37,7 @@ struct ChatView: View {
             // 背景层铺满全屏（含顶栏与底部安全区），列表穿透、控制器与 cell 均透明。
             ThemeBackground(slot: .chat)
             ChatListRepresentable(session: session, revision: revision,
-                                  bandHeight: bandHeight, inputBarTop: inputBarTop)
+                                  bandHeight: bandHeight, viewport: viewport)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
                 // 会话切换必须重建控制器（其 session 是不可变的），否则标题切了列表还是旧会话。
@@ -59,7 +58,8 @@ struct ChatView: View {
                              commands: slashCommands,
                              onSlashCommand: handleSlashCommand,
                              onPickAttachments: { attachmentSource = $0 },
-                             onSend: send)
+                             onSend: send,
+                             viewport: viewport)
             }
             .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
             .padding(.bottom, 8)
@@ -105,8 +105,6 @@ struct ChatView: View {
                     ChatAttachmentStore.restore(paths, sessionID: session.id))
             }
         }
-        // 输入栏几何沿视图树向上传到这里：顶边是列表底部 inset 的唯一事实来源。
-        .onPreferenceChange(ChatInputBarGeometryKey.self) { inputBarTop = $0.top }
         .task(id: attachmentNotice) {
             guard attachmentNotice != nil else { return }
             try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -285,16 +283,17 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
     let session: ChatSession
     let revision: Int
     let bandHeight: CGFloat
-    let inputBarTop: CGFloat
+    let viewport: ChatViewportMetrics
 
     func makeUIViewController(context: Context) -> ChatListController {
         let controller = ChatListController(session: session, style: .current())
         controller.lastRevision = revision
+        controller.attach(viewport)
         return controller
     }
 
     func updateUIViewController(_ controller: ChatListController, context: Context) {
-        controller.setViewportInsets(bandHeight: bandHeight, inputBarTop: inputBarTop)
+        controller.setViewportInsets(bandHeight: bandHeight)
         guard revision != controller.lastRevision else { return }
         controller.lastRevision = revision
         controller.refresh(intent: .pinBottom)
