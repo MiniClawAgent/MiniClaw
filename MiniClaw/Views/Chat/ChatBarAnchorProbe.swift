@@ -10,6 +10,7 @@ struct ChatBarAnchorProbe: UIViewRepresentable {
         let view = ProbeView()
         view.isUserInteractionEnabled = false
         view.backgroundColor = .clear
+        viewport.anchorView = view
         view.onLayout = { [weak view] in
             guard let view, view.window != nil else { return }
             let top = view.convert(view.bounds, to: nil).minY
@@ -20,6 +21,7 @@ struct ChatBarAnchorProbe: UIViewRepresentable {
 
     func updateUIView(_ view: ProbeView, context: Context) {
         guard view.window != nil else { return }
+        viewport.anchorView = view
         viewport.update(top: view.convert(view.bounds, to: nil).minY)
     }
 

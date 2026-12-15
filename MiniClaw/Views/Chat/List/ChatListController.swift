@@ -16,6 +16,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private var accessoryBandHeight: CGFloat = 0
     /// 输入栏顶边在屏幕坐标系的位置（0 = 尚未实测）。
     private var inputBarTop: CGFloat = 0
+    private var viewport: ChatViewportMetrics?
     /// SwiftUI 侧发送代际；只用于避免重复刷新。
     var lastRevision: Int = 0
 
@@ -90,9 +91,9 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
 
     /// 绑定几何事实源：输入栏每次移动都直接触发一次 inset 重算，不经 SwiftUI 往返。
     func attach(_ metrics: ChatViewportMetrics) {
+        self.viewport = metrics
         metrics.onChange = { [weak self] in
             guard let self else { return }
-            self.inputBarTop = metrics.barTop
             self.applyInsets(self.intentForInsetChange())
         }
         inputBarTop = metrics.barTop
@@ -172,6 +173,9 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
 
     /// inset 只是「意图的输入」，真正的写入由 ChatScrollAuthority 完成。
     private func currentInsets() -> ChatScrollAuthority.Insets {
+        // 键盘动画/几何变化后现量一次：缓存的是视图引用，不是旧坐标。
+        viewport?.refresh()
+        inputBarTop = viewport?.barTop ?? 0
         let cvBottom = collectionView.convert(collectionView.bounds, to: nil).maxY
         // 唯一事实：量到的输入栏顶边。内容底边落在它上方一个固定小间距。
         // 首帧未实测时用键盘遮挡+安全区兜底，之后绝不再拼这几个量。

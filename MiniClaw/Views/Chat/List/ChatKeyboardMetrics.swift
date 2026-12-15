@@ -21,6 +21,7 @@ final class ChatKeyboardMetrics {
     func start() {
         let center = NotificationCenter.default
         for name in [UIResponder.keyboardWillChangeFrameNotification,
+                     UIResponder.keyboardDidChangeFrameNotification,
                      UIResponder.keyboardWillHideNotification] {
             tokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 // queue:.main 已在主线程，用 assumeIsolated 同步处理，与键盘动画同拍。
