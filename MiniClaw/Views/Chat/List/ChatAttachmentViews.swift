@@ -137,9 +137,10 @@ private final class ChatCodeBlockView: UIView, ChatAttachmentUpdating {
 
 // MARK: - 表格卡片
 
-private final class ChatTableBlockView: UIView, ChatAttachmentUpdating {
+private final class ChatTableBlockView: UIView, ChatAttachmentUpdating, UIContextMenuInteractionDelegate {
     private let scrollView = UIScrollView()
     private var currentKey = ""
+    private var rows: [[NSAttributedString]] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -149,6 +150,7 @@ private final class ChatTableBlockView: UIView, ChatAttachmentUpdating {
         scrollView.showsHorizontalScrollIndicator = true
         scrollView.showsVerticalScrollIndicator = false
         addSubview(scrollView)
+        addInteraction(UIContextMenuInteraction(delegate: self))
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -163,6 +165,7 @@ private final class ChatTableBlockView: UIView, ChatAttachmentUpdating {
         guard case .table(let rows, _) = attachment.content else { return }
         guard attachment.key != currentKey else { return }
         currentKey = attachment.key
+        self.rows = rows
         layer.borderColor = UIColor.label.withAlphaComponent(0.25)
             .resolvedColor(with: traitCollection).cgColor
         scrollView.subviews.forEach { $0.removeFromSuperview() }
@@ -200,6 +203,18 @@ private final class ChatTableBlockView: UIView, ChatAttachmentUpdating {
         return view
     }
 
+    /// 长按复制整表（制表符分隔纯文本），与参考的 Copy Table 一致。
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            UIMenu(children: [UIAction(title: String(localized: "Copy Table")) { _ in
+                UIPasteboard.general.string = self?.rows
+                    .map { $0.map(\.string).joined(separator: "\t") }
+                    .joined(separator: "\n")
+            }])
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         scrollView.frame = bounds
@@ -212,6 +227,7 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
     private let imageView = UIImageView()
     private let caption = UILabel()
     private var currentKey = ""
+    private var source = ""
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -223,6 +239,8 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
         caption.numberOfLines = 2
         addSubview(imageView)
         addSubview(caption)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(openSource))
+        addGestureRecognizer(tap)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -231,7 +249,18 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
         guard case .image(let source, let alt, _) = attachment.content else { return }
         guard attachment.key != currentKey else { return }
         currentKey = attachment.key
+        self.source = source
         caption.text = alt.isEmpty ? source : alt
+        guard ChatAttachmentMetrics.isImageSource(source) else {
+            imageView.image = nil
+            caption.text = "📎 " + (alt.isEmpty ? (source as NSString).lastPathComponent : alt)
+            backgroundColor = .secondarySystemBackground
+            layer.cornerRadius = 8
+            setNeedsLayout()
+            return
+        }
+        backgroundColor = .clear
+        layer.cornerRadius = 0
         imageView.image = ChatImageLoader.cached(source)
         let key = currentKey
         ChatImageLoader.load(source) { [weak self] image in
@@ -243,8 +272,20 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        imageView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - 24))
-        caption.frame = CGRect(x: 8, y: bounds.height - 24, width: max(0, bounds.width - 16), height: 20)
+        if bounds.height <= ChatAttachmentMetrics.fileCardHeight + 4 {
+            imageView.isHidden = true
+            caption.frame = CGRect(x: 10, y: 0, width: max(0, bounds.width - 20), height: bounds.height)
+        } else {
+            imageView.isHidden = false
+            imageView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - 24))
+            caption.frame = CGRect(x: 8, y: bounds.height - 24, width: max(0, bounds.width - 16), height: 20)
+        }
+    }
+
+    @objc private func openSource() {
+        guard let url = URL(string: source), let scheme = url.scheme,
+              scheme == "http" || scheme == "https" || url.isFileURL else { return }
+        UIApplication.shared.open(url)
     }
 }
 

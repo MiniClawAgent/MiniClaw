@@ -32,8 +32,9 @@ enum ChatAttachmentMetrics {
                              style: style, maxWidth: maxWidth)
         case .table(let rows, _):
             value = tableSize(rows: rows, style: style, maxWidth: maxWidth)
-        case .image:
-            value = CGSize(width: min(imageMaxWidth, maxWidth), height: imagePlaceholderHeight)
+        case .image(let source, _, _):
+            value = CGSize(width: min(imageMaxWidth, maxWidth),
+                           height: isImageSource(source) ? imagePlaceholderHeight : fileCardHeight)
         case .math(let latex, let display):
             value = mathSize(latex: latex, display: display, style: style, maxWidth: maxWidth)
         case .rule:
@@ -117,6 +118,16 @@ enum ChatAttachmentMetrics {
         return CGSize(width: display ? maxWidth : ceil(result.size.width * scale),
                       height: ceil(result.size.height * scale))
     }
+
+    static func isImageSource(_ source: String) -> Bool {
+        let ext = (source as NSString).pathExtension.lowercased()
+        return ext.isEmpty || imageExtensions.contains(ext)
+    }
+
+    private static let imageExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "svg", "heic"
+    ]
+    static let fileCardHeight: CGFloat = 40
 
     private static func cacheKey(_ content: ChatBlockAttachment.Content,
                                  style: ChatTextStyle, maxWidth: CGFloat) -> String {

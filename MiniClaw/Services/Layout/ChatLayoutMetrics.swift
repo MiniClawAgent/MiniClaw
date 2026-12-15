@@ -88,9 +88,13 @@ struct ChatTextStyle {
             assistantTextColor: .label,
             linkColor: .systemBlue,
             userBubbleColor: .tertiarySystemFill,
-            codeBackground: UIColor(white: 0.15, alpha: 1),
-            codePlainColor: UIColor(red: 0.55, green: 0.95, blue: 0.55, alpha: 1),
-            inlineCodeBackground: UIColor(white: 0.23, alpha: 1),
+            codeBackground: UIColor { $0.userInterfaceStyle == .dark
+                ? UIColor(white: 0.15, alpha: 1) : .black },
+            codePlainColor: UIColor { $0.userInterfaceStyle == .dark
+                ? UIColor(red: 0.55, green: 0.95, blue: 0.55, alpha: 1) : .systemGreen },
+            inlineCodeBackground: UIColor { $0.userInterfaceStyle == .dark
+                ? UIColor(red: 0x3A / 255, green: 0x3A / 255, blue: 0x3C / 255, alpha: 1)
+                : .systemGray6 },
             inlineCodeColor: .systemOrange,
         )
     }
