@@ -113,19 +113,23 @@ private final class ChatCodeBlockView: UIView, ChatAttachmentUpdating {
         super.layoutSubviews()
         let width = bounds.width, height = bounds.height
         let header = ChatAttachmentMetrics.codeHeaderHeight
-        langLabel.frame = CGRect(x: 12, y: 0, width: max(0, width - 60), height: header)
+        langLabel.frame = CGRect(x: 12, y: 8, width: max(0, width - 60), height: 16)
         copyButton.frame = CGRect(x: width - ChatAttachmentMetrics.codeCopyButtonSize, y: 0,
-                                  width: ChatAttachmentMetrics.codeCopyButtonSize, height: header)
+                                  width: ChatAttachmentMetrics.codeCopyButtonSize,
+                                  height: ChatAttachmentMetrics.codeCopyButtonSize)
         headerDivider.frame = CGRect(x: 0, y: header, width: width,
                                      height: ChatAttachmentMetrics.codeHeaderDividerHeight)
         let top = ChatAttachmentMetrics.codeTopWithLanguage
-        scrollView.frame = CGRect(x: 0, y: top, width: width,
-                                  height: max(0, height - top - ChatAttachmentMetrics.codeBottomPadding))
+        // 与参考一致：滚动视图铺到卡片底边，底部留白计入 contentSize，
+        // 这样横向滚动条贴底，而不是悬在底部留白上面。
+        scrollView.frame = CGRect(x: 0, y: top, width: width, height: max(0, height - top))
         let fitting = codeView.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude,
                                                    height: CGFloat.greatestFiniteMagnitude))
         codeView.frame = CGRect(x: 0, y: 0, width: max(scrollView.bounds.width, fitting.width),
                                 height: fitting.height)
-        scrollView.contentSize = codeView.frame.size
+        scrollView.contentSize = CGSize(width: codeView.frame.width,
+                                        height: codeView.frame.height
+                                            + ChatAttachmentMetrics.codeBottomPadding)
     }
 
     @objc private func copyCode() {
