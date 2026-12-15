@@ -50,11 +50,13 @@ final class ChatScrollAuthority {
         }
         if let resolvedTable { layout.install(resolvedTable) }
         table = resolvedTable
-        insets = resolvedInsets
+        // 夹紧/贴底/锚点一律以**系统实际生效**的 inset 为准，不用我们写进去的期望值。
+        // 否则 adjustedContentInset 额外叠加的安全区会造成约 34pt 的锚点漂移。
+        insets = Insets(top: cv.adjustedContentInset.top, bottom: cv.adjustedContentInset.bottom)
 
         // ② 唯一 offset 写入：算好目标后一次到位，不做两段式、不交给别人补。
         let target = adjustment(intent: intent, oldTable: oldTable, newTable: resolvedTable,
-                                oldInsets: oldInsets, newInsets: resolvedInsets, cv: cv)
+                                oldInsets: oldInsets, newInsets: insets, cv: cv)
         if abs(target - cv.contentOffset.y) > 0.5 {
             cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: false)
         }

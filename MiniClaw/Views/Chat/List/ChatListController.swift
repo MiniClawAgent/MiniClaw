@@ -104,6 +104,10 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
             "[Keyboard] occlusion=\(String(format: "%.1f", keyboardMetrics?.occlusion ?? 0))"
                 + " top=\(String(format: "%.1f", cv.contentInset.top))"
                 + " bottom=\(String(format: "%.1f", cv.contentInset.bottom))"
+                + " adjTop=\(String(format: "%.1f", cv.adjustedContentInset.top))"
+                + " adjBottom=\(String(format: "%.1f", cv.adjustedContentInset.bottom))"
+                + " indicatorBottom=\(String(format: "%.1f", cv.scrollIndicatorInsets.bottom))"
+                + " barTop=\(String(format: "%.1f", inputBarTop))"
                 + " total=\(String(format: "%.1f", table?.total ?? 0))"
                 + " offset=\(String(format: "%.1f", cv.contentOffset.y))",
             category: "Keyboard")
