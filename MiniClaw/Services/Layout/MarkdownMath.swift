@@ -132,7 +132,11 @@ enum MarkdownMath {
             ?? SwiftMathRenderer.renderFallback(latex: formula.latex,
                                                 displayMode: formula.display,
                                                 fontSize: fontSize)
-        guard let result else { return nil }
+        guard let result else {
+            AppLogger.shared.warning("[Math] 渲染失败，退回原文: \(formula.latex.prefix(60))",
+                                     category: "Math")
+            return nil
+        }
         let image = result.image
         let scale = min(1, maxWidth / max(1, image.size.width))
         let width = ceil(image.size.width * scale)
