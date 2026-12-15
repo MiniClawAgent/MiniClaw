@@ -18,7 +18,7 @@ enum MarkdownAttributedString {
         var underline = false
         var strikethrough = false
         var background: UIColor?
-        var decoration: ChatDecoration?
+        var inlineCode = false
         var quoteDepth = 0
     }
 
@@ -74,9 +74,12 @@ enum MarkdownAttributedString {
                 t.font = context.style.codeFont
                 t.color = context.style.inlineCodeColor
                 t.background = context.style.inlineCodeBackground
-                t.decoration = .inlineCode
+                t.inlineCode = true
             }
-            appendText(literal(of: node), into: out, context: context, traits: t)
+            // 左右发丝空格撑开药丸（参考实现），不改变文字内容。
+            let text = type(of: node) == "code"
+                ? "\u{200A}\(literal(of: node))\u{200A}" : literal(of: node)
+            appendText(text, into: out, context: context, traits: t)
         case "code_block":
             appendCodeBlock(node, into: out, context: context, traits: traits)
         case "softbreak":
@@ -104,7 +107,9 @@ enum MarkdownAttributedString {
                 t.underline = true
                 appendChildren(node, into: out, context: context, traits: t)
             } else {
-                appendText("📃 " + (url ?? ""), into: out, context: context, traits: t)
+                appendBlock(.image(source: url ?? "", alt: plainText(node),
+                                   quoteDepth: t.quoteDepth),
+                            into: out, context: context, traits: traits)
             }
         case "heading":
             var t = traits
@@ -165,18 +170,33 @@ enum MarkdownAttributedString {
 
     // MARK: - 属性与取值
 
-    /// 表格整块画成卡片图，作为 attachment 交给 TextKit；不再平铺成文本行。
+    /// 表格整块交给子视图（列宽/边框/横滚/单元格由视图负责）。
     private static func appendTable(_ node: Node, into out: NSMutableAttributedString,
                                     context: Context, traits: Traits) {
-        guard let image = MarkdownTableArtwork.image(rows: tableRows(node),
-                                                     style: context.style,
-                                                     maxWidth: context.width) else {
+        let rows = tableRows(node)
+        guard !rows.isEmpty else {
             appendChildren(node, into: out, context: context, traits: traits)
             return
         }
+        appendBlock(.table(rows: rows, quoteDepth: traits.quoteDepth),
+                    into: out, context: context, traits: traits)
+    }
+
+    /// 块级 attachment 的唯一写入点：前后留空行，占位字符带同一份风格。
+    private static func appendBlock(_ content: ChatBlockAttachment.Content,
+                                    into out: NSMutableAttributedString,
+                                    context: Context, traits: Traits) {
+        let attachment = ChatBlockAttachment(content: content, style: context.style,
+                                            maxWidth: context.width)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = context.style.bodyLineSpacing
+        paragraph.lineBreakMode = .byWordWrapping
         appendText("\n", into: out, context: context, traits: traits)
-        out.append(MarkdownArtwork.attachmentString(image: image, style: context.style,
-                                                    maxWidth: context.width, display: true))
+        out.append(NSAttributedString(string: "\u{FFFC}", attributes: [
+            .attachment: attachment,
+            .font: context.style.bodyFont,
+            .paragraphStyle: paragraph
+        ]))
         appendText("\n\n", into: out, context: context, traits: traits)
     }
 
@@ -211,33 +231,15 @@ enum MarkdownAttributedString {
         }
     }
 
-    /// 代码块：语言标签 + 逐 token 着色，整块挂 .codeBlock 装饰（背景由排版器画）。
+    /// 代码块：整块交给子视图（语言标签/滚动/复制/限高由视图负责）。
     private static func appendCodeBlock(_ node: Node, into out: NSMutableAttributedString,
                                         context: Context, traits: Traits) {
-        var t = traits
-        t.font = context.style.codeFont
-        t.color = context.style.codePlainColor
-        t.background = context.style.codeBackground
         let info = cmark_node_get_fence_info(node).map { String(cString: $0) } ?? ""
         let language = info.split(separator: " ").first.map(String.init)
-        t.decoration = .codeBlock(language: language)
-
         let code = literal(of: node)
         let trimmed = code.hasSuffix("\n") ? String(code.dropLast()) : code
-        if let language, !language.isEmpty {
-            var label = traits
-            label.font = .systemFont(ofSize: 11, weight: .medium)
-            label.color = .secondaryLabel
-            label.decoration = t.decoration
-            label.background = t.background
-            appendPlain(language.lowercased() + "\n", into: out, traits: label)
-        }
-        for segment in CodeSyntax.highlight(trimmed, language: language, style: context.style) {
-            var piece = t
-            piece.color = segment.color
-            appendPlain(segment.text, into: out, traits: piece)
-        }
-        appendText("\n", into: out, context: context, traits: traits)
+        appendBlock(.code(code: trimmed, language: language, quoteDepth: traits.quoteDepth),
+                    into: out, context: context, traits: traits)
     }
     /// 文本字面量里可能夹着公式占位符；切段后逐段写属性或插入公式 attachment。
     private static func appendText(_ text: String, into out: NSMutableAttributedString,
@@ -283,9 +285,7 @@ enum MarkdownAttributedString {
         if traits.underline { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         if traits.strikethrough { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         if let background = traits.background { attributes[.backgroundColor] = background }
-        if let decoration = traits.decoration {
-            attributes[.chatDecoration] = decoration.rawValue as NSString
-        }
+        if traits.inlineCode { attributes[.chatDecoration] = ChatDecoration.rawValue as NSString }
         if traits.quoteDepth > 0 {
             attributes[.chatQuoteDepth] = NSNumber(value: traits.quoteDepth)
             // 引用每层缩进 13pt：竖线 3 + 文字内边距 10，与竖线 x=13*d+1 同规则。

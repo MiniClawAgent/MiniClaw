@@ -145,19 +145,30 @@ enum MarkdownMath {
         let failureKey = ((formula.display ? "D:" : "I:") + formula.latex) as NSString
         guard failures.object(forKey: failureKey) == nil else { return nil }
         let fontSize = style.bodyFont.pointSize
-        let result = SwiftMathRenderer.render(latex: formula.latex,
-                                              displayMode: formula.display,
-                                              fontSize: fontSize)
+        let renderable = SwiftMathRenderer.render(latex: formula.latex,
+                                                  displayMode: formula.display,
+                                                  fontSize: fontSize)
             ?? SwiftMathRenderer.renderFallback(latex: formula.latex,
                                                 displayMode: formula.display,
                                                 fontSize: fontSize)
-        guard let result else {
+        guard renderable != nil else {
             failures.setObject("failed", forKey: failureKey)
             AppLogger.shared.warning("[Math] 渲染失败，退回原文: \(formula.latex.prefix(60))",
                                      category: "Math")
             return nil
         }
-        return MarkdownArtwork.attachmentString(image: result.image, style: style,
-                                                maxWidth: maxWidth, display: formula.display)
+        // 图片交给 ChatBlockAttachment 子视图渲染（与代码块/表格同源），占位尺寸由 metrics 给。
+        let attachment = ChatBlockAttachment(
+            content: .math(latex: formula.latex, display: formula.display),
+            style: style, maxWidth: maxWidth)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = style.bodyLineSpacing
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.alignment = formula.display ? .center : .left
+        return NSAttributedString(string: "\u{FFFC}", attributes: [
+            .attachment: attachment,
+            .font: style.bodyFont,
+            .paragraphStyle: paragraph
+        ])
     }
 }

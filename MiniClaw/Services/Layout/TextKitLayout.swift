@@ -32,19 +32,34 @@ final class TextKitLayout {
     private let manager: ChatTextLayoutManager
     private let container: NSTextContainer
 
+    /// 代码块内部内容高度的**唯一测量**：与视图的 UITextView 同字体/行距/不换行规则。
+    /// usedRect(for:) 全库只在本文件出现（单权威门禁）。
+    static func measureCodeHeight(_ code: String, style: ChatTextStyle) -> CGFloat {
+        let p = NSMutableParagraphStyle()
+        p.lineSpacing = ChatAttachmentMetrics.codeLineSpacing
+        p.lineBreakMode = .byClipping
+        let storage = NSTextStorage(string: code, attributes: [
+            .font: ChatAttachmentMetrics.codeFont(style), .paragraphStyle: p
+        ])
+        let manager = NSLayoutManager()
+        manager.allowsNonContiguousLayout = false
+        let container = NSTextContainer(size: CGSize(width: 100_000,
+                                                    height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.lineBreakMode = NSLineBreakMode.byClipping
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        manager.ensureLayout(for: container)
+        return ceil(manager.usedRect(for: container).height)
+    }
+
     init(markdown: String, width: CGFloat, style: ChatTextStyle, role: RowRole) {
         let attributed = RowTextBuilder.build(markdown: markdown, style: style,
                                              role: role, width: width)
         let storage = NSTextStorage(attributedString: attributed)
         let manager = ChatTextLayoutManager()
         manager.allowsNonContiguousLayout = false
-        manager.cornerRadius = style.codeCornerRadius
-        manager.decorationBackground = { decoration in
-            switch decoration {
-            case .inlineCode: return style.inlineCodeBackground
-            case .codeBlock: return style.codeBackground
-            }
-        }
+        manager.inlineCodeBackground = style.inlineCodeBackground
         let container = NSTextContainer(size: CGSize(width: max(1, width),
                                                     height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
@@ -75,6 +90,26 @@ final class TextKitLayout {
         drawQuoteBars(in: rect)
         manager.drawGlyphs(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs),
                            at: origin)
+    }
+
+    /// 块级 attachment 在行矩形里的位置：用 NSLayoutManager 的 boundingRect，
+    /// 与 drawGlyphs 同一个原点偏移，视图与文字不会错位。
+    func attachmentFrames(in rect: CGRect) -> [(frame: CGRect, attachment: ChatBlockAttachment)] {
+        var result: [(CGRect, ChatBlockAttachment)] = []
+        let full = NSRange(location: 0, length: storage.length)
+        storage.enumerateAttribute(.attachment, in: full, options: []) { value, range, _ in
+            guard let attachment = value as? ChatBlockAttachment else { return }
+            let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            guard glyphs.length > 0 else { return }
+            let used = manager.boundingRect(forGlyphRange: glyphs, in: container)
+            let inset = CGFloat(attachment.quoteDepth) * ChatLayoutMetrics.quoteIndentPerLevel
+            let frame = CGRect(x: rect.minX + inset + used.minX,
+                               y: rect.minY + ChatLayoutMetrics.textVerticalInset + used.minY,
+                               width: max(0, used.width - inset),
+                               height: used.height)
+            result.append((frame, attachment))
+        }
+        return result
     }
 
     /// 引用竖线：按属性串里的深度合并连续 span，每个 span 画 depth 根并行竖线。

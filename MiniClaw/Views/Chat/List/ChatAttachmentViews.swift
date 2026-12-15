@@ -1,0 +1,258 @@
+import UIKit
+import MiniClawKit
+
+/// 块级 attachment 的**唯一视图工厂**：按 ChatBlockAttachment 的数据造视图。
+/// 视图只读数据、不改表、不回报高度；frame 由 presenter 按 TextKit 的 boundingRect 给。
+@MainActor
+enum ChatAttachmentViews {
+    static func make(_ attachment: ChatBlockAttachment) -> UIView {
+        let view: UIView & ChatAttachmentUpdating
+        switch attachment.content {
+        case .code: view = ChatCodeBlockView()
+        case .table: view = ChatTableBlockView()
+        case .image: view = ChatImageBlockView()
+        case .math: view = ChatMathBlockView()
+        }
+        view.update(attachment)
+        return view
+    }
+
+    static func update(_ view: UIView, with attachment: ChatBlockAttachment) {
+        (view as? ChatAttachmentUpdating)?.update(attachment)
+    }
+}
+
+@MainActor
+protocol ChatAttachmentUpdating: AnyObject {
+    func update(_ attachment: ChatBlockAttachment)
+}
+
+// MARK: - 代码块卡片
+
+private final class ChatCodeBlockView: UIView, ChatAttachmentUpdating {
+    private let langLabel = UILabel()
+    private let scrollView = UIScrollView()
+    private let codeView = UITextView()
+    private let copyButton = UIButton(type: .system)
+    private var currentKey = ""
+    private var code = ""
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.cornerRadius = ChatAttachmentMetrics.codeCornerRadius
+        clipsToBounds = true
+        scrollView.showsHorizontalScrollIndicator = true
+        scrollView.alwaysBounceVertical = true
+        codeView.isEditable = false
+        codeView.isSelectable = true
+        codeView.isScrollEnabled = false
+        codeView.backgroundColor = .clear
+        codeView.textContainerInset = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+        codeView.textContainer.lineFragmentPadding = 0
+        codeView.textContainer.lineBreakMode = .byClipping
+        scrollView.addSubview(codeView)
+        addSubview(scrollView)
+        addSubview(langLabel)
+        copyButton.addTarget(self, action: #selector(copyCode), for: .touchUpInside)
+        addSubview(copyButton)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func update(_ attachment: ChatBlockAttachment) {
+        guard case .code(let code, let language, _) = attachment.content else { return }
+        guard attachment.key != currentKey else { return }
+        currentKey = attachment.key
+        self.code = code
+        let style = attachment.style
+        backgroundColor = style.codeBackground
+        langLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        langLabel.textColor = .white.withAlphaComponent(0.4)
+        langLabel.text = (language ?? "text").lowercased()
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = ChatAttachmentMetrics.codeLineSpacing
+        paragraph.lineBreakMode = .byClipping
+        codeView.attributedText = NSAttributedString(string: code, attributes: [
+            .font: ChatAttachmentMetrics.codeFont(style),
+            .foregroundColor: style.codePlainColor,
+            .paragraphStyle: paragraph
+        ])
+        let config = UIImage.SymbolConfiguration(pointSize: 9, weight: .medium)
+        copyButton.setImage(UIImage(systemName: "doc.on.doc", withConfiguration: config), for: .normal)
+        copyButton.tintColor = .white.withAlphaComponent(0.5)
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = bounds.width, height = bounds.height
+        let top = langLabel.text?.isEmpty == false
+            ? ChatAttachmentMetrics.codeTopWithLanguage : ChatAttachmentMetrics.codeTopPlain
+        langLabel.frame = CGRect(x: 12, y: 8, width: max(0, width - 60), height: 16)
+        copyButton.frame = CGRect(x: width - 44, y: 0, width: 44, height: 44)
+        scrollView.frame = CGRect(x: 0, y: top, width: width,
+                                  height: max(0, height - top - ChatAttachmentMetrics.codeBottomPadding))
+        let fitting = codeView.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude,
+                                                   height: CGFloat.greatestFiniteMagnitude))
+        codeView.frame = CGRect(x: 0, y: 0, width: max(scrollView.bounds.width, fitting.width),
+                                height: fitting.height)
+        scrollView.contentSize = codeView.frame.size
+    }
+
+    @objc private func copyCode() {
+        UIPasteboard.general.string = code
+        let config = UIImage.SymbolConfiguration(pointSize: 9, weight: .medium)
+        copyButton.setImage(UIImage(systemName: "checkmark", withConfiguration: config), for: .normal)
+        copyButton.tintColor = .systemGreen
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self else { return }
+            self.copyButton.setImage(UIImage(systemName: "doc.on.doc", withConfiguration: config), for: .normal)
+            self.copyButton.tintColor = .white.withAlphaComponent(0.5)
+        }
+    }
+}
+
+// MARK: - 表格卡片
+
+private final class ChatTableBlockView: UIView, ChatAttachmentUpdating {
+    private let scrollView = UIScrollView()
+    private var currentKey = ""
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.cornerRadius = ChatAttachmentMetrics.tableCornerRadius
+        layer.borderWidth = 0.5
+        clipsToBounds = true
+        scrollView.showsHorizontalScrollIndicator = true
+        scrollView.showsVerticalScrollIndicator = false
+        addSubview(scrollView)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        layer.borderColor = UIColor.label.withAlphaComponent(0.25)
+            .resolvedColor(with: traitCollection).cgColor
+    }
+
+    func update(_ attachment: ChatBlockAttachment) {
+        guard case .table(let rows, _) = attachment.content else { return }
+        guard attachment.key != currentKey else { return }
+        currentKey = attachment.key
+        layer.borderColor = UIColor.label.withAlphaComponent(0.25)
+            .resolvedColor(with: traitCollection).cgColor
+        scrollView.subviews.forEach { $0.removeFromSuperview() }
+        let layout = ChatAttachmentMetrics.tableLayout(rows: rows, style: attachment.style,
+                                                       maxWidth: attachment.maxWidth)
+        let headFont = UIFont.systemFont(ofSize: attachment.style.bodyFont.pointSize, weight: .semibold)
+        var y: CGFloat = 0
+        for (rowIndex, row) in rows.enumerated() {
+            let rowHeight = rowIndex < layout.heights.count ? layout.heights[rowIndex] : ChatAttachmentMetrics.tableMinRowHeight
+            var x: CGFloat = 0
+            for (column, cell) in row.enumerated() {
+                let width = column < layout.widths.count ? layout.widths[column] : 80
+                let label = UILabel(frame: CGRect(x: x + ChatAttachmentMetrics.tableCellPaddingH, y: y,
+                                                  width: max(0, width - ChatAttachmentMetrics.tableCellPaddingH * 2),
+                                                  height: rowHeight))
+                label.font = rowIndex == 0 ? headFont : attachment.style.bodyFont
+                label.textColor = .label
+                label.numberOfLines = 0
+                label.text = cell
+                scrollView.addSubview(label)
+                if column > 0 {
+                    scrollView.addSubview(separator(CGRect(x: x - 0.25, y: y, width: 0.5, height: rowHeight)))
+                }
+                x += width
+            }
+            y += rowHeight
+            if rowIndex > 0 {
+                scrollView.addSubview(separator(CGRect(x: 0, y: y - 0.25, width: layout.total, height: 0.5)))
+            }
+        }
+        scrollView.contentSize = CGSize(width: layout.total, height: y)
+        setNeedsLayout()
+    }
+
+    private func separator(_ frame: CGRect) -> UIView {
+        let view = UIView(frame: frame)
+        view.backgroundColor = UIColor.label.withAlphaComponent(0.25)
+        return view
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        scrollView.frame = bounds
+    }
+}
+
+// MARK: - 图片 / 公式
+
+private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
+    private let imageView = UIImageView()
+    private let caption = UILabel()
+    private var currentKey = ""
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        imageView.contentMode = .scaleAspectFit
+        imageView.clipsToBounds = true
+        caption.font = .systemFont(ofSize: 12)
+        caption.textColor = .secondaryLabel
+        caption.textAlignment = .center
+        caption.numberOfLines = 2
+        addSubview(imageView)
+        addSubview(caption)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func update(_ attachment: ChatBlockAttachment) {
+        guard case .image(let source, let alt, _) = attachment.content else { return }
+        guard attachment.key != currentKey else { return }
+        currentKey = attachment.key
+        caption.text = alt.isEmpty ? source : alt
+        imageView.image = nil
+        if let url = URL(string: source), url.isFileURL,
+           let data = try? Data(contentsOf: url) {
+            imageView.image = UIImage(data: data)
+        }
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        imageView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - 24))
+        caption.frame = CGRect(x: 8, y: bounds.height - 24, width: max(0, bounds.width - 16), height: 20)
+    }
+}
+
+private final class ChatMathBlockView: UIView, ChatAttachmentUpdating {
+    private let imageView = UIImageView()
+    private var currentKey = ""
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        imageView.contentMode = .scaleAspectFit
+        backgroundColor = .clear
+        addSubview(imageView)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func update(_ attachment: ChatBlockAttachment) {
+        guard case .math(let latex, let display) = attachment.content else { return }
+        guard attachment.key != currentKey else { return }
+        currentKey = attachment.key
+        let fontSize = attachment.style.bodyFont.pointSize
+        let result = SwiftMathRenderer.render(latex: latex, displayMode: display, fontSize: fontSize)
+            ?? SwiftMathRenderer.renderFallback(latex: latex, displayMode: display, fontSize: fontSize)
+        imageView.image = result?.image
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        imageView.frame = bounds
+    }
+}

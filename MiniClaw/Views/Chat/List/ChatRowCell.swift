@@ -11,6 +11,8 @@ final class ChatRowCell: UICollectionViewCell {
 
     private let canvas = ChatRowCanvas()
     private let selectionHost = ChatSelectionTextView()
+    private let attachmentHost = UIView()
+    private let attachmentPresenter = ChatAttachmentPresenter()
     private let respondingRing = ChatRespondingRing()
     private let tap = UITapGestureRecognizer()
     private var renderedRow: Row?
@@ -24,6 +26,8 @@ final class ChatRowCell: UICollectionViewCell {
         contentView.addSubview(canvas)
         contentView.addSubview(selectionHost)
         contentView.addSubview(respondingRing)
+        // 附件视图在最上层：可点可滚，其余区域仍由透明选择宿主承接。
+        contentView.addSubview(attachmentHost)
         tap.addTarget(self, action: #selector(handleTap))
         tap.cancelsTouchesInView = false
         contentView.addGestureRecognizer(tap)
@@ -35,6 +39,7 @@ final class ChatRowCell: UICollectionViewCell {
         super.layoutSubviews()
         canvas.frame = contentView.bounds
         selectionHost.frame = selectionFrame(in: contentView.bounds)
+        attachmentHost.frame = contentView.bounds
         updateRespondingRing()
     }
 
@@ -54,7 +59,13 @@ final class ChatRowCell: UICollectionViewCell {
         if selectable, let attributed = layout?.attributedString {
             selectionHost.install(attributed: attributed)
         }
+        attachmentPresenter.sync(host: attachmentHost, layout: layout, rect: contentView.bounds)
         setNeedsLayout()
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        attachmentPresenter.clear()
     }
 
     /// 选中宿主的框与「绘制文字的起点」完全对齐（同一份常量，不另算一套）。
