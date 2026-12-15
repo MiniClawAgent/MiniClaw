@@ -12,8 +12,10 @@ struct ChatView: View {
     @State private var showTerminal = false
     @State private var showBrowser = false
     @State private var pendingAttachments: [InputAttachment] = []
-    @State private var showAttachmentPicker = false
+    @State private var attachmentSource: ChatAttachmentSource?
     @State private var attachmentNotice: String?
+    /// 输入栏实测高度：和键盘遮挡、配件带一起作为 inset 的输入。
+    @State private var inputBarHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
     @EnvironmentObject private var appState: AppState
 
     /// 排队队列的展示快照；配件带高度由同一组常量算，交给列表侧作为 inset 输入。
@@ -26,7 +28,6 @@ struct ChatView: View {
     private var bandHeight: CGFloat {
         let visibleQueueRows = min(queueItems.count, ChatLayoutMetrics.queueMaxVisibleRows)
         let accessoryCount = visibleQueueRows
-            + (pendingAttachments.isEmpty ? 0 : 1)
             + (attachmentNotice == nil ? 0 : 1)
         return CGFloat(accessoryCount)
             * (ChatLayoutMetrics.queueRowHeight + ChatLayoutMetrics.queueRowSpacing)
@@ -36,7 +37,8 @@ struct ChatView: View {
         ZStack {
             // 背景层铺满全屏（含顶栏与底部安全区），列表穿透、控制器与 cell 均透明。
             ThemeBackground(slot: .chat)
-            ChatListRepresentable(session: session, revision: revision, bandHeight: bandHeight)
+            ChatListRepresentable(session: session, revision: revision,
+                                  bandHeight: bandHeight, inputBarHeight: inputBarHeight)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
                 // 会话切换必须重建控制器（其 session 是不可变的），否则标题切了列表还是旧会话。
@@ -48,18 +50,17 @@ struct ChatView: View {
                 if let attachmentNotice {
                     ChatAttachmentNotice(text: attachmentNotice) { self.attachmentNotice = nil }
                 }
-                if !pendingAttachments.isEmpty {
-                    ChatAttachmentStrip(attachments: $pendingAttachments)
-                }
                 if !queueItems.isEmpty {
                     ChatQueueBand(items: queueItems, session: session)
                 }
-                ChatInputBar(text: $inputText, focus: $isInputFocused,
+                ChatInputBar(text: $inputText, attachments: $pendingAttachments,
+                             focus: $isInputFocused,
                              onDismissKeyboard: dismissKeyboard,
                              commands: slashCommands,
                              onSlashCommand: handleSlashCommand,
-                             onPickAttachments: { showAttachmentPicker = true },
-                             onSend: send)
+                             onPickAttachments: { attachmentSource = $0 },
+                             onSend: send,
+                             onHeightChange: { inputBarHeight = $0 })
             }
             .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
             .padding(.bottom, 8)
@@ -77,8 +78,8 @@ struct ChatView: View {
         .fullScreenCover(isPresented: $showTerminal) {
             TerminalView(initialSessionID: session.id, initialSessionTitle: session.title)
         }
-        .sheet(isPresented: $showAttachmentPicker) {
-            ChatAttachmentPicker { urls in
+        .fullScreenCover(item: $attachmentSource) { source in
+            ChatAttachmentPicker(source: source) { urls in
                 pendingAttachments.append(contentsOf:
                     ChatAttachmentStore.importFiles(urls, sessionID: session.id))
             }
@@ -283,6 +284,7 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
     let session: ChatSession
     let revision: Int
     let bandHeight: CGFloat
+    let inputBarHeight: CGFloat
 
     func makeUIViewController(context: Context) -> ChatListController {
         let controller = ChatListController(session: session, style: .current())
@@ -291,7 +293,7 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: ChatListController, context: Context) {
-        controller.setAccessoryBandHeight(bandHeight)
+        controller.setViewportInsets(bandHeight: bandHeight, inputBarHeight: inputBarHeight)
         guard revision != controller.lastRevision else { return }
         controller.lastRevision = revision
         controller.refresh(intent: .pinBottom)

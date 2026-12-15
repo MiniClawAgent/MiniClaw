@@ -2,44 +2,34 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// 附件三选项：系统选择器只回传临时 URL，落盘统一交给 ChatAttachmentStore。
+/// 附件来源：由「+」处的小菜单选择，然后才拉起对应的系统选择器（全屏，不是半屏 sheet）。
+enum ChatAttachmentSource: String, Identifiable {
+    case files, library, camera
+    var id: String { rawValue }
+}
+
+/// 单个来源的选择器：只回传临时 URL，落盘统一交给 ChatAttachmentStore。
 struct ChatAttachmentPicker: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var mode: Mode?
+    let source: ChatAttachmentSource
     let onPick: ([URL]) -> Void
 
-    private enum Mode: String, Identifiable {
-        case files, library, camera
-        var id: String { rawValue }
-    }
-
     var body: some View {
-        NavigationStack {
-            List {
-                Button(String(localized: "files")) { mode = .files }
-                Button(String(localized: "photo_library")) { mode = .library }
-                Button(String(localized: "take_photo")) { mode = .camera }
-                    .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
-            }
-            .navigationTitle(String(localized: "add_attachment"))
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(String(localized: "done")) { dismiss() }
-                }
-            }
-            .sheet(item: $mode) { mode in
-                switch mode {
-                case .files: DocumentPicker(onPick: handle)
-                case .library: ImagePicker(source: .photoLibrary, onPick: handle)
-                case .camera: ImagePicker(source: .camera, onPick: handle)
-                }
+        Group {
+            switch source {
+            case .files:
+                DocumentPicker(onPick: handle)
+            case .library:
+                ImagePicker(source: .photoLibrary, onPick: handle)
+            case .camera:
+                ImagePicker(source: .camera, onPick: handle)
             }
         }
+        .ignoresSafeArea()
     }
 
     private func handle(_ urls: [URL]) {
         if !urls.isEmpty { onPick(urls) }
-        mode = nil
         dismiss()
     }
 }
@@ -95,10 +85,10 @@ private struct ImagePicker: UIViewControllerRepresentable {
                 onPick([url])
             } else if let image = info[.originalImage] as? UIImage,
                       let data = image.jpegData(compressionQuality: 0.9) {
-                let url = FileManager.default.temporaryDirectory
+                let temp = FileManager.default.temporaryDirectory
                     .appendingPathComponent("\(UUID().uuidString).jpg")
-                try? data.write(to: url)
-                onPick([url])
+                try? data.write(to: temp)
+                onPick([temp])
             } else {
                 onPick([])
             }

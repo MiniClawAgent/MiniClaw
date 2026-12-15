@@ -1,35 +1,37 @@
 import SwiftUI
+import UIKit
 
-/// 最小输入栏：只负责取文字并提交，发送逻辑全部走 `ChatSendPipeline`。
-/// 焦点由外层 `@FocusState` 单一持有；下滑手势与点外面共用同一个收键盘入口。
+/// 输入栏：只负责取文字、展示附件缩略图、触发命令面板；发送/落盘/布局都不在这里。
+/// 高度由自身 GeometryReader 实测一次，同时喂给面板偏移与列表 inset（单一事实）。
 struct ChatInputBar: View {
     @Binding var text: String
+    @Binding var attachments: [InputAttachment]
     var focus: FocusState<Bool>.Binding
     let onDismissKeyboard: () -> Void
     /// 命令列表与选中回调由外层提供，输入栏只负责触发与展示。
     let commands: [SlashCommandItem]
     let onSlashCommand: (SlashCommandItem) -> Void
-    let onPickAttachments: () -> Void
+    /// 「+」处小菜单选中来源后，由外层全屏拉起对应选择器。
+    let onPickAttachments: (ChatAttachmentSource) -> Void
     /// 返回 true 才清空输入框：发送失败时文字必须留着。
     let onSend: (String) -> Bool
+    let onHeightChange: (CGFloat) -> Void
+
+    @State private var measuredHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
 
     var body: some View {
-        HStack(spacing: 6) {
-            Button(action: onPickAttachments) {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 34, height: 34)
-                    .background(Color(.secondarySystemBackground), in: Circle())
+        VStack(spacing: 8) {
+            if !attachments.isEmpty { attachmentRow }
+            HStack(alignment: .bottom, spacing: 6) {
+                plusMenu
+                TextField(String(localized: "type_a_message"), text: $text, axis: .vertical)
+                    .font(.body)
+                    .lineLimit(1...6)
+                    .submitLabel(.send)
+                    .focused(focus)
+                    .onSubmit(send)
+                sendButton
             }
-            .buttonStyle(.plain)
-            TextField(String(localized: "type_a_message"), text: $text)
-                .font(.body)
-                .lineLimit(1)
-                .submitLabel(.send)
-                .focused(focus)
-                .onSubmit(send)
-            sendButton
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -47,11 +49,113 @@ struct ChatInputBar: View {
                 SlashCommandOverlay(filter: slashFilter, commands: commands,
                                     onSelect: onSlashCommand)
                     .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
-                    .padding(.bottom, ChatLayoutMetrics.inputBarHeight + 8)
+                    .padding(.bottom, measuredHeight + 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.spring(duration: 0.3, bounce: 0.15), value: slashTriggerIndex != nil)
+        .background {
+            GeometryReader { geo in
+                Color.clear.preference(key: ChatInputBarHeightKey.self, value: geo.size.height)
+            }
+        }
+        .onPreferenceChange(ChatInputBarHeightKey.self) { height in
+            measuredHeight = height
+            onHeightChange(height)
+        }
+    }
+
+    private struct ChatInputBarHeightKey: PreferenceKey {
+        nonisolated(unsafe) static var defaultValue: CGFloat = ChatLayoutMetrics.inputBarHeight
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    }
+
+    /// 「+」就地弹小菜单，不占半屏。
+    private var plusMenu: some View {
+        Menu {
+            Button { onPickAttachments(.files) } label: {
+                Label(String(localized: "files"), systemImage: "doc")
+            }
+            Button { onPickAttachments(.library) } label: {
+                Label(String(localized: "photo_library"), systemImage: "photo")
+            }
+            Button { onPickAttachments(.camera) } label: {
+                Label(String(localized: "take_photo"), systemImage: "camera")
+            }
+            .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 34, height: 34)
+                .background(Color(.secondarySystemBackground), in: Circle())
+        }
+    }
+
+    /// 附件在输入框内以正方形缩略图占位：图片只显图，文件显名称+格式，右上角删除。
+    private var attachmentRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: ChatLayoutMetrics.queueRowSpacing) {
+                ForEach(attachments) { attachment in
+                    thumbnail(attachment)
+                }
+            }
+        }
+        .frame(height: ChatLayoutMetrics.attachmentThumbnailSize + 6)
+    }
+
+    private func thumbnail(_ attachment: InputAttachment) -> some View {
+        let side = ChatLayoutMetrics.attachmentThumbnailSize
+        return ZStack(alignment: .topTrailing) {
+            Group {
+                if attachment.kind == .image,
+                   let image = UIImage(contentsOfFile: attachment.url.path) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else if attachment.kind == .image {
+                    Image(systemName: attachment.kind.icon)
+                        .font(.system(size: 18))
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(spacing: 2) {
+                        Text(attachment.fileName)
+                            .font(.system(size: 9))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                        Text(attachment.url.pathExtension.uppercased())
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 3)
+                }
+            }
+            .frame(width: side, height: side)
+            .background(Color(.secondarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            Button {
+                ChatAttachmentStore.remove(attachment)
+                attachments.removeAll { $0.id == attachment.id }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(.red)
+                    .background(Circle().fill(Color(.systemBackground)))
+            }
+            .buttonStyle(.plain)
+            .offset(x: 5, y: -5)
+        }
+        .frame(width: side + 5, height: side + 5)
+    }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(trimmed.isEmpty ? Color(.quaternaryLabel) : Color(uiColor: ChatLayoutMetrics.accentColor))
+                .frame(width: 34, height: 34)
+                .background(Color(.secondarySystemBackground), in: Circle())
+        }
+        .disabled(trimmed.isEmpty)
     }
 
     /// 最后一个 "/" 之后没有空格即触发面板；任意位置输入 "/" 都开，删掉即关。
@@ -64,17 +168,6 @@ struct ChatInputBar: View {
     private var slashFilter: String {
         guard let index = slashTriggerIndex else { return "" }
         return String(text[text.index(after: index)...]).lowercased()
-    }
-
-    private var sendButton: some View {
-        Button(action: send) {
-            Image(systemName: "arrow.up")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(trimmed.isEmpty ? Color(.quaternaryLabel) : Color(uiColor: ChatLayoutMetrics.accentColor))
-                .frame(width: 34, height: 34)
-                .background(Color(.secondarySystemBackground), in: Circle())
-        }
-        .disabled(trimmed.isEmpty)
     }
 
     private var trimmed: String {

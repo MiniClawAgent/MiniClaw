@@ -14,6 +14,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private var keyboardMetrics: ChatKeyboardMetrics?
     /// 输入栏上方的配件带高度（排队气泡等），由 SwiftUI 侧显式传入。
     private var accessoryBandHeight: CGFloat = 0
+    /// 输入栏实测高度（多行文本/缩略图会变），同一入口传入。
+    private var barHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
     /// SwiftUI 侧发送代际；只用于避免重复刷新。
     var lastRevision: Int = 0
 
@@ -84,10 +86,13 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         rebuild(intent: intent)
     }
 
-    /// 配件带高度变化：只改 inset，不重建行表（唯一写点仍是 ChatScrollAuthority）。
-    func setAccessoryBandHeight(_ height: CGFloat) {
-        guard abs(height - accessoryBandHeight) > 0.5 else { return }
-        accessoryBandHeight = height
+    /// 底部几何变化：一次提交，只改 inset，不重建行表（唯一写点仍是 ChatScrollAuthority）。
+    func setViewportInsets(bandHeight: CGFloat, inputBarHeight: CGFloat) {
+        let changed = abs(bandHeight - accessoryBandHeight) > 0.5
+            || abs(inputBarHeight - barHeight) > 0.5
+        guard changed else { return }
+        accessoryBandHeight = bandHeight
+        barHeight = inputBarHeight
         applyInsets(intentForInsetChange())
     }
 
@@ -158,7 +163,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         return ChatScrollAuthority.Insets(
             top: view.safeAreaInsets.top,
             bottom: keyboard + safeContribution + accessoryBandHeight
-                + ChatLayoutMetrics.inputBarHeight + 8)
+                + barHeight + 8)
     }
 
     // MARK: - UICollectionViewDataSource

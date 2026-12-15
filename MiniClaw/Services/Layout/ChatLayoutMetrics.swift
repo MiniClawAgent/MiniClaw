@@ -31,6 +31,8 @@ enum ChatLayoutMetrics {
     static let headerRowHeight: CGFloat = 26
     /// 输入栏单行高度（悬浮条本身，不含外边距与安全区）。
     static let inputBarHeight: CGFloat = 53
+    /// 输入框内附件正方形缩略图边长。
+    static let attachmentThumbnailSize: CGFloat = 44
     /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。
     static let queueRowHeight: CGFloat = 36
     static let queueRowSpacing: CGFloat = 6
