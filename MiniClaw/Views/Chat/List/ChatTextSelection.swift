@@ -43,7 +43,16 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
             guard let original = value as? NSTextAttachment else { return }
             let blank = NSTextAttachment()
             blank.image = Self.transparentImage
-            blank.bounds = original.bounds
+            // ChatBlockAttachment 的尺寸来自 attachmentBounds 重写（bounds 恒零），
+            // 必须按同一口径取真实占位，否则选中宿主按 1×1 排版，命中区域全错。
+            if let block = original as? ChatBlockAttachment {
+                blank.bounds = block.attachmentBounds(
+                    for: nil,
+                    proposedLineFragment: CGRect(x: 0, y: 0, width: bounds.width, height: 0),
+                    glyphPosition: .zero, characterIndex: 0)
+            } else {
+                blank.bounds = original.bounds
+            }
             copy.addAttribute(.attachment, value: blank, range: r)
         }
         attributedText = copy

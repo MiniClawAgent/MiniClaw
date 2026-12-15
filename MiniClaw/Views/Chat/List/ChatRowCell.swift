@@ -40,6 +40,9 @@ final class ChatRowCell: UICollectionViewCell {
         canvas.frame = contentView.bounds
         selectionHost.frame = selectionFrame(in: contentView.bounds)
         attachmentHost.frame = contentView.bounds
+        // 复用换高后按新 bounds 重摆一次附件视图，避免沿用旧 rect。
+        attachmentPresenter.sync(host: attachmentHost, layout: renderedLayout,
+                                 rect: contentView.bounds)
         updateRespondingRing()
     }
 

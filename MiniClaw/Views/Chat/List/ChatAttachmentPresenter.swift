@@ -10,8 +10,9 @@ final class ChatAttachmentPresenter {
         guard let layout else { clear(); return }
         let items = layout.attachmentFrames(in: rect)
         var active = Set<String>()
-        for item in items {
-            let key = item.attachment.key
+        for (index, item) in items.enumerated() {
+            // 带出现序号：同一消息里两个内容相同的代码块不能撞 key（参考的 slot cache 同理）。
+            let key = "\(index):\(item.attachment.key)"
             active.insert(key)
             let view: UIView
             if let existing = views[key] {
