@@ -250,7 +250,10 @@ enum MarkdownAttributedString {
                                             sessionID: context.sessionID)
         let margins = ChatAttachmentMetrics.blockMargins(for: content, style: context.style)
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = context.style.bodyLineSpacing
+        // 块级 attachment 是单行段落：lineSpacing 会钻进行高让 usedRect 多出 4.125pt
+        // （400 → 404.125），视图 frame 被拉高、图片按 aspectFit 后上下多一层透明缝，
+        // 圆角就只剩被切过的上半段，看着曲率不对。参考实现这里也是默认 0。
+        paragraph.lineSpacing = 0
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.paragraphSpacingBefore = margins.top
         paragraph.paragraphSpacing = margins.bottom

@@ -253,7 +253,10 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
         super.init(frame: frame)
         imageView.contentMode = .scaleAspectFit
         imageView.clipsToBounds = true
-        imageView.layer.cornerRadius = 8
+        imageView.layer.cornerRadius = ChatAttachmentMetrics.mediaCornerRadius
+        // iOS 26 的 CALayer 默认 cornerCurve 是 .continuous（方圆形）；必须显式
+        // 设回 .circular，否则删掉 .continuous 赋值不会改变任何东西。
+        imageView.layer.cornerCurve = .circular
         imageView.backgroundColor = .clear
         caption.font = .systemFont(ofSize: 12)
         caption.textColor = .secondaryLabel
