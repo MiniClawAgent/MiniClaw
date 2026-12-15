@@ -46,7 +46,8 @@ final class ChatBlockAttachment: NSTextAttachment {
                                    proposedLineFragment lineFrag: CGRect,
                                    glyphPosition position: CGPoint,
                                    characterIndex charIndex: Int) -> CGRect {
-        let size = ChatAttachmentMetrics.size(for: content, style: style, maxWidth: maxWidth)
+        let size = ChatAttachmentMetrics.size(for: content, style: style, maxWidth: maxWidth,
+                                              sessionID: sessionID)
         let width = min(size.width, lineFrag.width > 0 ? lineFrag.width : size.width)
         // 块级：底边贴基线向上撑开；行内公式按 cap-height 中线对齐。
         let y: CGFloat

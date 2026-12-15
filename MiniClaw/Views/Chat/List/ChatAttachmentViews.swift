@@ -1,5 +1,6 @@
 import UIKit
 import MiniClawKit
+import SwiftUI
 
 /// 块级 attachment 的**唯一视图工厂**：按 ChatBlockAttachment 的数据造视图。
 /// 视图只读数据、不改表、不回报高度；frame 由 presenter 按 TextKit 的 boundingRect 给。
@@ -242,19 +243,29 @@ private final class ChatTableBlockView: UIView, ChatAttachmentUpdating, UIContex
 private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
     private let imageView = UIImageView()
     private let caption = UILabel()
+    private let playIcon = UIImageView()
     private var currentKey = ""
     private var source = ""
     private var sourceURL: URL?
+    private var isFileCard = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         imageView.contentMode = .scaleAspectFit
         imageView.clipsToBounds = true
+        imageView.layer.cornerRadius = 8
+        imageView.backgroundColor = .clear
         caption.font = .systemFont(ofSize: 12)
         caption.textColor = .secondaryLabel
         caption.textAlignment = .center
         caption.numberOfLines = 2
+        playIcon.image = UIImage(
+            systemName: "play.circle.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 44, weight: .regular))
+        playIcon.tintColor = .white.withAlphaComponent(0.9)
+        playIcon.contentMode = .center
         addSubview(imageView)
+        addSubview(playIcon)
         addSubview(caption)
         let tap = UITapGestureRecognizer(target: self, action: #selector(openSource))
         addGestureRecognizer(tap)
@@ -267,49 +278,97 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
         guard attachment.key != currentKey else { return }
         currentKey = attachment.key
         self.source = source
-        caption.text = alt.isEmpty ? source : alt
-        guard ChatAttachmentMetrics.isImageSource(source) else {
-            imageView.image = nil
-            sourceURL = nil
-            caption.text = "📎 " + (alt.isEmpty ? (source as NSString).lastPathComponent : alt)
-            backgroundColor = .secondarySystemBackground
-            layer.cornerRadius = 8
+        sourceURL = nil
+        caption.isHidden = true
+        playIcon.isHidden = true
+        imageView.isHidden = false
+        imageView.accessibilityLabel = alt.isEmpty ? nil : alt
+
+        let kind = ChatAttachmentMetrics.mediaKind(source)
+        if kind == .image || kind == .video {
+            isFileCard = false
+            backgroundColor = .clear
+            layer.cornerRadius = 0
+            let url = ChatImageLoader.url(for: source, sessionID: attachment.sessionID)
+            sourceURL = url
+            let key = currentKey
+            if kind == .video {
+                imageView.backgroundColor = .black
+                playIcon.isHidden = false
+                imageView.image = url.flatMap { ChatImageLoader.cachedVideoThumbnail($0) }
+                if let url {
+                    ChatImageLoader.loadVideoThumbnail(url) { [weak self] image in
+                        guard let self, self.currentKey == key else { return }
+                        if let image { self.imageView.image = image }
+                    }
+                }
+            } else {
+                imageView.backgroundColor = .clear
+                imageView.image = url.flatMap { ChatImageLoader.cached($0) }
+                if let url {
+                    ChatImageLoader.load(url) { [weak self] image in
+                        guard let self, self.currentKey == key else { return }
+                        self.imageView.image = image
+                    }
+                }
+            }
             setNeedsLayout()
             return
         }
-        backgroundColor = .clear
-        layer.cornerRadius = 0
-        // miniclaw://workspace/… 必须按当前会话解析成磁盘文件（不能只认 http/file）。
-        let url = ChatImageLoader.url(for: source, sessionID: attachment.sessionID)
-        sourceURL = url
-        if alt.isEmpty { caption.text = url?.lastPathComponent ?? source }
-        imageView.image = url.flatMap { ChatImageLoader.cached($0) }
-        let key = currentKey
-        if let url {
-            ChatImageLoader.load(url) { [weak self] image in
-                guard let self, self.currentKey == key else { return }
-                self.imageView.image = image
-            }
-        }
+
+        isFileCard = true
+        imageView.image = nil
+        imageView.isHidden = true
+        caption.isHidden = false
+        caption.text = "📎 " + (alt.isEmpty ? (source as NSString).lastPathComponent : alt)
+        backgroundColor = .secondarySystemBackground
+        layer.cornerRadius = 8
+        sourceURL = ChatImageLoader.url(for: source, sessionID: attachment.sessionID)
         setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if bounds.height <= ChatAttachmentMetrics.fileCardHeight + 4 {
-            imageView.isHidden = true
+        if isFileCard {
             caption.frame = CGRect(x: 10, y: 0, width: max(0, bounds.width - 20), height: bounds.height)
         } else {
-            imageView.isHidden = false
-            imageView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - 24))
-            caption.frame = CGRect(x: 8, y: bounds.height - 24, width: max(0, bounds.width - 16), height: 20)
+            imageView.frame = bounds
+            playIcon.frame = bounds
+            caption.frame = .zero
         }
     }
 
     @objc private func openSource() {
-        guard let url = sourceURL, let scheme = url.scheme,
-              scheme == "http" || scheme == "https" else { return }
-        UIApplication.shared.open(url)
+        guard let url = sourceURL else { return }
+        if url.isFileURL {
+            ChatAttachmentPreview.present(url, from: self)
+        } else if let scheme = url.scheme, scheme == "http" || scheme == "https" {
+            UIApplication.shared.open(url)
+        }
+    }
+}
+
+/// 会话内附件点击 → 复用全应用统一的 FilePreviewView（图片/视频/音频/PDF/文本同一入口）。
+@MainActor
+private enum ChatAttachmentPreview {
+    static func present(_ url: URL, from view: UIView) {
+        guard let host = topViewController(from: view) else { return }
+        let preview = UIHostingController(rootView: FilePreviewView(fileURL: url))
+        preview.modalPresentationStyle = .fullScreen
+        host.present(preview, animated: true)
+    }
+
+    private static func topViewController(from view: UIView) -> UIViewController? {
+        var responder: UIResponder? = view
+        while let current = responder {
+            if let controller = current as? UIViewController {
+                var top = controller
+                while let presented = top.presentedViewController { top = presented }
+                return top
+            }
+            responder = current.next
+        }
+        return nil
     }
 }
 

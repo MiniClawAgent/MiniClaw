@@ -1,10 +1,14 @@
 import UIKit
 import ImageIO
+import AVFoundation
 
 /// 图片 attachment 的**唯一加载器**：源地址解析 + 内存缓存 + 降采样解码，异步产出后交给视图刷新。
 /// 不改 attachment 尺寸/高度权威，只负责「视图里显示什么」。
 enum ChatImageLoader {
     nonisolated(unsafe) private static let cache = NSCache<NSString, UIImage>()
+    nonisolated(unsafe) private static let pixelSizes = NSCache<NSString, NSValue>()
+    nonisolated(unsafe) private static let videoSizes = NSCache<NSString, NSValue>()
+    nonisolated(unsafe) private static let videoThumbnails = NSCache<NSString, UIImage>()
     private static let maxPixel: CGFloat = 2048
 
     /// Markdown 图片源 → 实际可读 URL 的**唯一解析入口**。
@@ -83,6 +87,68 @@ enum ChatImageLoader {
             return try? Data(contentsOf: url)  // 后台线程同步取，避免回调生命周期
         }
         return nil
+    }
+
+    // MARK: - 尺寸探测（只读文件头，不解码像素）
+
+    /// 图片像素尺寸；按 EXIF 方向校正。远端源（http）不走这条，避免测量时等网络。
+    static func pixelSize(for url: URL) -> CGSize? {
+        let key = url.path as NSString
+        if let hit = pixelSizes.object(forKey: key) { return hit.cgSizeValue }
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, options),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
+              let width = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let height = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              width > 0, height > 0 else { return nil }
+        var size = CGSize(width: width, height: height)
+        if let orientation = (props[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value,
+           (5...8).contains(orientation) {
+            size = CGSize(width: height, height: width)
+        }
+        pixelSizes.setObject(NSValue(cgSize: size), forKey: key)
+        return size
+    }
+
+    /// 视频显示尺寸（naturalSize 应用 preferredTransform，竖拍视频方向也正确）。
+    static func videoPixelSize(for url: URL) -> CGSize? {
+        let key = url.path as NSString
+        if let hit = videoSizes.object(forKey: key) { return hit.cgSizeValue }
+        let asset = AVURLAsset(url: url)
+        guard let track = asset.tracks(withMediaType: .video).first else { return nil }
+        let rect = CGRect(origin: .zero, size: track.naturalSize).applying(track.preferredTransform)
+        let size = CGSize(width: abs(rect.width), height: abs(rect.height))
+        guard size.width > 0, size.height > 0 else { return nil }
+        videoSizes.setObject(NSValue(cgSize: size), forKey: key)
+        return size
+    }
+
+    static func cachedVideoThumbnail(_ url: URL) -> UIImage? {
+        videoThumbnails.object(forKey: url.absoluteString as NSString)
+    }
+
+    /// 视频首帧缩略图（AVAssetImageGenerator，异步）；点击后统一进 FilePreviewView 播放。
+    static func loadVideoThumbnail(_ url: URL,
+                                   completion: @escaping @Sendable (UIImage?) -> Void) {
+        if let hit = videoThumbnails.object(forKey: url.absoluteString as NSString) {
+            completion(hit)
+            return
+        }
+        Task.detached(priority: .userInitiated) {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 800, height: 800)
+            var image: UIImage?
+            if let result = try? await generator.image(at: .zero) {
+                image = UIImage(cgImage: result.image)
+            }
+            await MainActor.run {
+                if let image {
+                    videoThumbnails.setObject(image, forKey: url.absoluteString as NSString)
+                }
+                completion(image)
+            }
+        }
     }
 
     /// ImageIO 降采样：避免大图按原尺寸解码吃掉内存。

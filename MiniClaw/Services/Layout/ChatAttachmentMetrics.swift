@@ -24,13 +24,16 @@ enum ChatAttachmentMetrics {
     static let tableMinRowHeight: CGFloat = 36
 
     static let imageMaxWidth: CGFloat = 400
+    /// 会话内图片/视频的统一展示框：原始尺寸超过这个框就等比缩进来，不放大。
+    static let mediaMaxHeight: CGFloat = 400
     static let imagePlaceholderHeight: CGFloat = 200
 
     nonisolated(unsafe) private static let cache = NSCache<NSString, NSValue>()
 
     static func size(for content: ChatBlockAttachment.Content, style: ChatTextStyle,
-                     maxWidth: CGFloat) -> CGSize {
-        let key = cacheKey(content, style: style, maxWidth: maxWidth) as NSString
+                     maxWidth: CGFloat, sessionID: UUID? = nil) -> CGSize {
+        let key = cacheKey(content, style: style, maxWidth: maxWidth,
+                           sessionID: sessionID) as NSString
         if let cached = cache.object(forKey: key) { return cached.cgSizeValue }
         let value: CGSize
         switch content {
@@ -38,9 +41,9 @@ enum ChatAttachmentMetrics {
             value = codeSize(code: code, quoteDepth: depth, style: style, maxWidth: maxWidth)
         case .table(let rows, _, _):
             value = tableSize(rows: rows, style: style, maxWidth: maxWidth)
-        case .image(let source, _, _):
-            value = CGSize(width: min(imageMaxWidth, maxWidth),
-                           height: isImageSource(source) ? imagePlaceholderHeight : fileCardHeight)
+        case .image(let source, _, let depth):
+            value = mediaSize(source: source, quoteDepth: depth, maxWidth: maxWidth,
+                              sessionID: sessionID)
         case .math(let latex, let display):
             value = mathSize(latex: latex, display: display, style: style, maxWidth: maxWidth)
         case .rule:
@@ -48,6 +51,27 @@ enum ChatAttachmentMetrics {
         }
         cache.setObject(NSValue(cgSize: value), forKey: key)
         return value
+    }
+
+    /// 图片/视频用同一个容器口径：按原始像素尺寸等比缩进
+    /// min(可用宽, 400) × 400 的框；小图不放大；读不到尺寸/远端源退回 200pt 占位。
+    private static func mediaSize(source: String, quoteDepth: Int, maxWidth: CGFloat,
+                                  sessionID: UUID?) -> CGSize {
+        let kind = mediaKind(source)
+        if kind == .image || kind == .video {
+            if let url = ChatImageLoader.url(for: source, sessionID: sessionID), url.isFileURL,
+               let pixel = kind == .image
+                   ? ChatImageLoader.pixelSize(for: url)
+                   : ChatImageLoader.videoPixelSize(for: url),
+               pixel.width > 0, pixel.height > 0 {
+                let boxWidth = min(imageMaxWidth, maxWidth)
+                let scale = min(1, boxWidth / pixel.width, mediaMaxHeight / pixel.height)
+                return CGSize(width: max(1, floor(pixel.width * scale)),
+                              height: max(1, floor(pixel.height * scale)))
+            }
+            return CGSize(width: min(imageMaxWidth, maxWidth), height: imagePlaceholderHeight)
+        }
+        return CGSize(width: min(imageMaxWidth, maxWidth), height: fileCardHeight)
     }
 
     /// 块级 attachment 的段前/段后间距，对齐参考 RenderedBlock 的 margin 口径：
@@ -145,18 +169,15 @@ enum ChatAttachmentMetrics {
                       height: ceil(result.size.height * scale))
     }
 
-    static func isImageSource(_ source: String) -> Bool {
-        let ext = (source as NSString).pathExtension.lowercased()
-        return ext.isEmpty || imageExtensions.contains(ext)
+    /// 媒体种类沿用现有 FilePreviewView 的 `MediaType.classify` 单一事实来源。
+    static func mediaKind(_ source: String) -> MediaType? {
+        MediaType.classify(url: source)
     }
-
-    private static let imageExtensions: Set<String> = [
-        "png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "svg", "heic"
-    ]
     static let fileCardHeight: CGFloat = 40
 
     private static func cacheKey(_ content: ChatBlockAttachment.Content,
-                                 style: ChatTextStyle, maxWidth: CGFloat) -> String {
+                                 style: ChatTextStyle, maxWidth: CGFloat,
+                                 sessionID: UUID?) -> String {
         let base: String
         switch content {
         case .code(let code, let language, let depth):
@@ -165,7 +186,7 @@ enum ChatAttachmentMetrics {
             let columns = alignments.map { String($0.rawValue) }.joined(separator: ",")
             base = "t:\(depth):\(columns):\(rows.flatMap { $0.map(\.string) }.joined(separator: "|"))"
         case .image(let source, let alt, let depth):
-            base = "i:\(depth):\(source):\(alt)"
+            base = "i:\(depth):\(sessionID?.uuidString ?? "-"):\(source):\(alt)"
         case .math(let latex, let display):
             base = "m:\(display):\(latex)"
         case .rule:
