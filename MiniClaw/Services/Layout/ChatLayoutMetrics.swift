@@ -29,8 +29,10 @@ enum ChatLayoutMetrics {
     static let statusRowHeight: CGFloat = 24
     /// 每条助手消息的 ✨ 身份头行高（旧 UI 实测约 26pt）。
     static let headerRowHeight: CGFloat = 26
-    /// 输入栏单行高度（悬浮条本身，不含外边距与安全区）。
-    static let inputBarHeight: CGFloat = 53
+    /// 输入胶囊单行高度（参考形态：胶囊 + 外侧圆按钮），实测高度另由 ChatInputBar 回传。
+    static let inputBarHeight: CGFloat = 46
+    static let inputBarCornerRadius: CGFloat = 22
+    static let inputBarButtonSize: CGFloat = 36
     /// 输入框内附件正方形缩略图边长。
     static let attachmentThumbnailSize: CGFloat = 44
     /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。

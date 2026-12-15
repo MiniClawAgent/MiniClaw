@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 输入栏：只负责取文字、展示附件缩略图、触发命令面板；发送/落盘/布局都不在这里。
+/// 输入栏：胶囊 + 外侧圆按钮，形态参考液态玻璃风格；只负责取文字、展示附件缩略图、触发命令面板。
 /// 高度由自身 GeometryReader 实测一次，同时喂给面板偏移与列表 inset（单一事实）。
 struct ChatInputBar: View {
     @Binding var text: String
@@ -20,26 +20,9 @@ struct ChatInputBar: View {
     @State private var measuredHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
 
     var body: some View {
-        VStack(spacing: 8) {
-            if !attachments.isEmpty { attachmentRow }
-            HStack(alignment: .bottom, spacing: 6) {
-                plusMenu
-                TextField(String(localized: "type_a_message"), text: $text, axis: .vertical)
-                    .font(.body)
-                    .lineLimit(1...6)
-                    .submitLabel(.send)
-                    .focused(focus)
-                    .onSubmit(send)
-                sendButton
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(minHeight: ChatLayoutMetrics.inputBarHeight)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        HStack(alignment: .bottom, spacing: 8) {
+            ChatGlass.apply(pill, cornerRadius: ChatLayoutMetrics.inputBarCornerRadius)
+            plusMenu
         }
         .gesture(DragGesture(minimumDistance: 20).onEnded { value in
             if value.translation.height > 40 { onDismissKeyboard() }
@@ -70,7 +53,26 @@ struct ChatInputBar: View {
         static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
     }
 
-    /// 「+」就地弹小菜单，不占半屏。
+    /// 输入胶囊：附件缩略图 + 多行文本 + 发送键，整体随内容向上扩宽。
+    private var pill: some View {
+        VStack(spacing: 8) {
+            if !attachments.isEmpty { attachmentRow }
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField(String(localized: "type_a_message"), text: $text, axis: .vertical)
+                    .font(.body)
+                    .lineLimit(1...6)
+                    .submitLabel(.send)
+                    .focused(focus)
+                    .onSubmit(send)
+                sendButton
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: ChatLayoutMetrics.inputBarHeight)
+    }
+
+    /// 「+」就地弹小菜单，不占半屏；圆按钮与胶囊共用同一个玻璃样式来源。
     private var plusMenu: some View {
         Menu {
             Button { onPickAttachments(.files) } label: {
@@ -84,11 +86,13 @@ struct ChatInputBar: View {
             }
             .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
         } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 34, height: 34)
-                .background(Color(.secondarySystemBackground), in: Circle())
+            ChatGlass.apply(
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: ChatLayoutMetrics.inputBarButtonSize,
+                           height: ChatLayoutMetrics.inputBarButtonSize),
+                cornerRadius: ChatLayoutMetrics.inputBarButtonSize / 2)
         }
     }
 
@@ -150,9 +154,9 @@ struct ChatInputBar: View {
     private var sendButton: some View {
         Button(action: send) {
             Image(systemName: "arrow.up")
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(trimmed.isEmpty ? Color(.quaternaryLabel) : Color(uiColor: ChatLayoutMetrics.accentColor))
-                .frame(width: 34, height: 34)
+                .frame(width: 30, height: 30)
                 .background(Color(.secondarySystemBackground), in: Circle())
         }
         .disabled(trimmed.isEmpty)
