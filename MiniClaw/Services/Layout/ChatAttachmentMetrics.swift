@@ -68,8 +68,11 @@ enum ChatAttachmentMetrics {
                pixel.width > 0, pixel.height > 0 {
                 let boxWidth = min(imageMaxWidth, maxWidth)
                 let scale = min(1, boxWidth / pixel.width, mediaMaxHeight / pixel.height)
-                return CGSize(width: max(1, floor(pixel.width * scale)),
-                              height: max(1, floor(pixel.height * scale)))
+                // 不能 floor：687×1000 缩到 274×400 会把宽度从 274.8 砍成 274，
+                // 容器宽高比和图片差 0.4%，aspectFit 就在上下留出约 0.6pt 的透明缝，
+                // 圆角看起来又被削掉一截。按比例取精确值，容器和图片同比例。
+                return CGSize(width: max(1, pixel.width * scale),
+                              height: max(1, pixel.height * scale))
             }
             return CGSize(width: min(imageMaxWidth, maxWidth), height: imagePlaceholderHeight)
         }
