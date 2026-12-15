@@ -208,34 +208,59 @@ enum MarkdownAttributedString {
     /// 表格整块交给子视图（列宽/边框/横滚/单元格由视图负责）。
     private static func appendTable(_ node: Node, into out: NSMutableAttributedString,
                                     context: Context, traits: Traits) {
-        let rows = tableRows(node, context: context, traits: traits)
+        let alignments = tableAlignments(node)
+        let rows = tableRows(node, alignments: alignments, context: context, traits: traits)
         guard !rows.isEmpty else {
             appendChildren(node, into: out, context: context, traits: traits)
             return
         }
-        appendBlock(.table(rows: rows, quoteDepth: traits.quoteDepth),
+        appendBlock(.table(rows: rows, alignments: alignments, quoteDepth: traits.quoteDepth),
                     into: out, context: context, traits: traits)
     }
 
-    /// 块级 attachment 的唯一写入点：前后留空行，占位字符带同一份风格。
+    /// cmark-gfm 的分隔行（`:---` / `:---:` / `---:`）决定每列段落对齐；缺省列按左对齐。
+    private static func tableAlignments(_ node: Node) -> [NSTextAlignment] {
+        let columns = Int(cmark_gfm_extensions_get_table_columns(node))
+        guard columns > 0, let bytes = cmark_gfm_extensions_get_table_alignments(node) else {
+            return []
+        }
+        return (0..<columns).map { column in
+            switch bytes[column] {
+            case UInt8(ascii: "c"): return .center
+            case UInt8(ascii: "r"): return .right
+            default: return .left
+            }
+        }
+    }
+
+    /// 块级 attachment 的唯一写入点：段前/段后间距写进该段的 paragraphSpacing，
+    /// 由 TextKit 统一按「上一段段后 vs 本段段前取大」结算（与参考 RenderedBlock 同口径）。
+    /// 不再额外塞空段落——那会凭空多出一整行的高度。
     private static func appendBlock(_ content: ChatBlockAttachment.Content,
                                     into out: NSMutableAttributedString,
                                     context: Context, traits: Traits) {
         let attachment = ChatBlockAttachment(content: content, style: context.style,
                                             maxWidth: context.width)
+        let margins = ChatAttachmentMetrics.blockMargins(for: content, style: context.style)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = context.style.bodyLineSpacing
         paragraph.lineBreakMode = .byWordWrapping
-        appendText("\n", into: out, context: context, traits: traits)
-        out.append(NSAttributedString(string: "\u{FFFC}", attributes: [
+        paragraph.paragraphSpacingBefore = margins.top
+        paragraph.paragraphSpacing = margins.bottom
+        var attributes: [NSAttributedString.Key: Any] = [
             .attachment: attachment,
             .font: context.style.bodyFont,
             .paragraphStyle: paragraph
-        ]))
-        appendText("\n", into: out, context: context, traits: traits)
+        ]
+        if traits.quoteDepth > 0 {
+            attributes[.chatQuoteDepth] = NSNumber(value: traits.quoteDepth)
+        }
+        out.append(NSAttributedString(string: "\u{FFFC}", attributes: attributes))
+        attributes.removeValue(forKey: .attachment)
+        out.append(NSAttributedString(string: "\n", attributes: attributes))
     }
 
-    private static func tableRows(_ node: Node, context: Context,
+    private static func tableRows(_ node: Node, alignments: [NSTextAlignment], context: Context,
                                   traits: Traits) -> [[NSAttributedString]] {
         var rows: [[NSAttributedString]] = []
         var row = cmark_node_first_child(node)
@@ -243,15 +268,21 @@ enum MarkdownAttributedString {
         while let current = row {
             var cells: [NSAttributedString] = []
             var cell = cmark_node_first_child(current)
+            var columnIndex = 0
             while let c = cell {
                 var t = traits
                 if rowIndex == 0 {
                     t.font = .systemFont(ofSize: context.style.bodyFont.pointSize, weight: .semibold)
                 }
+                // 对齐走段落属性这条唯一路径；单元格和参考一样用默认行距（不继承正文行距/段距）。
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.alignment = columnIndex < alignments.count ? alignments[columnIndex] : .left
+                t.paragraph = paragraph
                 let rendered = NSMutableAttributedString()
                 appendInlineChildren(c, into: rendered, context: context, traits: t)
                 cells.append(rendered)
                 cell = cmark_node_next(c)
+                columnIndex += 1
             }
             if !cells.isEmpty { rows.append(cells) }
             rowIndex += 1
@@ -332,10 +363,11 @@ enum MarkdownAttributedString {
     private static func appendCodeBlock(_ node: Node, into out: NSMutableAttributedString,
                                         context: Context, traits: Traits) {
         let info = cmark_node_get_fence_info(node).map { String(cString: $0) } ?? ""
-        let language = info.split(separator: " ").first.map(String.init)
+        let language = info.split(separator: " ").first.map(String.init) ?? ""
         let code = literal(of: node)
         let trimmed = code.hasSuffix("\n") ? String(code.dropLast()) : code
-        appendBlock(.code(code: trimmed, language: language, quoteDepth: traits.quoteDepth),
+        appendBlock(.code(code: trimmed, language: language.isEmpty ? "text" : language,
+                          quoteDepth: traits.quoteDepth),
                     into: out, context: context, traits: traits)
     }
     /// 文本字面量里可能夹着公式占位符；切段后逐段写属性或插入公式 attachment。

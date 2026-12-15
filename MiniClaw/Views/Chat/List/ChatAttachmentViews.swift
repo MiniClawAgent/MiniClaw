@@ -57,6 +57,7 @@ private final class ChatCodeBlockView: UIView, ChatAttachmentUpdating {
     private let scrollView = UIScrollView()
     private let codeView = UITextView()
     private let copyButton = UIButton(type: .system)
+    private let headerDivider = UIView()
     private var currentKey = ""
     private var code = ""
 
@@ -76,6 +77,7 @@ private final class ChatCodeBlockView: UIView, ChatAttachmentUpdating {
         scrollView.addSubview(codeView)
         addSubview(scrollView)
         addSubview(langLabel)
+        addSubview(headerDivider)
         copyButton.addTarget(self, action: #selector(copyCode), for: .touchUpInside)
         addSubview(copyButton)
     }
@@ -91,6 +93,7 @@ private final class ChatCodeBlockView: UIView, ChatAttachmentUpdating {
         backgroundColor = style.codeBackground
         langLabel.font = .systemFont(ofSize: 11, weight: .medium)
         langLabel.textColor = .white.withAlphaComponent(0.4)
+        headerDivider.backgroundColor = .white.withAlphaComponent(0.12)
         langLabel.text = (language ?? "text").lowercased()
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = ChatAttachmentMetrics.codeLineSpacing
@@ -109,10 +112,13 @@ private final class ChatCodeBlockView: UIView, ChatAttachmentUpdating {
     override func layoutSubviews() {
         super.layoutSubviews()
         let width = bounds.width, height = bounds.height
-        let top = langLabel.text?.isEmpty == false
-            ? ChatAttachmentMetrics.codeTopWithLanguage : ChatAttachmentMetrics.codeTopPlain
-        langLabel.frame = CGRect(x: 12, y: 8, width: max(0, width - 60), height: 16)
-        copyButton.frame = CGRect(x: width - 44, y: 0, width: 44, height: 44)
+        let header = ChatAttachmentMetrics.codeHeaderHeight
+        langLabel.frame = CGRect(x: 12, y: 0, width: max(0, width - 60), height: header)
+        copyButton.frame = CGRect(x: width - ChatAttachmentMetrics.codeCopyButtonSize, y: 0,
+                                  width: ChatAttachmentMetrics.codeCopyButtonSize, height: header)
+        headerDivider.frame = CGRect(x: 0, y: header, width: width,
+                                     height: ChatAttachmentMetrics.codeHeaderDividerHeight)
+        let top = ChatAttachmentMetrics.codeTopWithLanguage
         scrollView.frame = CGRect(x: 0, y: top, width: width,
                                   height: max(0, height - top - ChatAttachmentMetrics.codeBottomPadding))
         let fitting = codeView.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude,
@@ -162,7 +168,7 @@ private final class ChatTableBlockView: UIView, ChatAttachmentUpdating, UIContex
     }
 
     func update(_ attachment: ChatBlockAttachment) {
-        guard case .table(let rows, _) = attachment.content else { return }
+        guard case .table(let rows, _, _) = attachment.content else { return }
         guard attachment.key != currentKey else { return }
         currentKey = attachment.key
         self.rows = rows
@@ -177,11 +183,15 @@ private final class ChatTableBlockView: UIView, ChatAttachmentUpdating, UIContex
             var x: CGFloat = 0
             for (column, cell) in row.enumerated() {
                 let width = column < layout.widths.count ? layout.widths[column] : 80
-                let label = UILabel(frame: CGRect(x: x + ChatAttachmentMetrics.tableCellPaddingH, y: y,
-                                                  width: max(0, width - ChatAttachmentMetrics.tableCellPaddingH * 2),
-                                                  height: rowHeight))
+                let labelWidth = max(0, width - ChatAttachmentMetrics.tableCellPaddingH * 2)
+                let label = UILabel()
                 label.numberOfLines = 0
                 label.attributedText = cell
+                let textHeight = ceil(label.sizeThatFits(
+                    CGSize(width: labelWidth, height: .greatestFiniteMagnitude)).height)
+                label.frame = CGRect(x: x + ChatAttachmentMetrics.tableCellPaddingH,
+                                     y: y + (rowHeight - textHeight) / 2,
+                                     width: labelWidth, height: textHeight)
                 scrollView.addSubview(label)
                 if column > 0 {
                     scrollView.addSubview(separator(CGRect(x: x - 0.25, y: y, width: 0.5, height: rowHeight)))
@@ -189,7 +199,7 @@ private final class ChatTableBlockView: UIView, ChatAttachmentUpdating, UIContex
                 x += width
             }
             y += rowHeight
-            if rowIndex > 0 {
+            if rowIndex < rows.count - 1 {
                 scrollView.addSubview(separator(CGRect(x: 0, y: y - 0.25, width: layout.total, height: 0.5)))
             }
         }

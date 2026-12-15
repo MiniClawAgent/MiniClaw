@@ -5,8 +5,14 @@ import MiniClawKit
 /// 高度仍只由 TextKit 那一次排版计入 usedRect，这里只回答「占多大」，不改表、不写 offset。
 enum ChatAttachmentMetrics {
     static let codeCornerRadius: CGFloat = 8
-    static let codeTopWithLanguage: CGFloat = 28
-    static let codeTopPlain: CGFloat = 12
+    /// 顶部「语言 + 复制按钮」独立一行：行高就是复制按钮的 44pt 命中区，
+    /// 下面用细分隔线 + 内容上留白把它与代码正文彻底隔开。
+    static let codeCopyButtonSize: CGFloat = 44
+    static let codeHeaderHeight: CGFloat = codeCopyButtonSize
+    static let codeHeaderDividerHeight: CGFloat = 0.5
+    static let codeContentTopPadding: CGFloat = 10
+    static let codeTopWithLanguage: CGFloat =
+        codeHeaderHeight + codeHeaderDividerHeight + codeContentTopPadding
     static let codeBottomPadding: CGFloat = 12
     static let codeMaxHeight: CGFloat = 400
     static let codeLineSpacing: CGFloat = 4
@@ -27,10 +33,9 @@ enum ChatAttachmentMetrics {
         if let cached = cache.object(forKey: key) { return cached.cgSizeValue }
         let value: CGSize
         switch content {
-        case .code(let code, let language, let depth):
-            value = codeSize(code: code, language: language, quoteDepth: depth,
-                             style: style, maxWidth: maxWidth)
-        case .table(let rows, _):
+        case .code(let code, _, let depth):
+            value = codeSize(code: code, quoteDepth: depth, style: style, maxWidth: maxWidth)
+        case .table(let rows, _, _):
             value = tableSize(rows: rows, style: style, maxWidth: maxWidth)
         case .image(let source, _, _):
             value = CGSize(width: min(imageMaxWidth, maxWidth),
@@ -38,10 +43,30 @@ enum ChatAttachmentMetrics {
         case .math(let latex, let display):
             value = mathSize(latex: latex, display: display, style: style, maxWidth: maxWidth)
         case .rule:
-            value = CGSize(width: maxWidth, height: 33) // 1pt 线 + 上下各 16pt
+            value = CGSize(width: maxWidth, height: 1)
         }
         cache.setObject(NSValue(cgSize: value), forKey: key)
         return value
+    }
+
+    /// 块级 attachment 的段前/段后间距，对齐参考 RenderedBlock 的 margin 口径：
+    /// 代码 6/4，表格 baseFont×0.6，分隔线 16/16，图片按普通段落（0/12），
+    /// 公式块沿用正文字距。段间由 TextKit 对相邻两者的 margin 取大。
+    static func blockMargins(for content: ChatBlockAttachment.Content,
+                             style: ChatTextStyle) -> (top: CGFloat, bottom: CGFloat) {
+        switch content {
+        case .code:
+            return (6, 4)
+        case .table:
+            let margin = style.bodyFont.pointSize * 0.6
+            return (margin, margin)
+        case .image:
+            return (0, ChatLayoutMetrics.paragraphSpacing)
+        case .math(_, let display):
+            return display ? (style.bodyLineSpacing, style.bodyLineSpacing) : (0, 0)
+        case .rule:
+            return (16, 16)
+        }
     }
 
     static func codeFont(_ style: ChatTextStyle) -> UIFont {
@@ -91,9 +116,9 @@ enum ChatAttachmentMetrics {
         return (widths, heights, sum)
     }
 
-    private static func codeSize(code: String, language: String?, quoteDepth: Int,
+    private static func codeSize(code: String, quoteDepth: Int,
                                  style: ChatTextStyle, maxWidth: CGFloat) -> CGSize {
-        let top = language?.isEmpty == false ? codeTopWithLanguage : codeTopPlain
+        let top = codeTopWithLanguage
         let limit = codeMaxHeight - top - codeBottomPadding
         let content = min(TextKitLayout.measureCodeHeight(code, style: style), limit)
         let width = max(1, maxWidth - CGFloat(quoteDepth) * ChatLayoutMetrics.quoteIndentPerLevel)
@@ -135,8 +160,9 @@ enum ChatAttachmentMetrics {
         switch content {
         case .code(let code, let language, let depth):
             base = "c:\(depth):\(language ?? ""):\(code)"
-        case .table(let rows, let depth):
-            base = "t:\(depth):\(rows.flatMap { $0.map(\.string) }.joined(separator: "|"))"
+        case .table(let rows, let alignments, let depth):
+            let columns = alignments.map { String($0.rawValue) }.joined(separator: ",")
+            base = "t:\(depth):\(columns):\(rows.flatMap { $0.map(\.string) }.joined(separator: "|"))"
         case .image(let source, let alt, let depth):
             base = "i:\(depth):\(source):\(alt)"
         case .math(let latex, let display):

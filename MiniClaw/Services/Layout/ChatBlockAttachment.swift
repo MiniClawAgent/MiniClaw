@@ -6,7 +6,7 @@ import UIKit
 final class ChatBlockAttachment: NSTextAttachment {
     enum Content {
         case code(code: String, language: String?, quoteDepth: Int)
-        case table(rows: [[NSAttributedString]], quoteDepth: Int)
+        case table(rows: [[NSAttributedString]], alignments: [NSTextAlignment], quoteDepth: Int)
         case image(source: String, alt: String, quoteDepth: Int)
         case math(latex: String, display: Bool)
         case rule
@@ -22,7 +22,7 @@ final class ChatBlockAttachment: NSTextAttachment {
     /// 引用内块级内容的左缩进（3pt 竖线 + 10pt 内边距，每层 13pt）。
     var quoteDepth: Int {
         switch content {
-        case .code(_, _, let depth), .table(_, let depth), .image(_, _, let depth): return depth
+        case .code(_, _, let depth), .table(_, _, let depth), .image(_, _, let depth): return depth
         case .math, .rule: return 0
         }
     }
@@ -59,8 +59,9 @@ final class ChatBlockAttachment: NSTextAttachment {
         switch content {
         case .code(let code, let language, let depth):
             return "code:\(depth):\(language ?? ""):\(code)"
-        case .table(let rows, let depth):
-            return "table:\(depth):\(rows.flatMap { $0.map(\.string) }.joined(separator: "|"))"
+        case .table(let rows, let alignments, let depth):
+            let columns = alignments.map { String($0.rawValue) }.joined(separator: ",")
+            return "table:\(depth):\(columns):\(rows.flatMap { $0.map(\.string) }.joined(separator: "|"))"
         case .image(let source, let alt, let depth):
             return "image:\(depth):\(source):\(alt)"
         case .math(let latex, let display):
