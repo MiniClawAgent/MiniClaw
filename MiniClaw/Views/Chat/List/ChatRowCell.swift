@@ -11,6 +11,7 @@ final class ChatRowCell: UICollectionViewCell {
 
     private let canvas = ChatRowCanvas()
     private let selectionHost = ChatSelectionTextView()
+    private let respondingRing = ChatRespondingRing()
     private let tap = UITapGestureRecognizer()
     private var renderedRow: Row?
     private var renderedLayout: TextKitLayout?
@@ -22,6 +23,7 @@ final class ChatRowCell: UICollectionViewCell {
         super.init(frame: frame)
         contentView.addSubview(canvas)
         contentView.addSubview(selectionHost)
+        contentView.addSubview(respondingRing)
         tap.addTarget(self, action: #selector(handleTap))
         tap.cancelsTouchesInView = false
         contentView.addGestureRecognizer(tap)
@@ -33,6 +35,7 @@ final class ChatRowCell: UICollectionViewCell {
         super.layoutSubviews()
         canvas.frame = contentView.bounds
         selectionHost.frame = selectionFrame(in: contentView.bounds)
+        updateRespondingRing()
     }
 
     @objc private func handleTap() {
@@ -44,6 +47,7 @@ final class ChatRowCell: UICollectionViewCell {
         renderedRow = row
         renderedLayout = layout
         canvas.render(row: row, layout: layout, style: style)
+        updateRespondingRing()
         let selectable = row.kind == .assistantText || row.kind == .userText
         tap.isEnabled = !selectable
         selectionHost.isHidden = !selectable
@@ -69,6 +73,22 @@ final class ChatRowCell: UICollectionViewCell {
         default:
             return .zero
         }
+    }
+
+    /// 旋转环只在回复中状态行出现；位置与 drawStatus 的图标框同规则。
+    private func updateRespondingRing() {
+        let responding: Bool
+        if case .status(let status)? = renderedRow?.kind,
+           case .responding = status.state { responding = true } else { responding = false }
+        respondingRing.isHidden = !responding
+        guard responding else {
+            respondingRing.stop()
+            return
+        }
+        let side: CGFloat = 14
+        respondingRing.frame = CGRect(x: 0, y: (contentView.bounds.height - side) / 2,
+                                      width: side, height: side)
+        respondingRing.start()
     }
 }
 
@@ -283,7 +303,9 @@ private final class ChatRowCanvas: UIView {
             color = .systemRed
         }
 
-        if let image = UIImage(systemName: symbolName,
+        // 回复中改为旋转缺口环（动画层），其余状态仍由本函数画静态图标。
+        let animated = if case .responding = status.state { true } else { false }
+        if !animated, let image = UIImage(systemName: symbolName,
                                withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)) {
             image.withTintColor(color, renderingMode: .alwaysOriginal)
                 .draw(in: CGRect(x: 0, y: (rect.height - 14) / 2, width: 14, height: 14))
