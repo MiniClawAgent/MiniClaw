@@ -3,7 +3,8 @@ import UIKit
 /// 行文本 → NSAttributedString 的**唯一构造点**。
 /// 助手正文走 cmark-gfm，用户气泡保持纯文本；测量与绘制都只消费它的产物。
 enum RowTextBuilder {
-    static func build(markdown: String, style: ChatTextStyle, role: RowRole) -> NSAttributedString {
+    static func build(markdown: String, style: ChatTextStyle, role: RowRole,
+                      width: CGFloat) -> NSAttributedString {
         if role == .user {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = style.bodyLineSpacing
@@ -13,7 +14,7 @@ enum RowTextBuilder {
                 .paragraphStyle: paragraph
             ])
         }
-        return MarkdownAttributedString.make(markdown, style: style)
+        return MarkdownAttributedString.make(markdown, style: style, width: width)
     }
 }
 
@@ -28,14 +29,22 @@ final class TextKitLayout {
     let usedWidth: CGFloat
 
     private let storage: NSTextStorage
-    private let manager: NSLayoutManager
+    private let manager: ChatTextLayoutManager
     private let container: NSTextContainer
 
     init(markdown: String, width: CGFloat, style: ChatTextStyle, role: RowRole) {
-        let attributed = RowTextBuilder.build(markdown: markdown, style: style, role: role)
+        let attributed = RowTextBuilder.build(markdown: markdown, style: style,
+                                             role: role, width: width)
         let storage = NSTextStorage(attributedString: attributed)
-        let manager = NSLayoutManager()
+        let manager = ChatTextLayoutManager()
         manager.allowsNonContiguousLayout = false
+        manager.cornerRadius = style.codeCornerRadius
+        manager.decorationBackground = { decoration in
+            switch decoration {
+            case .inlineCode: return style.inlineCodeBackground
+            case .codeBlock: return style.codeBackground
+            }
+        }
         let container = NSTextContainer(size: CGSize(width: max(1, width),
                                                     height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0

@@ -5,8 +5,8 @@ import cmark_gfm_extensions
 
 /// cmark-gfm → NSAttributedString 的**唯一实现**。
 ///
-/// 纯函数：只吃「markdown 原文 + 风格」，不读视图、不落缓存、不产生高度。
-/// 测量与绘制都消费它的产物，所以排版只有一次口径。
+/// 纯函数：只吃「markdown 原文 + 风格 + 排版宽度」，不读视图、不落缓存、不产生高度。
+/// 公式先由 MarkdownMath 抽出，解析后还原成 NSTextAttachment；测量与绘制共用这份产物。
 enum MarkdownAttributedString {
     private typealias Node = UnsafeMutablePointer<cmark_node>
 
@@ -18,14 +18,29 @@ enum MarkdownAttributedString {
         var underline = false
         var strikethrough = false
         var background: UIColor?
+        var decoration: ChatDecoration?
     }
 
-    static func make(_ markdown: String, style: ChatTextStyle) -> NSAttributedString {
+    /// 一次构造的上下文：风格、排版宽度、抽出的公式表，沿节点遍历传递（同一引用）。
+    private final class Context {
+        let style: ChatTextStyle
+        let width: CGFloat
+        let math: MarkdownMath.Extraction
+        init(style: ChatTextStyle, width: CGFloat, math: MarkdownMath.Extraction) {
+            self.style = style
+            self.width = width
+            self.math = math
+        }
+    }
+
+    static func make(_ markdown: String, style: ChatTextStyle, width: CGFloat) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = style.bodyLineSpacing
         paragraph.lineBreakMode = .byWordWrapping
         let base = Traits(font: style.bodyFont, color: style.assistantTextColor,
                           paragraph: paragraph)
+        let context = Context(style: style, width: width,
+                              math: MarkdownMath.extract(from: markdown))
 
         cmark_gfm_core_extensions_ensure_registered()
         let parser = cmark_parser_new(CMARK_OPT_DEFAULT | CMARK_OPT_STRIKETHROUGH_DOUBLE_TILDE)
@@ -35,12 +50,13 @@ enum MarkdownAttributedString {
                 cmark_parser_attach_syntax_extension(parser, ext)
             }
         }
-        cmark_parser_feed(parser, markdown, markdown.utf8.count)
+        let source = context.math.markdown
+        cmark_parser_feed(parser, source, source.utf8.count)
         guard let document = cmark_parser_finish(parser) else { return NSAttributedString() }
         defer { cmark_node_free(document) }
 
         let out = NSMutableAttributedString()
-        append(document, into: out, style: style, traits: base)
+        append(document, into: out, context: context, traits: base)
         trimTrailingNewlines(out)
         return out
     }
@@ -48,88 +64,161 @@ enum MarkdownAttributedString {
     // MARK: - 节点遍历
 
     private static func append(_ node: Node?, into out: NSMutableAttributedString,
-                               style: ChatTextStyle, traits: Traits) {
+                               context: Context, traits: Traits) {
         guard let node else { return }
         switch type(of: node) {
         case "text", "code", "html_inline", "html_block":
             var t = traits
             if type(of: node) == "code" {
-                t.font = style.codeFont
-                t.color = .systemOrange
-                t.background = UIColor(white: 0.23, alpha: 1)
+                t.font = context.style.codeFont
+                t.color = context.style.inlineCodeColor
+                t.background = context.style.inlineCodeBackground
+                t.decoration = .inlineCode
             }
-            appendText(literal(of: node), into: out, traits: t)
+            appendText(literal(of: node), into: out, context: context, traits: t)
         case "code_block":
-            var t = traits
-            t.font = style.codeFont
-            t.color = UIColor(red: 0.55, green: 0.95, blue: 0.55, alpha: 1)
-            t.background = UIColor(white: 0.15, alpha: 1)
-            appendText(literal(of: node), into: out, traits: t)
-            appendText("\n", into: out, traits: traits)
+            appendCodeBlock(node, into: out, context: context, traits: traits)
         case "softbreak":
-            appendText(" ", into: out, traits: traits)
+            appendText(" ", into: out, context: context, traits: traits)
         case "linebreak":
-            appendText("\n", into: out, traits: traits)
+            appendText("\n", into: out, context: context, traits: traits)
         case "emph":
             var t = traits
             t.font = withTraits(traits.font, .traitItalic)
-            appendChildren(node, into: out, style: style, traits: t)
+            appendChildren(node, into: out, context: context, traits: t)
         case "strong":
             var t = traits
             t.font = withTraits(traits.font, .traitBold)
-            appendChildren(node, into: out, style: style, traits: t)
+            appendChildren(node, into: out, context: context, traits: t)
         case "strikethrough":
             var t = traits
             t.strikethrough = true
-            appendChildren(node, into: out, style: style, traits: t)
+            appendChildren(node, into: out, context: context, traits: t)
         case "link", "image":
             var t = traits
             let url = url(of: node)
             if type(of: node) == "link" {
                 t.link = url
-                t.color = style.linkColor
+                t.color = context.style.linkColor
                 t.underline = true
-                appendChildren(node, into: out, style: style, traits: t)
+                appendChildren(node, into: out, context: context, traits: t)
             } else {
-                appendText("📃 " + (url ?? ""), into: out, traits: t)
+                appendText("📃 " + (url ?? ""), into: out, context: context, traits: t)
             }
         case "heading":
             var t = traits
-            t.font = headingFont(level: Int(cmark_node_get_heading_level(node)), style: style)
-            appendChildren(node, into: out, style: style, traits: t)
-            appendText("\n\n", into: out, traits: traits)
+            t.font = headingFont(level: Int(cmark_node_get_heading_level(node)), style: context.style)
+            appendChildren(node, into: out, context: context, traits: t)
+            appendText("\n\n", into: out, context: context, traits: traits)
         case "paragraph", "table_cell":
-            appendChildren(node, into: out, style: style, traits: traits)
-            if type(of: node) == "paragraph" { appendText("\n\n", into: out, traits: traits) }
-        case "item":
-            appendText("• ", into: out, traits: traits)
-            appendChildren(node, into: out, style: style, traits: traits)
-        case "list", "table_row", "table":
-            appendChildren(node, into: out, style: style, traits: traits)
-            if type(of: node) == "table_row" { appendText("\n", into: out, traits: traits) }
+            appendChildren(node, into: out, context: context, traits: traits)
+            if type(of: node) == "paragraph" {
+                appendText("\n\n", into: out, context: context, traits: traits)
+            }
+        case "item", "tasklist":
+            appendText(listPrefix(node), into: out, context: context, traits: traits)
+            appendChildren(node, into: out, context: context, traits: traits)
+        case "list", "table_row", "table_header", "table":
+            appendChildren(node, into: out, context: context, traits: traits)
+            if type(of: node) == "table_row" || type(of: node) == "table_header" {
+                appendText("\n", into: out, context: context, traits: traits)
+            }
         case "block_quote":
             var t = traits
             t.color = .secondaryLabel
-            appendChildren(node, into: out, style: style, traits: t)
+            appendChildren(node, into: out, context: context, traits: t)
         case "thematic_break":
-            appendText("───\n\n", into: out, traits: traits)
+            appendText("───\n\n", into: out, context: context, traits: traits)
         default:
-            appendChildren(node, into: out, style: style, traits: traits)
+            appendChildren(node, into: out, context: context, traits: traits)
         }
     }
 
     private static func appendChildren(_ node: Node, into out: NSMutableAttributedString,
-                                       style: ChatTextStyle, traits: Traits) {
+                                        context: Context, traits: Traits) {
         var child = cmark_node_first_child(node)
         while let current = child {
-            append(current, into: out, style: style, traits: traits)
+            append(current, into: out, context: context, traits: traits)
             child = cmark_node_next(current)
         }
     }
 
+    /// 列表项前缀：无序按深度给圆点，有序给真实编号，任务列表给勾选框。
+    private static func listPrefix(_ node: Node) -> String {
+        if type(of: node) == "tasklist" {
+            return cmark_gfm_extensions_get_tasklist_item_checked(node) ? "☑ " : "☐ "
+        }
+        guard let parent = cmark_node_parent(node),
+              cmark_node_get_list_type(parent) == CMARK_ORDERED_LIST else { return "• " }
+        var index = 0
+        var cursor: Node? = node
+        while let previous = cursor.flatMap({ cmark_node_previous($0) }) {
+            index += 1
+            cursor = previous
+        }
+        return "\(Int(cmark_node_get_list_start(parent)) + index). "
+    }
+
     // MARK: - 属性与取值
 
-    private static func appendText(_ text: String, into out: NSMutableAttributedString, traits: Traits) {
+    /// 代码块：语言标签 + 逐 token 着色，整块挂 .codeBlock 装饰（背景由排版器画）。
+    private static func appendCodeBlock(_ node: Node, into out: NSMutableAttributedString,
+                                        context: Context, traits: Traits) {
+        var t = traits
+        t.font = context.style.codeFont
+        t.color = context.style.codePlainColor
+        t.background = context.style.codeBackground
+        let info = cmark_node_get_fence_info(node).map { String(cString: $0) } ?? ""
+        let language = info.split(separator: " ").first.map(String.init)
+        t.decoration = .codeBlock(language: language)
+
+        let code = literal(of: node)
+        let trimmed = code.hasSuffix("\n") ? String(code.dropLast()) : code
+        if let language, !language.isEmpty {
+            var label = traits
+            label.font = .systemFont(ofSize: 11, weight: .medium)
+            label.color = .secondaryLabel
+            label.decoration = t.decoration
+            label.background = t.background
+            appendPlain(language.lowercased() + "\n", into: out, traits: label)
+        }
+        for segment in CodeSyntax.highlight(trimmed, language: language, style: context.style) {
+            var piece = t
+            piece.color = segment.color
+            appendPlain(segment.text, into: out, traits: piece)
+        }
+        appendText("\n", into: out, context: context, traits: traits)
+    }
+    /// 文本字面量里可能夹着公式占位符；切段后逐段写属性或插入公式 attachment。
+    private static func appendText(_ text: String, into out: NSMutableAttributedString,
+                                   context: Context, traits: Traits) {
+        guard !text.isEmpty else { return }
+        var cursor = text.startIndex
+        while let hit = text[cursor...].range(of: MarkdownMath.tokenPrefix) {
+            appendPlain(String(text[cursor..<hit.lowerBound]), into: out, traits: traits)
+            var j = hit.upperBound
+            while j < text.endIndex, text[j].isNumber { j = text.index(after: j) }
+            guard j < text.endIndex, text[j] == MarkdownMath.tokenSuffix,
+                  let index = Int(text[hit.upperBound..<j]),
+                  index < context.math.formulas.count else {
+                appendPlain(String(text[hit.lowerBound..<j]), into: out, traits: traits)
+                cursor = j
+                continue
+            }
+            let formula = context.math.formulas[index]
+            if let art = MarkdownMath.attributed(for: formula, style: context.style,
+                                                 maxWidth: context.width) {
+                out.append(art)
+            } else {
+                appendPlain(formula.latex, into: out, traits: traits)
+            }
+            cursor = text.index(after: j)
+        }
+        appendPlain(String(text[cursor...]), into: out, traits: traits)
+    }
+
+    private static func appendPlain(_ text: String, into out: NSMutableAttributedString,
+                                    traits: Traits) {
         guard !text.isEmpty else { return }
         var attributes: [NSAttributedString.Key: Any] = [
             .font: traits.font,
@@ -140,6 +229,9 @@ enum MarkdownAttributedString {
         if traits.underline { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         if traits.strikethrough { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         if let background = traits.background { attributes[.backgroundColor] = background }
+        if let decoration = traits.decoration {
+            attributes[.chatDecoration] = ChatDecoration.Box(decoration)
+        }
         out.append(NSAttributedString(string: text, attributes: attributes))
     }
 

@@ -33,8 +33,21 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
         let range = NSRange(location: 0, length: copy.length)
         copy.addAttribute(.foregroundColor, value: UIColor.clear, range: range)
         copy.removeAttribute(.backgroundColor, range: range)
+        // 图片/公式 attachment 不受前景色影响：换成同尺寸的透明附件，
+        // 保持排版与命中区域一致，但不会把图再画一遍。
+        copy.enumerateAttribute(.attachment, in: range, options: []) { value, r, _ in
+            guard let original = value as? NSTextAttachment else { return }
+            let blank = NSTextAttachment()
+            blank.image = Self.transparentImage
+            blank.bounds = original.bounds
+            copy.addAttribute(.attachment, value: blank, range: r)
+        }
         attributedText = copy
     }
+
+    private static let transparentImage: UIImage = {
+        UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }
+    }()
 
     private var selectedText: String? {
         guard let range = selectedTextRange, !range.isEmpty else { return nil }
