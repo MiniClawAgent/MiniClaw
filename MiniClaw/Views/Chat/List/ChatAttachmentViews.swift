@@ -12,6 +12,7 @@ enum ChatAttachmentViews {
         case .table: view = ChatTableBlockView()
         case .image: view = ChatImageBlockView()
         case .math: view = ChatMathBlockView()
+        case .rule: view = ChatRuleBlockView()
         }
         view.update(attachment)
         return view
@@ -25,6 +26,28 @@ enum ChatAttachmentViews {
 @MainActor
 protocol ChatAttachmentUpdating: AnyObject {
     func update(_ attachment: ChatBlockAttachment)
+}
+
+// MARK: - 分隔线
+
+private final class ChatRuleBlockView: UIView, ChatAttachmentUpdating {
+    private let line = UIView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        line.backgroundColor = UIColor.secondaryLabel.withAlphaComponent(0.3)
+        addSubview(line)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func update(_ attachment: ChatBlockAttachment) {}
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        line.frame = CGRect(x: 0, y: (bounds.height - 1) / 2, width: bounds.width, height: 1)
+    }
 }
 
 // MARK: - 代码块卡片

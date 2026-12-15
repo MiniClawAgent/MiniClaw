@@ -39,6 +39,8 @@ enum ChatLayoutMetrics {
     static let quoteIndentPerLevel: CGFloat = 13
     static let quoteBarWidth: CGFloat = 3
     static let quoteBarColor = UIColor.systemOrange.withAlphaComponent(0.5)
+    /// 列表每层悬挂缩进（参考实现 24pt）。
+    static let listIndentPerLevel: CGFloat = 24
     /// 输入框内附件正方形缩略图边长。
     static let attachmentThumbnailSize: CGFloat = 44
     /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。

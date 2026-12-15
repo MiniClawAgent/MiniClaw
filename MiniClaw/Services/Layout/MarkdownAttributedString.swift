@@ -20,6 +20,7 @@ enum MarkdownAttributedString {
         var background: UIColor?
         var inlineCode = false
         var quoteDepth = 0
+        var listDepth = 0
     }
 
     /// 一次构造的上下文：风格、排版宽度、抽出的公式表，沿节点遍历传递（同一引用）。
@@ -27,10 +28,13 @@ enum MarkdownAttributedString {
         let style: ChatTextStyle
         let width: CGFloat
         let math: MarkdownMath.Extraction
-        init(style: ChatTextStyle, width: CGFloat, math: MarkdownMath.Extraction) {
+        let source: String
+        init(style: ChatTextStyle, width: CGFloat, math: MarkdownMath.Extraction,
+             source: String) {
             self.style = style
             self.width = width
             self.math = math
+            self.source = source
         }
     }
 
@@ -40,8 +44,10 @@ enum MarkdownAttributedString {
         paragraph.lineBreakMode = .byWordWrapping
         let base = Traits(font: style.bodyFont, color: style.assistantTextColor,
                           paragraph: paragraph)
-        let context = Context(style: style, width: width,
-                              math: MarkdownMath.extract(from: markdown))
+        // 先抽公式占位符，再跑预处理链：ZWSP 等改写只作用于正文，不会插进 LaTeX。
+        let math = MarkdownMath.extract(from: markdown)
+        let context = Context(style: style, width: width, math: math,
+                              source: MarkdownPrep.prepare(math.markdown))
 
         cmark_gfm_core_extensions_ensure_registered()
         let parser = cmark_parser_new(CMARK_OPT_DEFAULT | CMARK_OPT_STRIKETHROUGH_DOUBLE_TILDE)
@@ -51,8 +57,7 @@ enum MarkdownAttributedString {
                 cmark_parser_attach_syntax_extension(parser, ext)
             }
         }
-        let source = context.math.markdown
-        cmark_parser_feed(parser, source, source.utf8.count)
+        cmark_parser_feed(parser, context.source, context.source.utf8.count)
         guard let document = cmark_parser_finish(parser) else { return NSAttributedString() }
         defer { cmark_node_free(document) }
 
@@ -78,7 +83,8 @@ enum MarkdownAttributedString {
             }
             // 左右发丝空格撑开药丸（参考实现），不改变文字内容。
             let text = type(of: node) == "code"
-                ? "\u{200A}\(literal(of: node))\u{200A}" : literal(of: node)
+                ? "\u{200A}\(breakableInlineCode(literal(of: node)))\u{200A}"
+                : literal(of: node)
             appendText(text, into: out, context: context, traits: t)
         case "code_block":
             appendCodeBlock(node, into: out, context: context, traits: traits)
@@ -122,22 +128,25 @@ enum MarkdownAttributedString {
                 appendText("\n\n", into: out, context: context, traits: traits)
             }
         case "item", "tasklist":
-            appendText(listPrefix(node), into: out, context: context, traits: traits)
+            appendText(listPrefix(node, depth: traits.listDepth),
+                       into: out, context: context, traits: traits)
             appendChildren(node, into: out, context: context, traits: traits)
         case "table":
             appendTable(node, into: out, context: context, traits: traits)
-        case "list", "table_row", "table_header":
+        case "list":
+            var t = traits
+            t.listDepth = listNesting(of: node)
+            appendChildren(node, into: out, context: context, traits: t)
+        case "table_row", "table_header":
             appendChildren(node, into: out, context: context, traits: traits)
-            if type(of: node) == "table_row" || type(of: node) == "table_header" {
-                appendText("\n", into: out, context: context, traits: traits)
-            }
+            appendText("\n", into: out, context: context, traits: traits)
         case "block_quote":
             var t = traits
             t.color = .secondaryLabel
             t.quoteDepth += 1
             appendChildren(node, into: out, context: context, traits: t)
         case "thematic_break":
-            appendText("───\n\n", into: out, context: context, traits: traits)
+            appendBlock(.rule, into: out, context: context, traits: traits)
         default:
             appendChildren(node, into: out, context: context, traits: traits)
         }
@@ -152,13 +161,27 @@ enum MarkdownAttributedString {
         }
     }
 
-    /// 列表项前缀：无序按深度给圆点，有序给真实编号，任务列表给勾选框。
-    private static func listPrefix(_ node: Node) -> String {
+    /// 列表嵌套深度：从根数到该 list 的父链，depth0 列表返回 0。
+    private static func listNesting(of node: Node) -> Int {
+        var count = 0
+        var current: Node? = node
+        while let c = current {
+            if type(of: c) == "list" { count += 1 }
+            current = cmark_node_parent(c)
+        }
+        return max(0, count - 1)
+    }
+
+    /// 列表项前缀：无序按深度给 •/◦/▪，有序给真实编号，任务列表给勾选框。
+    private static func listPrefix(_ node: Node, depth: Int) -> String {
         if type(of: node) == "tasklist" {
             return cmark_gfm_extensions_get_tasklist_item_checked(node) ? "☑ " : "☐ "
         }
         guard let parent = cmark_node_parent(node),
-              cmark_node_get_list_type(parent) == CMARK_ORDERED_LIST else { return "• " }
+              cmark_node_get_list_type(parent) == CMARK_ORDERED_LIST else {
+            let bullets = ["• ", "◦ ", "▪ "]
+            return bullets[min(depth, bullets.count - 1)]
+        }
         var index = 0
         var cursor: Node? = node
         while let previous = cursor.flatMap({ cmark_node_previous($0) }) {
@@ -166,6 +189,16 @@ enum MarkdownAttributedString {
             cursor = previous
         }
         return "\(Int(cmark_node_get_list_start(parent)) + index). "
+    }
+
+    /// 行内代码长 token 在 / _ - . 后可断行（U+200B 不可见），避免窄屏药丸包住半行空白。
+    private static func breakableInlineCode(_ text: String) -> String {
+        var out = ""
+        for ch in text {
+            out.append(ch)
+            if "/_-.".contains(ch) { out.append("\u{200B}") }
+        }
+        return out
     }
 
     // MARK: - 属性与取值
@@ -288,12 +321,15 @@ enum MarkdownAttributedString {
         if traits.inlineCode { attributes[.chatDecoration] = ChatDecoration.rawValue as NSString }
         if traits.quoteDepth > 0 {
             attributes[.chatQuoteDepth] = NSNumber(value: traits.quoteDepth)
-            // 引用每层缩进 13pt：竖线 3 + 文字内边距 10，与竖线 x=13*d+1 同规则。
+        }
+        // 引用 13pt/层 + 列表 24pt/层，列表项续行再悬挂 24pt（与参考实现同规则）。
+        let indent = CGFloat(traits.quoteDepth) * ChatLayoutMetrics.quoteIndentPerLevel
+            + CGFloat(traits.listDepth) * ChatLayoutMetrics.listIndentPerLevel
+        if indent > 0 || traits.listDepth > 0 {
             let indented = NSMutableParagraphStyle()
             indented.setParagraphStyle(traits.paragraph)
-            let indent = CGFloat(traits.quoteDepth) * ChatLayoutMetrics.quoteIndentPerLevel
-            indented.headIndent = indent
             indented.firstLineHeadIndent = indent
+            indented.headIndent = indent + (traits.listDepth > 0 ? ChatLayoutMetrics.listIndentPerLevel : 0)
             attributes[.paragraphStyle] = indented
         }
         out.append(NSAttributedString(string: text, attributes: attributes))

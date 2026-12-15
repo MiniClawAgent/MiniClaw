@@ -36,6 +36,8 @@ enum ChatAttachmentMetrics {
             value = CGSize(width: min(imageMaxWidth, maxWidth), height: imagePlaceholderHeight)
         case .math(let latex, let display):
             value = mathSize(latex: latex, display: display, style: style, maxWidth: maxWidth)
+        case .rule:
+            value = CGSize(width: maxWidth, height: 33) // 1pt 线 + 上下各 16pt
         }
         cache.setObject(NSValue(cgSize: value), forKey: key)
         return value
@@ -129,6 +131,8 @@ enum ChatAttachmentMetrics {
             base = "i:\(depth):\(source):\(alt)"
         case .math(let latex, let display):
             base = "m:\(display):\(latex)"
+        case .rule:
+            base = "r"
         }
         return "\(Int(style.bodyFont.pointSize)):\(Int(maxWidth)):\(base)"
     }

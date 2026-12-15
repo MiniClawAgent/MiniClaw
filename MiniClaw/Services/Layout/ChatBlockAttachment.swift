@@ -9,6 +9,7 @@ final class ChatBlockAttachment: NSTextAttachment {
         case table(rows: [[String]], quoteDepth: Int)
         case image(source: String, alt: String, quoteDepth: Int)
         case math(latex: String, display: Bool)
+        case rule
     }
 
     let content: Content
@@ -22,7 +23,7 @@ final class ChatBlockAttachment: NSTextAttachment {
     var quoteDepth: Int {
         switch content {
         case .code(_, _, let depth), .table(_, let depth), .image(_, _, let depth): return depth
-        case .math: return 0
+        case .math, .rule: return 0
         }
     }
 
@@ -64,6 +65,8 @@ final class ChatBlockAttachment: NSTextAttachment {
             return "image:\(depth):\(source):\(alt)"
         case .math(let latex, let display):
             return "math:\(display ? "D" : "I"):\(latex)"
+        case .rule:
+            return "rule"
         }
     }
 
