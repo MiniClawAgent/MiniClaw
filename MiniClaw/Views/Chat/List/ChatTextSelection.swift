@@ -15,6 +15,9 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
         isScrollEnabled = false
         backgroundColor = .clear
         tintColor = ChatLayoutMetrics.accentColor
+        // 链接文字只由 ChatRowCanvas 画一次；宿主不得用系统 linkTextAttributes 再画，
+        // 否则两套排版对长 URL 换行点不同会叠字。
+        linkTextAttributes = [:]
         textContainerInset = UIEdgeInsets(top: ChatLayoutMetrics.textVerticalInset,
                                           left: 0, bottom: ChatLayoutMetrics.textVerticalInset, right: 0)
         if let container = textContainer {
@@ -33,6 +36,7 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
         let range = NSRange(location: 0, length: copy.length)
         copy.addAttribute(.foregroundColor, value: UIColor.clear, range: range)
         copy.removeAttribute(.backgroundColor, range: range)
+        copy.removeAttribute(.link, range: range)
         // 图片/公式 attachment 不受前景色影响：换成同尺寸的透明附件，
         // 保持排版与命中区域一致，但不会把图再画一遍。
         copy.enumerateAttribute(.attachment, in: range, options: []) { value, r, _ in

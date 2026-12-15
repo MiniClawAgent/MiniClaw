@@ -82,7 +82,15 @@ final class TextKitLayout {
         storage.enumerateAttribute(.chatQuoteDepth, in: full, options: []) { value, range, _ in
             guard let depth = (value as? NSNumber)?.intValue, depth > 0 else { return }
             let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            manager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, _, _ in
+            manager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, lineGlyphs, _ in
+                // 附件（表格/公式卡片）那一行不画竖线，与旧版「从条带挖掉」同规则。
+                let chars = self.manager.characterRange(forGlyphRange: lineGlyphs,
+                                                        actualGlyphRange: nil)
+                var hasAttachment = false
+                self.storage.enumerateAttribute(.attachment, in: chars, options: []) { value, _, stop in
+                    if value != nil { hasAttachment = true; stop.pointee = true }
+                }
+                guard !hasAttachment else { return }
                 let bar = CGRect(x: rect.origin.x + CGFloat(depth - 1) * 13 + 1,
                                  y: rect.origin.y + ChatLayoutMetrics.textVerticalInset + used.minY,
                                  width: 3, height: used.height)

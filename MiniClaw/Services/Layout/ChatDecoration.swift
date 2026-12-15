@@ -61,11 +61,26 @@ final class ChatTextLayoutManager: NSLayoutManager {
                 UIBezierPath(roundedRect: padded, cornerRadius: 5).fill()
             }
         case .codeBlock:
-            // 多行片段合并成一块卡片；语言标签由属性串里的首行文字承担。
-            let union = rects.reduce(rects[0]) { $0.union($1) }
-                .insetBy(dx: -8, dy: -8)
-            UIBezierPath(roundedRect: union, cornerRadius: cornerRadius).fill()
+            // 行片段按 y 连续性分组：相邻行才属于同一张卡片，
+            // 避免多个代码块被 union 成一张贯穿全文的大背景。
+            let sorted = rects.sorted { $0.minY < $1.minY }
+            var group: [CGRect] = []
+            for rect in sorted {
+                if let last = group.last,
+                   rect.minY - last.maxY > last.height * 1.5 {
+                    fillGroup(group)
+                    group = []
+                }
+                group.append(rect)
+            }
+            fillGroup(group)
         }
         ctx.restoreGState()
+    }
+
+    private func fillGroup(_ group: [CGRect]) {
+        guard let first = group.first else { return }
+        let union = group.reduce(first) { $0.union($1) }.insetBy(dx: -8, dy: -8)
+        UIBezierPath(roundedRect: union, cornerRadius: cornerRadius).fill()
     }
 }
