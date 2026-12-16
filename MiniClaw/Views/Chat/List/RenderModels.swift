@@ -223,12 +223,6 @@ public enum ChatMessageRole {
     case systemInfo
 }
 
-public struct ToolSnapshotItem: Identifiable {
-    public let id: String // toolUseId
-    public let toolName: String
-    public let snapshot: ToolSnapshot
-    public let mediaResolver: (MediaRef) -> URL
-}
 
 public final class AssistantBlock: Identifiable,ObservableObject {
     /// 2026-08-11 [Fix 重进会话跳屏·方案B]:id 可由外部指定并跨重建复用——

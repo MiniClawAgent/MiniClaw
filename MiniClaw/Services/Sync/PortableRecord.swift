@@ -73,18 +73,7 @@ enum AnySendableValue: Sendable {
 // MARK: - SyncOutcome
 
 /// 同步操作结果。
-struct SyncOutcome: Sendable {
-    let recordsSent: Int
-    let recordsReceived: Int
-    let errors: [SyncError]
-    let duration: TimeInterval
-}
 
-struct SyncError: Error, Sendable {
-    let message: String
-    let recordType: String?
-    let recordId: String?
-}
 
 // MARK: - SyncableTypeRegistry
 

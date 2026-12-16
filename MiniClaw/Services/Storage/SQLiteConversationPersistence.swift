@@ -20,36 +20,6 @@ import Foundation
 ///
 /// 单库单连接（`SQLiteStore.shared`）：与 v1 写同一条串行队列，
 /// 因此「v1 写成功 → v2 写失败」这种半态可以被明确检出并记日志，而不会静默分叉。
-struct SQLiteConversationPersistence: ConversationPersistence {
-    private let store: SQLiteStore
-
-    init(store: SQLiteStore = .shared) {
-        self.store = store
-    }
-
-    func loadAll() throws -> [Conversation] {
-        store.loadDomainConversations()
-    }
-
-    func persist(_ conversation: Conversation) throws {
-        if !store.saveDomainConversation(conversation) {
-            throw PersistenceError.writeFailed(conversation.id)
-        }
-    }
-
-    func remove(_ conversationID: UUID) throws {
-        store.removeDomainConversation(conversationID)
-    }
-
-    enum PersistenceError: Error, LocalizedError {
-        case writeFailed(UUID)
-        var errorDescription: String? {
-            switch self {
-            case .writeFailed(let id): return "v2 落盘失败：\(id.uuidString)"
-            }
-        }
-    }
-}
 
 /// 把落盘**排到调用方给定的队列**上，而不是在调用线程同步写。
 ///

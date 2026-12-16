@@ -88,35 +88,3 @@ public struct MiniClawWebLoadError: Equatable {
         }
     }
 }
-
-public struct MiniClawWebLoadErrorOverlay: View {
-    public let error: MiniClawWebLoadError
-    public let onRetry: () -> Void
-
-    public var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: error.systemImage)
-                .font(.system(size: 44,weight: .regular))
-                .foregroundStyle(.secondary)
-            Text(error.title)
-                .font(.headline)
-                .multilineTextAlignment(.center)
-            Text(error.message)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false,vertical: true)
-            Button(action: onRetry) {
-                Label(String(localized: "Try Again"), systemImage: "arrow.clockwise")
-                    .font(.subheadline.weight(.medium))
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
-            .padding(.top,2)
-        }
-        .padding(28)
-        .frame(maxWidth: 360)
-        .frame(maxWidth: .infinity,maxHeight: .infinity)
-        .background(.background)
-    }
-}

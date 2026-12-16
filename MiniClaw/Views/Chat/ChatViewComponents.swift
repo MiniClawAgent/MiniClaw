@@ -5,10 +5,6 @@ import UIKit
 import QuickLook
 import AVKit
 
-struct FullscreenImageItem: Identifiable, Equatable {
-    let url: URL
-    var id: String { url.absoluteString }
-}
 
 /// 系统共享面板(UIActivityViewController)——「分享」按钮接入的系统自带共享功能。
 struct ActivityView: UIViewControllerRepresentable {

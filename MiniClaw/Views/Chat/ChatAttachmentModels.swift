@@ -2,10 +2,6 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-struct ChatInputInjection: Equatable {
-    var id: Int
-    var text: String
-}
 
 // MARK: - 待发送附件（输入栏内选中、发送前展示）
 

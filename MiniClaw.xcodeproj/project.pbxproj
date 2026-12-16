@@ -142,7 +142,6 @@
 		64A39F341F730BCF00B6C08417EC6B5D /* MiniClawWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 4E3E4C2C68BC3D71708693CD872C4D03 /* MiniClawWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		6661FDECD9C54C38C43557ECA135C120 /* WebSearchTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34FCC85D67508D4BAA8F47EABDD3F3CE /* WebSearchTool.swift */; };
 		667DC0F2D119465BDF2B5A3BA736D64A /* iterator.c in Sources */ = {isa = PBXBuildFile; fileRef = 5593D7C834124C86B5BBCF2ED6DF5CD4 /* iterator.c */; };
-		67F70370B76C58359CFEDD3492777381 /* MiniClawEngineWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 705BF0C5316166A3EDC10AEC5AE7113A /* MiniClawEngineWebView.swift */; };
 		6A04F3548240A1AD01E53925778FFCBC /* MTBezierPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91C4CE1AE62C20067A2E020C0DB561F2 /* MTBezierPath.swift */; };
 		6AA3C34C6D33280865FB0BF0755A77A2 /* AgentRunService+Run.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E9F62847735C2E34CBC3BEE08B0A315 /* AgentRunService+Run.swift */; };
 		6ABB97254FC0BA3A4070DBDB9261990C /* PluginsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89D4609AF7CCA90FFCD56DAF0BFAADF2 /* PluginsSettingsView.swift */; };
@@ -366,7 +365,6 @@
 		F705168DE00F9A88A35282CA47E2DB7A /* latex.c in Sources */ = {isa = PBXBuildFile; fileRef = 6BC7DAA48467F75F62ED29C727E72068 /* latex.c */; };
 		F741FB5EB91DFA6E014A966DD230DE62 /* inlines.c in Sources */ = {isa = PBXBuildFile; fileRef = 3FEA691994DDB45E99664731A3A942A6 /* inlines.c */; };
 		F750396F3A51EAD714AA062A2C8668F9 /* plaintext.c in Sources */ = {isa = PBXBuildFile; fileRef = F9EDFF7D5AEA0D3E46E132C83AAA982F /* plaintext.c */; };
-		F7B0AFFD321A29209B29BB6A6F5EE99E /* MiniClawCookieAudit.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0E0B838EE6B242766013794D34D0500 /* MiniClawCookieAudit.swift */; };
 		F9302DB60C32C99E367157A09BE6A0C4 /* MTFontV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D81C63C16CF198716F40F667A78D6F6 /* MTFontV2.swift */; };
 		F94C56FFB0A3374E71A6558141AA2C5D /* SyncStorageUsageModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19412AFFCB03C84A7D8B92AACB29E146 /* SyncStorageUsageModels.swift */; };
 		F9B3C836470A3324A49C1001212B4C8F /* AppleDeviceTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 626FB442193034ED801055DAEED6306C /* AppleDeviceTools.swift */; };
@@ -580,7 +578,6 @@
 		6C59FAE68187B233524F120CD8D240F4 /* ContextUsageEstimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextUsageEstimator.swift; sourceTree = "<group>"; };
 		6D3CB996001168F6BF88870B4D021B5D /* 关于MiniClaw.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "关于MiniClaw.md"; sourceTree = "<group>"; };
 		6F280901058859344DA1FE572DD22AE9 /* PluginTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginTool.swift; sourceTree = "<group>"; };
-		705BF0C5316166A3EDC10AEC5AE7113A /* MiniClawEngineWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniClawEngineWebView.swift; sourceTree = "<group>"; };
 		7267DF00DA20D9811FEBE0903CBC54A7 /* references.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = references.c; sourceTree = "<group>"; };
 		72D62B0EFBBC5D29C5A487452CAC56E3 /* ShellRuntimeSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellRuntimeSupport.swift; sourceTree = "<group>"; };
 		73572D850552F8641C143927C068765F /* PhotosTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosTools.swift; sourceTree = "<group>"; };
@@ -660,7 +657,6 @@
 		AED02C1B10A48DEA057E7CD3EC121A87 /* SessionRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionRowView.swift; sourceTree = "<group>"; };
 		AFBF6E23977C08C8766052D672698035 /* BrowserSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSupport.swift; sourceTree = "<group>"; };
 		B084FFFFF84BE48B9955CAEF32AE20E2 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
-		B0E0B838EE6B242766013794D34D0500 /* MiniClawCookieAudit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniClawCookieAudit.swift; sourceTree = "<group>"; };
 		B1B8C5043C91833039B2124660623FE1 /* MCPModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPModels.swift; sourceTree = "<group>"; };
 		B1CC05C763E9291E73DB6DF1BBF1D15A /* AboutSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutSettingsView.swift; sourceTree = "<group>"; };
 		B2E301DED4A1129E7B56A701D1439F85 /* AgentLoopEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLoopEngine.swift; sourceTree = "<group>"; };
@@ -1129,9 +1125,7 @@
 				59B2DF1F4BE9ADEF562E921492A70846 /* MiniClawBrowserActions.swift */,
 				05606577A10799F384FEB602CBD49B78 /* MiniClawBrowserEngine.swift */,
 				A8E4FBC088BB400113423465D83949CB /* MiniClawBrowserJS.swift */,
-				B0E0B838EE6B242766013794D34D0500 /* MiniClawCookieAudit.swift */,
 				8758686CF63F5ABC123513B05A34E5A2 /* MiniClawCookieBackup.swift */,
-				705BF0C5316166A3EDC10AEC5AE7113A /* MiniClawEngineWebView.swift */,
 				F9A6B3B3BD4F29997BBF3B534DECECA3 /* MiniClawHistoryStore.swift */,
 				BDBD1BA1E2A93E5B102406C8D1E8FDF2 /* MiniClawResourceMonitor.swift */,
 				85D525B0A4FC61A6D354FB9861ABEBFF /* MiniClawTabPool.swift */,
@@ -1976,9 +1970,7 @@
 				338E8AA73627BAA4BCBA02764B24CC69 /* MiniClawBrowserEngine.swift in Sources */,
 				B73692FA66CA220DC12C6DA1F13D3EE3 /* MiniClawBrowserJS.swift in Sources */,
 				DCAA82FACFD4569C9680D7579714F204 /* MiniClawChatAdapter.swift in Sources */,
-				F7B0AFFD321A29209B29BB6A6F5EE99E /* MiniClawCookieAudit.swift in Sources */,
 				B474556459EADE40619C9C5D7783D3C3 /* MiniClawCookieBackup.swift in Sources */,
-				67F70370B76C58359CFEDD3492777381 /* MiniClawEngineWebView.swift in Sources */,
 				8958C3B99077B05A622D5CF48420C768 /* MiniClawHistoryStore.swift in Sources */,
 				FB02FD411C6E56C35133A49C38B0DA62 /* MiniClawHostStubs.swift in Sources */,
 				D2A89ED6C1F04E7502EDE0D5C5F2431F /* MiniClawIntents.swift in Sources */,

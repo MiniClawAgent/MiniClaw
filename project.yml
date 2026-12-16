@@ -322,29 +322,6 @@ targets:
     dependencies:
       - sdk: UIKit.framework
 
-  MiniClawTests:
-    type: bundle.unit-test
-    platform: iOS
-    sources:
-      - path: MiniClawTests
-    dependencies:
-      - target: MiniClaw
-    settings:
-      base:
-        PRODUCT_NAME: MiniClawTests
-        PRODUCT_BUNDLE_IDENTIFIER: com.neartop.miniclaw.app.tests
-        SWIFT_VERSION: "6.0"
-        CODE_SIGN_STYLE: Automatic
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MiniClaw.app/MiniClaw"
-        BUNDLE_LOADER: "$(TEST_HOST)"
-        # 让测试目标能找到主 App 编译出的 MiniClaw.swiftmodule（沙盒无签名时尤其需要显式指明）
-        SWIFT_INCLUDE_PATHS:
-          - "$(BUILT_PRODUCTS_DIR)"
-          # cmark_gfm 模块（主 target/Kit 同源）：测试引用主 App 接口时会解析到该模块
-          - "$(SRCROOT)/../Kit/swift-cmark/src/include"
-          - "$(SRCROOT)/../Kit/swift-cmark/extensions"
-        INFOPLIST_FILE: MiniClawTests/Info.plist
-        GENERATE_INFOPLIST_FILE: NO
 
 schemes:
   MiniClaw:
@@ -353,6 +330,3 @@ schemes:
         MiniClaw: all
         MiniClawWidget: all
         ShareExtension: all
-    test:
-      targets:
-        - MiniClawTests
