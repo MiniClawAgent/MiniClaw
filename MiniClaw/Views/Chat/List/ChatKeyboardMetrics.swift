@@ -16,6 +16,7 @@ final class ChatKeyboardMetrics {
     /// [S63] 最近一次键盘通知的动画时长/曲线：键盘上抬跟随拿它当基准，稍快一点收尾。
     private(set) var animationDuration: TimeInterval = 0
     private(set) var animationCurve: UIView.AnimationOptions = .curveEaseInOut
+    private(set) var animationCurveRaw: Int = 0
     /// 键盘动画窗口（CACurrentMediaTime 基准）：布局由系统动画带起时用它判断「现在还属于键盘跟手区间」。
     private(set) var animationDeadline: CFTimeInterval = 0
     var isKeyboardAnimating: Bool { CACurrentMediaTime() < animationDeadline }
@@ -34,7 +35,11 @@ final class ChatKeyboardMetrics {
                 let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
                 let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0
                 let curveRaw = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? 0
-                MainActor.assumeIsolated { self?.update(frame: frame, animationDuration: duration, curveRaw: curveRaw) }
+                let isWill = name == UIResponder.keyboardWillChangeFrameNotification
+                    || name == UIResponder.keyboardWillHideNotification
+                MainActor.assumeIsolated {
+                    self?.update(frame: frame, animationDuration: duration, curveRaw: curveRaw, isWill: isWill)
+                }
             })
         }
     }
@@ -50,16 +55,17 @@ final class ChatKeyboardMetrics {
         return abs(occlusion - before) > 0.5
     }
 
-    private func update(frame: CGRect?, animationDuration: TimeInterval, curveRaw: Int) {
+    private func update(frame: CGRect?, animationDuration: TimeInterval, curveRaw: Int, isWill: Bool) {
         keyboardEndFrame = frame
-        self.animationDuration = animationDuration
-        switch curveRaw {
-        case 1: animationCurve = .curveEaseIn
-        case 2: animationCurve = .curveEaseOut
-        case 3: animationCurve = .curveLinear
-        default: animationCurve = .curveEaseInOut
+        // [S65] 只有 willChange/willHide 开动画窗口：didChangeFrame 在动画结束时才到，
+        // 不能再把 deadline 续一整个 duration（否则收尾后还当成「键盘动画中」再启一次 → 小回弹）。
+        // curve 原样按 (raw << 16) 传，别映射成 .curveEaseInOut——iOS 常见的是私有 curve 7。
+        if isWill {
+            self.animationDuration = animationDuration
+            self.animationCurveRaw = curveRaw
+            animationCurve = UIView.AnimationOptions(rawValue: UInt(max(0, curveRaw)) << 16)
+            animationDeadline = CACurrentMediaTime() + max(0.05, animationDuration)
         }
-        animationDeadline = CACurrentMediaTime() + max(0.05, animationDuration)
         let before = occlusion
         measure()
         if abs(occlusion - before) > 0.5 { onChange?(occlusion) }

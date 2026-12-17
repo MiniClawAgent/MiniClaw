@@ -127,7 +127,9 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
                 + " barTop=\(String(format: "%.1f", inputBarTop))"
                 + " total=\(String(format: "%.1f", table?.total ?? 0))"
                 + " offset=\(String(format: "%.1f", cv.contentOffset.y))"
-                + " anim=\(String(format: "%.3f", keyboardTransitionAnimation?.duration ?? 0))",
+                + " anim=\(String(format: "%.3f", keyboardTransitionAnimation?.duration ?? 0))"
+                + " kdur=\(String(format: "%.3f", keyboardMetrics?.animationDuration ?? 0))"
+                + " curve=\(keyboardMetrics?.animationCurveRaw ?? -1)",
             category: "Keyboard")
     }
 
