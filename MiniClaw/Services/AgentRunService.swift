@@ -788,3 +788,109 @@ extension AgentRunService {
         runtime.mcpPreparationTask = preparationTask
     }
 }
+
+// MARK: - 运行控制：停止 / 软暂停 / 恢复（S61 第一档7）
+
+extension AgentRunService {
+    /// 硬停止：立即中止当前回复并落盘「已停止」终态（清检查点，不能冷恢复）。
+    /// - Parameter drainQueue: 停完是否继续 drain 排队消息。排队项「立即发送」会用
+    ///   false 先自己接管，避免这里抢先把用户刚点的下一条 drain 掉。
+    @discardableResult
+    @MainActor
+    func stopGeneration(session: ChatSession, drainQueue: Bool = true) -> Bool {
+        guard let runtime = AppState.shared?.chatRuntimes[session.id] else { return false }
+        runtime.mcpPreparationTask?.cancel()
+        runtime.mcpPreparationTask = nil
+        runtime.engine.cancel()
+
+        // 先提交流式节流缓冲并定稿轮边界，尾部残字与工具 position 才不丢。
+        runtime.commitStreamBuffer()
+        runtime.commitReasoningBuffer()
+        runtime.freezeRoundBoundary()
+
+        let stoppedAt = Date()
+        for exec in runtime.streamingToolExecutions where exec.result == nil {
+            exec.markInterrupted(text: String(localized: "user_stopped"), at: stoppedAt)
+        }
+        if let sid = runtime.streamingMessageID,
+           let msg = session.messages.first(where: { $0.id == sid }) {
+            msg.content = runtime.streamingContent
+            msg.wasStopped = true
+            msg.setPhase(.finished)
+            msg.reasoningSegments = runtime.streamingReasoningSegments
+            if !runtime.streamingReasoningSegments.isEmpty {
+                msg.reasoning = runtime.streamingReasoningSegments.map { $0.text }.joined(separator: "\n\n")
+            }
+            if !runtime.taskTimingInvalid, msg.taskElapsedSeconds == nil {
+                msg.taskElapsedSeconds = runtime.taskSettle()
+            }
+            if !runtime.streamingToolExecutions.isEmpty {
+                msg.toolCalls = runtime.streamingToolEvents
+            }
+        }
+        ConversationRuntimeStore.shared.set(session, to: .completed, reason: "chat.stop")
+        session.updatedAt = stoppedAt
+        // 停止是终态，必须同步落盘：否则被杀后留下 isStreaming 空气泡 / 已取消检查点可能复活。
+        if let bubbleID = runtime.streamingMessageID {
+            SessionManager.shared.persistTerminal(session: session, assistantMessageID: bubbleID)
+        } else {
+            SessionManager.shared.persistSynchronously(session)
+        }
+        AppState.shared?.chatRuntimes[session.id] = nil
+        // 置空，阻止迟到回调把旧 runtime 的终态写到已被新一轮替换的会话上。
+        runtime.streamingMessageID = nil
+        AppLogger.shared.info(
+            "[Stop] 硬停止 sid=\(session.id.uuidString.prefix(8)) content=\(runtime.streamingContent.count)字",
+            category: "Agent", subsystem: "Control")
+        if drainQueue { AppState.shared?.drainPendingQueueIfNeeded(sessionID: session.id) }
+        return true
+    }
+
+    /// 软暂停：只向引擎发暂停请求；到最近安全点由 onPaused 回调落地 `.paused` 检查点。
+    @MainActor
+    func pauseGeneration(session: ChatSession) {
+        guard let runtime = AppState.shared?.chatRuntimes[session.id], runtime.isResponding else { return }
+        runtime.engine.pause()
+        AppLogger.shared.info("[Pause] 请求软暂停 sid=\(session.id.uuidString.prefix(8))", category: "Agent", subsystem: "Control")
+    }
+
+    /// 从 paused 检查点恢复同一轮（同一气泡）——对应引擎原生 `resume(task)`。
+    @MainActor
+    func resumeGeneration(session: ChatSession) {
+        guard let runtime = AppState.shared?.chatRuntimes[session.id], runtime.isPaused else { return }
+        guard var task = AgentTaskStore.shared.load(sessionID: session.id) else {
+            AppLogger.shared.warn("[Resume] 暂停态缺检查点，降级硬停止", category: "Agent", subsystem: "Control")
+            _ = stopGeneration(session: session)
+            return
+        }
+        // 排队消息的磁盘真源是 PendingMessageStore；检查点里的 pending 列表只是旧管道，
+        // 这里清空防 resume() 在引擎内又处理一遍造成重复。
+        task.pendingUserInputs = []
+        task.updatedAt = Date()
+        AgentTaskStore.shared.save(task)
+        if AppState.shared?.pendingUserMessages[session.id] == nil
+            || AppState.shared?.pendingUserMessages[session.id]?.isEmpty == true {
+            if let stored = PendingMessageStore.shared.load(for: session.id) {
+                AppState.shared?.pendingUserMessages[session.id] = stored
+            }
+        }
+        let sid = session.id
+        AppLogger.shared.info("[Resume] 用户点继续 sid=\(sid.uuidString.prefix(8))", category: "Agent", subsystem: "Control")
+        Task { @MainActor in
+            if let preparationTask = runtime.mcpPreparationTask {
+                await preparationTask.value
+                runtime.mcpPreparationTask = nil
+            }
+            guard AppState.shared?.chatRuntimes[sid] === runtime, runtime.isPaused else { return }
+            ConversationRuntimeStore.shared.set(session, to: .running, reason: "chat.resume")
+            session.updatedAt = Date()
+            runtime.taskStartOrResume()
+            if let mid = runtime.streamingMessageID,
+               let idx = session.messages.firstIndex(where: { $0.id == mid }) {
+                session.messages[idx].setPhase(.streaming)
+                runtime.streamingContent = session.messages[idx].content
+            }
+            await runtime.engine.resume(task)
+        }
+    }
+}

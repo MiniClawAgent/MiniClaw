@@ -15,6 +15,11 @@ struct ChatInputBar: View {
     let onPickAttachments: (ChatAttachmentSource) -> Void
     /// 返回 true 才清空输入框：发送失败时文字必须留着。
     let onSend: (String) -> Bool
+    /// 当前活跃回复的 runtime；nil = 空闲。主按钮四态的唯一事实源。
+    let runtime: ChatSessionRuntime?
+    let onPause: () -> Void
+    let onResume: () -> Void
+    let onStop: () -> Void
     /// 几何事实源：实测顶边直接写入，由列表侧消费。
     let viewport: ChatViewportMetrics
 
@@ -168,15 +173,14 @@ struct ChatInputBar: View {
         .frame(width: side + 5, height: side + 5)
     }
 
+    @ViewBuilder
     private var sendButton: some View {
-        Button(action: send) {
-            Image(systemName: "arrow.up")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(trimmed.isEmpty ? Color(.quaternaryLabel) : Color(uiColor: ChatLayoutMetrics.accentColor))
-                .frame(width: 30, height: 30)
-                .background(Color(.secondarySystemBackground), in: Circle())
+        if let runtime {
+            ChatRuntimePrimaryButton(runtime: runtime, trimmed: trimmed, action: send,
+                                      onPause: onPause, onResume: onResume, onStop: onStop)
+        } else {
+            ChatIdlePrimaryButton(trimmed: trimmed, action: send)
         }
-        .disabled(trimmed.isEmpty)
     }
 
     /// 最后一个 "/" 之后没有空格即触发面板；任意位置输入 "/" 都开，删掉即关。
@@ -198,5 +202,90 @@ struct ChatInputBar: View {
     private func send() {
         guard !trimmed.isEmpty else { return }
         if onSend(trimmed) { text = "" }
+    }
+}
+
+
+// MARK: - 输入栏主按钮四态（S61 第一档7）
+
+/// 空闲态：只有「发送」一种动作（空文本禁用）。
+private struct ChatIdlePrimaryButton: View {
+    let trimmed: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(trimmed.isEmpty ? Color(.quaternaryLabel) : Color(uiColor: ChatLayoutMetrics.accentColor))
+                .frame(width: 30, height: 30)
+                .background(Color(.secondarySystemBackground), in: Circle())
+        }
+        .disabled(trimmed.isEmpty)
+    }
+}
+
+/// 运行态主按钮：回复中空文本=软暂停(stop.fill)、已暂停空文本=继续(play.fill)、
+/// 非空文本=发送（ChatSendPipeline 负责入队）；长按停止（硬停止）。
+/// 单独成 View 是为了只观察 runtime.phase（@ObservedObject），不让流式内容刷新整个输入栏。
+private struct ChatRuntimePrimaryButton: View {
+    @ObservedObject var runtime: ChatSessionRuntime
+    let trimmed: String
+    let action: () -> Void
+    let onPause: () -> Void
+    let onResume: () -> Void
+    let onStop: () -> Void
+
+    private var isEmpty: Bool { trimmed.isEmpty }
+    private var busy: Bool { runtime.isPaused || runtime.isResponding }
+
+    private var primaryAction: () -> Void {
+        if runtime.isPaused { return isEmpty ? onResume : action }
+        if runtime.isResponding { return isEmpty ? onPause : action }
+        return action
+    }
+
+    private var disabled: Bool { !busy && isEmpty }
+
+    var body: some View {
+        Button(action: primaryAction) { label }
+            .disabled(disabled)
+            .buttonStyle(.plain)
+            .contextMenu {
+                if busy {
+                    Button(role: .destructive) { onStop() } label: {
+                        Label(String(localized: "stop_generation"), systemImage: "stop.circle")
+                    }
+                }
+            }
+            .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var accessibilityLabel: String {
+        if runtime.isPaused { return isEmpty ? String(localized: "resume_generation") : String(localized: "send") }
+        if runtime.isResponding { return isEmpty ? String(localized: "pause_generation") : String(localized: "send") }
+        return String(localized: "send")
+    }
+
+    @ViewBuilder private var label: some View {
+        if runtime.isPaused && isEmpty {
+            Image(systemName: "play.fill")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(Color(uiColor: ChatLayoutMetrics.accentColor), in: Circle())
+        } else if runtime.isResponding && isEmpty {
+            Image(systemName: "stop.fill")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.yellow)
+                .frame(width: 30, height: 30)
+                .background(Color(.secondarySystemBackground), in: Circle())
+        } else {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(isEmpty ? Color(.quaternaryLabel) : Color(uiColor: ChatLayoutMetrics.accentColor))
+                .frame(width: 30, height: 30)
+                .background(Color(.secondarySystemBackground), in: Circle())
+        }
     }
 }

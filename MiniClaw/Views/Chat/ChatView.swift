@@ -59,6 +59,10 @@ struct ChatView: View {
                              onSlashCommand: handleSlashCommand,
                              onPickAttachments: { attachmentSource = $0 },
                              onSend: send,
+                             runtime: appState.chatRuntimes[session.id],
+                             onPause: pauseGeneration,
+                             onResume: resumeGeneration,
+                             onStop: stopGeneration,
                              viewport: viewport)
             }
             .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
@@ -134,6 +138,12 @@ struct ChatView: View {
     /// 右上角菜单：只接现成页面，不放假按钮。
     private var sessionMenu: some View {
         Menu {
+            if appState.chatRuntimes[session.id] != nil {
+                Button(role: .destructive) { stopGeneration() } label: {
+                    Label(String(localized: "stop_generation"), systemImage: "stop.circle")
+                }
+                Divider()
+            }
             Button { showTokenUsage = true } label: {
                 Label(String(localized: "context_usage"), systemImage: "gauge.with.needle")
             }
@@ -279,6 +289,12 @@ struct ChatView: View {
         dismissKeyboard()
         return true
     }
+
+    // MARK: - 运行控制（S61 第一档7）：停止 / 软暂停 / 恢复
+
+    private func pauseGeneration() { AgentRunService.shared.pauseGeneration(session: session) }
+    private func resumeGeneration() { AgentRunService.shared.resumeGeneration(session: session) }
+    private func stopGeneration() { _ = AgentRunService.shared.stopGeneration(session: session) }
 }
 
 /// SwiftUI 只做宿主，列表与滚动全部由 UIKit 侧按单一权威消费 RowTable。

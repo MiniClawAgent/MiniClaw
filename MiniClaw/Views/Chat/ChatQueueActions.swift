@@ -21,14 +21,18 @@ enum ChatQueueActions {
         return rest
     }
 
-    /// 立即发送：仅空闲可用（回复中继续发属于「停止/恢复」档，本轮不做）。
+    /// 立即发送：空闲直接发；回复中/已暂停先**硬停止**当前回复再发这条（S61 第一档7）。
     /// 先出队再走 ChatSendPipeline，避免同一条消息被再次入队。
     @discardableResult
     static func promote(_ item: PendingUserMessage, sessionID: UUID,
                         session: ChatSession) -> [PendingUserMessage] {
-        guard AppState.shared?.chatRuntimes[sessionID] == nil,
-              ChatSendPipeline.canStart() else { return items(sessionID: sessionID) }
+        guard ChatSendPipeline.canStart() else { return items(sessionID: sessionID) }
+        let wasBusy = AppState.shared?.chatRuntimes[sessionID] != nil
         let rest = remove(id: item.id, sessionID: sessionID)
+        if wasBusy {
+            // drainQueue:false —— 不能在这里顺手把别的排队项 drain 掉（刚移除的是用户点的这条）。
+            _ = AgentRunService.shared.stopGeneration(session: session, drainQueue: false)
+        }
         let outcome = ChatSendPipeline.submit(ChatSendPipeline.Request(
             session: session, text: item.text,
             attachmentPaths: item.attachments, skillName: item.skillName,
