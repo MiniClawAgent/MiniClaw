@@ -214,6 +214,9 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     /// ⇒ 请求序列保持「上一轮 + 尾巴」的纯追加结构。**不要在调用方另行拼一遍**：两处各拼一次
     /// 只要有一字节差异就会重新打断前缀缓存。
     var onTurnAPISuffixComposed: ((String) -> Void)?
+    /// [S60 冷恢复] 检查点已写入后回调（@MainActor）：让小会话把最新正文/思考/工具状态
+    /// 同步进 assistantMessage 并落盘 —— 被杀后 `recoverIfNeeded` 才能按它原样回填 runtime。
+    var onCheckpointSaved: (@MainActor () -> Void)?
     /// 当前会话的「上下文占用快照」：口径 = 真正发出的那一份请求
     /// （system 稳定段 + 易变段 + 工具 schema 定义 + 历史 + 本轮输入 + 多模态），
     /// 与压缩阈值严格同源（快照里带 compactThreshold）。有服务商真值时 measured=true。
@@ -1750,6 +1753,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
             updatedAt: Date()
         )
         AgentTaskStore.shared.save(task)
+        if let onCheckpointSaved { await onCheckpointSaved() }
     }
 
     // MARK: - 词元 估算（统一委托 ContextUsageEstimator，口径含工具 schema 与多模态）

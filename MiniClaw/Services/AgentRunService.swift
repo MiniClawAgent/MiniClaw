@@ -616,6 +616,22 @@ final class AgentRunService {
                 AppState.shared?.markIntentEngineFinished(sessionID: sessionID, result: .failure(AppState.DeepLinkAgentError.failed))
             }
         }
+        // [S60 冷恢复] 检查点写完时同步最新 UI 状态并落盘：只靠终态写盘的话，杀进程后
+        // 会话气泡里还是旧正文/旧工具状态，重建出来的 runtime 会丢一截。
+        // 先提交节流缓冲 + 定稿轮边界（工具 position 才准），再写 assistantMessage + persist。
+        engine.onCheckpointSaved = { [weak runtime, assistantMessage, session] in
+            MainActor.assumeIsolated {
+                guard let runtime, runtime.streamingMessageID == responseMessageID else { return }
+                runtime.commitStreamBuffer()
+                runtime.commitReasoningBuffer()
+                runtime.freezeRoundBoundary()
+                assistantMessage.content = runtime.streamingContent
+                assistantMessage.reasoningSegments = runtime.streamingReasoningSegments
+                assistantMessage.reasoning = runtime.streamingReasoningSegments.map { $0.text }.joined(separator: "\n\n")
+                assistantMessage.toolCalls = runtime.streamingToolEvents
+                SessionManager.shared.persist(session)
+            }
+        }
         return (engine, runtime, toolRouter)
     }
 
@@ -674,4 +690,101 @@ final class AgentRunService {
         return built
     }
 
+}
+
+
+// MARK: - 冷恢复（S60）
+
+extension AgentRunService {
+    /// 进入会话时检查冷恢复：从检查点认领/重建 runtime，回填工具与思考段，续跑或停在 paused。
+    ///
+    /// 场景：进程被杀/后台回收时，磁盘上有 `.running` 检查点且 `session.status == running`。
+    /// 这里**只做重建，不碰业务逻辑**——续跑仍走引擎原生 `resume(task)`，避免第二套上下文拼装。
+    @MainActor
+    func recoverIfNeeded(session: ChatSession) {
+        let sid = session.id
+        if AppState.shared?.chatRuntimes[sid] != nil {
+            AppLogger.shared.info("[Recover] 已有运行时，跳过重建", category: "Agent", subsystem: "Resume")
+            return
+        }
+        guard var task = AgentTaskStore.shared.load(sessionID: sid) else {
+            AppLogger.shared.info("[Recover] 无检查点，无需恢复", category: "Agent", subsystem: "Resume")
+            return
+        }
+        let taskStatus = task.status
+        AppLogger.shared.info(
+            "[Recover] 发现检查点 status=\(task.status.rawValue) loopIteration=\(task.loopIteration) " +
+            "bubbleID=\(task.assistantMessageID?.uuidString.prefix(8) ?? "nil") sessionStatus=\(session.status.rawValue)",
+            category: "Agent", subsystem: "Resume")
+        switch taskStatus {
+        case .running, .interrupted, .paused:
+            break
+        default:
+            AppLogger.shared.info("[Recover] 检查点是终态 \(taskStatus.rawValue)，丢弃", category: "Agent", subsystem: "Resume")
+            AgentTaskStore.shared.clear(sessionID: sid)
+            return
+        }
+        // 会话已是终态：检查点必过期，丢弃（同旧实现）。
+        if session.status == .completed || session.status == .error {
+            AppLogger.shared.info("[Recover] 会话已是终态，丢弃过期检查点", category: "Agent", subsystem: "Resume")
+            AgentTaskStore.shared.clear(sessionID: sid)
+            return
+        }
+        // 续写气泡必须还在本会话里（防后台/子代理误写的检查点冒泡成主对话）。
+        guard let mid = task.assistantMessageID,
+              let bubble = session.messages.first(where: { $0.id == mid }) else {
+            AppLogger.shared.warn("[Recover] 检查点续写气泡不在本会话，丢弃", category: "Agent", subsystem: "Resume")
+            AgentTaskStore.shared.clear(sessionID: sid)
+            return
+        }
+        guard let routingPlan = AppState.shared?.resolveModelRoutingPlan(for: .main),
+              routingPlan.endpoints.first != nil else {
+            AppLogger.shared.warn("[Recover] 无可用模型路由，保留检查点等待下次进入", category: "Agent", subsystem: "Resume")
+            return
+        }
+
+        let resumedStatus: SessionStatus = (taskStatus == .paused) ? .paused : .running
+        ConversationRuntimeStore.shared.set(session, to: resumedStatus, reason: "restore.resume")
+
+        let (engine, runtime, toolRouter) = buildEngine(
+            session: session,
+            assistantMessage: bubble,
+            routingPlan: routingPlan,
+            deepLinkCallback: nil,
+            uiHooks: nil
+        )
+        runtime.taskTimingInvalid = true
+        runtime.streamingContent = bubble.content
+        runtime.streamingReasoningSegments = bubble.reasoningSegments
+        for event in bubble.toolCalls {
+            runtime.registerStreamingToolExecution(ToolExecution(restoring: event), order: Double(event.timelineOrder))
+        }
+        runtime.markRestoredToolsSettled()
+        runtime.nextTimelineOrder = (bubble.toolCalls.map(\.timelineOrder) + bubble.reasoningSegments.map(\.timelineOrder)).max().map { $0 + 1 } ?? 1
+        bubble.setPhase(taskStatus == .paused ? .paused : .streaming)
+        runtime.projectPhase(from: session.status)
+        AppState.shared?.chatRuntimes[sid] = runtime
+
+        AppLogger.shared.info(
+            "[Recover] 重建 runtime: bubble.content=\(bubble.content.count)字 toolCalls=\(bubble.toolCalls.count) " +
+            "reasoningSegments=\(bubble.reasoningSegments.count) status=\(taskStatus.rawValue) byUser=\(taskStatus != .paused)",
+            category: "Agent", subsystem: "Resume")
+
+        // 与旧实现一致：自动续跑的检查点不带 pendingUserInputs（排队恢复由 AppState 的队列负责）；
+        // paused 保留，等用户点继续时由 resume() 重新 enqueue。
+        if taskStatus != .paused { task.pendingUserInputs = [] }
+
+        let preparationTask = Task { @MainActor in
+            await registerRemoteMCPTools(in: toolRouter, sessionID: sid)
+            guard !Task.isCancelled,
+                  AppState.shared?.chatRuntimes[sid] === runtime else { return }
+            let (stable, volatile) = await buildSystemPromptCached(with: toolRouter, sessionID: sid)
+            engine.setSystemPrompt(stable: stable, volatile: volatile)
+            engine.configure(sampling: samplingConfig())
+            runtime.mcpPreparationTask = nil
+            guard taskStatus != .paused else { return }   // 暂停态等继续手势
+            await engine.resume(task)
+        }
+        runtime.mcpPreparationTask = preparationTask
+    }
 }

@@ -85,6 +85,9 @@ struct ChatView: View {
         }
         .onAppear {
             BrowserEngineAdapter.shared.setSession(session.id)
+            // [S60 冷恢复] 必须在 drain 排队消息之前：有检查点时先认领/重建 runtime，
+            // 否则队列会抢跑成全新一轮，把被杀掉的那轮续跑丢了。
+            AgentRunService.shared.recoverIfNeeded(session: session)
             // 杀后台后从盘上恢复队列（内存为空才补，避免覆盖运行中的字典）。
             if appState.pendingUserMessages[session.id] == nil,
                let stored = PendingMessageStore.shared.load(for: session.id), !stored.isEmpty {

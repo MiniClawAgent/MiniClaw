@@ -82,7 +82,17 @@ final class SessionManager: ObservableObject {
                 // [R13] 冷启动僵尸态归一：进程被杀时落盘状态仍是 running，而本进程没有 runtime
                 // ⇒ 首页会永远转圈。统一改判终态，并把残留的流式消息标「已中断」。
                 var normalizedZombies = 0
+                var recoverableSessions = 0
                 for session in sourced where session.status == .running {
+                    // [S60 冷恢复] 有检查点且续写气泡还在 → 留给 ChatView.recoverIfNeeded 重建 runtime 续跑；
+                    // 不能在这里归一成 completed（否则 recoverIfNeeded 会把检查点当过期检查点丢掉）。
+                    if let task = AgentTaskStore.shared.load(sessionID: session.id),
+                       task.status == .running || task.status == .interrupted || task.status == .paused,
+                       let mid = task.assistantMessageID,
+                       session.messages.contains(where: { $0.id == mid }) {
+                        recoverableSessions += 1
+                        continue
+                    }
                     ConversationRuntimeStore.shared.set(session, to: .completed, reason: "load.zombie")
                     for m in session.messages where m.isStreaming {
                         m.setPhase(.finished)
@@ -94,6 +104,10 @@ final class SessionManager: ObservableObject {
                 if normalizedZombies > 0 {
                     AppLogger.shared.warn("[SessionV2] 启动恢复：\(normalizedZombies) 个会话 running→completed（流式消息标已中断）",
                                           category: "Session")
+                }
+                if recoverableSessions > 0 {
+                    AppLogger.shared.info("[SessionV2] 启动发现 \(recoverableSessions) 个可冷恢复会话（保留 running，等待进入会话 rebuild）",
+                                          category: "Session", subsystem: "Recover")
                 }
                 // 合并：加载窗口期新建的会话（库内没有）保留，避免被覆盖丢失
                 let loadedIDs = Set(sourced.map(\.id))
