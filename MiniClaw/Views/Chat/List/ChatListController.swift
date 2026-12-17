@@ -94,7 +94,14 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         self.viewport = metrics
         metrics.onChange = { [weak self] in
             guard let self else { return }
-            self.applyInsets(self.intentForInsetChange())
+            // [S64] SwiftUI 的键盘安全区布局可能先于 ChatKeyboardMetrics 的系统通知回调发生：
+            // 这一刻还拿不到键盘的 animationDuration/curve，若立刻 applyInsets，内容底部 inset
+            // 会瞬间跳成最终键盘高度（黑块）。推迟到下一 runloop，系统通知处理完拿到动画参数
+            // 后再和键盘同拍提交。
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.applyInsets(self.intentForInsetChange())
+            }
         }
         inputBarTop = metrics.barTop
     }
@@ -120,7 +127,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
                 + " barTop=\(String(format: "%.1f", inputBarTop))"
                 + " total=\(String(format: "%.1f", table?.total ?? 0))"
                 + " offset=\(String(format: "%.1f", cv.contentOffset.y))"
-                + " follow=\(String(format: "%.3f", keyboardFollowAnimation?.duration ?? 0))",
+                + " anim=\(String(format: "%.3f", keyboardTransitionAnimation?.duration ?? 0))",
             category: "Keyboard")
     }
 
@@ -136,19 +143,27 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     }
 
     private func applyInsets(_ intent: ChatScrollAuthority.Intent) {
-        let follow = keyboardFollowAnimation
-        scroll?.commit(insets: currentInsets(), intent: intent,
-                       animationDuration: follow?.duration,
-                       animationOptions: follow?.options ?? [])
+        let newInsets = currentInsets()
+        // [S64] 键盘展开/收起：contentInset 与 contentOffset 必须一起进入键盘的
+        // UIView.animate 块，才能和键盘同一拍插值。此前 inset 立刻跳成最终值、只给
+        // offset 动画 → 键盘升起途中先露出一整块「键盘高度」的黑块并遮住最新消息。
+        // inset 自己立即生效（不参与动画）就会产生那一帧的黑块。
+        if let anim = keyboardTransitionAnimation {
+            UIView.animate(withDuration: anim.duration, delay: 0,
+                           options: anim.options.union([.beginFromCurrentState, .allowUserInteraction])) {
+                self.scroll?.commit(insets: newInsets, intent: intent)
+            }
+        } else {
+            scroll?.commit(insets: newInsets, intent: intent)
+        }
     }
 
-    /// [S63] 键盘展开/收起时，消息跟随 offset 的动画比系统键盘动画**略快一点**收尾
-    /// （0.75×系统 duration，最短 0.08s），避免贴底那一段看起来比输入栏慢半拍。
-    /// 只在键盘可见或系统动画窗口内给短动画；流式帧/建表走 rebuild 不经过这里。
-    private var keyboardFollowAnimation: (duration: TimeInterval, options: UIView.AnimationOptions)? {
-        guard let km = keyboardMetrics, km.animationDuration > 0,
-              km.occlusion > 0 || km.isKeyboardAnimating else { return nil }
-        return (max(0.08, km.animationDuration * 0.75), km.animationCurve)
+    /// 键盘过渡动画窗口内（keyboardWillChangeFrame 带出的系统时长/曲线）：拿剩余时长，
+    /// 跟系统键盘动画同拍插值，不再做 S63 的 0.75× 加速。窗口外返回 nil。
+    private var keyboardTransitionAnimation: (duration: TimeInterval, options: UIView.AnimationOptions)? {
+        guard let km = keyboardMetrics, km.animationDuration > 0, km.isKeyboardAnimating else { return nil }
+        let remaining = km.animationDeadline - CACurrentMediaTime()
+        return (max(0.08, remaining), km.animationCurve)
     }
 
     /// 唯一的建表入口：宽度来自唯一口径，高度来自唯一权威，位置来自唯一滚动权威。
