@@ -119,7 +119,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
                 + " indicatorBottom=\(String(format: "%.1f", cv.scrollIndicatorInsets.bottom))"
                 + " barTop=\(String(format: "%.1f", inputBarTop))"
                 + " total=\(String(format: "%.1f", table?.total ?? 0))"
-                + " offset=\(String(format: "%.1f", cv.contentOffset.y))",
+                + " offset=\(String(format: "%.1f", cv.contentOffset.y))"
+                + " follow=\(String(format: "%.3f", keyboardFollowAnimation?.duration ?? 0))",
             category: "Keyboard")
     }
 
@@ -135,7 +136,19 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     }
 
     private func applyInsets(_ intent: ChatScrollAuthority.Intent) {
-        scroll?.commit(insets: currentInsets(), intent: intent)
+        let follow = keyboardFollowAnimation
+        scroll?.commit(insets: currentInsets(), intent: intent,
+                       animationDuration: follow?.duration,
+                       animationOptions: follow?.options ?? [])
+    }
+
+    /// [S63] 键盘展开/收起时，消息跟随 offset 的动画比系统键盘动画**略快一点**收尾
+    /// （0.75×系统 duration，最短 0.08s），避免贴底那一段看起来比输入栏慢半拍。
+    /// 只在键盘可见或系统动画窗口内给短动画；流式帧/建表走 rebuild 不经过这里。
+    private var keyboardFollowAnimation: (duration: TimeInterval, options: UIView.AnimationOptions)? {
+        guard let km = keyboardMetrics, km.animationDuration > 0,
+              km.occlusion > 0 || km.isKeyboardAnimating else { return nil }
+        return (max(0.08, km.animationDuration * 0.75), km.animationCurve)
     }
 
     /// 唯一的建表入口：宽度来自唯一口径，高度来自唯一权威，位置来自唯一滚动权威。

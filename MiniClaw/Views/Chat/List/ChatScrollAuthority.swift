@@ -30,8 +30,11 @@ final class ChatScrollAuthority {
     }
 
     /// 提交一次变更：表 / inset / 意图可任意组合，只写一次 inset 与一次 offset。
+    /// animationDuration 非 nil 时只给 offset 上一次短动画（键盘跟手用），inset 仍立即落定。
     func commit(table newTable: RowTable? = nil, insets newInsets: Insets? = nil,
-                intent: Intent = .none) {
+                intent: Intent = .none,
+                animationDuration: TimeInterval? = nil,
+                animationOptions: UIView.AnimationOptions = []) {
         guard let cv = collectionView, let layout else { return }
         let oldTable = table
         let oldInsets = insets
@@ -59,7 +62,16 @@ final class ChatScrollAuthority {
         let target = adjustment(intent: intent, oldTable: oldTable, newTable: resolvedTable,
                                 oldInsets: oldInsets, newInsets: insets, cv: cv)
         if abs(target - cv.contentOffset.y) > 0.5 {
-            cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: false)
+            if let animationDuration, animationDuration > 0,
+               !cv.isDragging, !cv.isTracking {
+                UIView.animate(withDuration: animationDuration, delay: 0,
+                               options: animationOptions
+                                   .union([.beginFromCurrentState, .allowUserInteraction])) {
+                    cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: false)
+                }
+            } else {
+                cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: false)
+            }
         }
         layout.invalidateLayout()
     }
