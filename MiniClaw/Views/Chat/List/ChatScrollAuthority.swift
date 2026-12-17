@@ -30,8 +30,10 @@ final class ChatScrollAuthority {
     }
 
     /// 提交一次变更：表 / inset / 意图可任意组合，只写一次 inset 与一次 offset。
+    /// animated=true 时 offset 走 UIScrollView 自带动画（键盘安全区改高度后贴底用）；
+    /// inset 仍同步设置，不参与动画。
     func commit(table newTable: RowTable? = nil, insets newInsets: Insets? = nil,
-                intent: Intent = .none) {
+                intent: Intent = .none, animated: Bool = false) {
         guard let cv = collectionView, let layout else { return }
         let oldTable = table
         let oldInsets = insets
@@ -59,7 +61,7 @@ final class ChatScrollAuthority {
         let target = adjustment(intent: intent, oldTable: oldTable, newTable: resolvedTable,
                                 oldInsets: oldInsets, newInsets: insets, cv: cv)
         if abs(target - cv.contentOffset.y) > 0.5 {
-            cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: false)
+            cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: animated)
         }
         layout.invalidateLayout()
     }
