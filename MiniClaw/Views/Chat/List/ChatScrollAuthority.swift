@@ -87,6 +87,15 @@ final class ChatScrollAuthority {
         }
     }
 
+    /// [S71] 放宽的「在底部附近」判定：`.automatic` 安全区把 adjusted bottom 从
+    /// 92 切到 58 时 UIScrollView 会自行把 offset 调低 34pt，离底 34 不是用户滚走了。
+    /// 4pt 的严格贴底判据会误判成「用户离开底部」→ 永不安排键盘收尾滚动。
+    func isNearBottom(tolerance: CGFloat = 80) -> Bool {
+        guard let cv = collectionView, let table else { return true }
+        let maxOffset = max(-insets.top, table.total + insets.bottom - cv.bounds.height)
+        return maxOffset - cv.contentOffset.y <= tolerance
+    }
+
     /// 只读判定：视口顶部那行的稳定 id，用作锚点意图的输入。
     func anchorRowID(in table: RowTable) -> String? {
         guard let cv = collectionView, !table.offsets.isEmpty else { return nil }

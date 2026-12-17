@@ -71,7 +71,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // 意图快照必须早于任何几何写入（事后判定会被新 bounds 影响）。
-        let wasPinned = scroll?.isPinnedToBottom ?? true
+        let wasPinned = scroll?.isNearBottom() ?? true
         let intent = intentForInsetChange()
         let oldHeight = collectionView.bounds.height
         collectionView.frame = view.bounds
