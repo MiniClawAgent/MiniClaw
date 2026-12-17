@@ -19,6 +19,14 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private var viewport: ChatViewportMetrics?
     /// SwiftUI 侧发送代际；只用于避免重复刷新。
     var lastRevision: Int = 0
+    /// [S66] 键盘展开/收起的逐帧 inset 驱动（CADisplayLink）：contentInset 不是可靠的
+    /// UIView.animate 属性，只有真正每帧改它才会出现「键盘把消息推上去」的跟手效果。
+    private var keyboardInsetLink: CADisplayLink?
+    private var keyboardInsetStart: CFTimeInterval = 0
+    private var keyboardInsetDuration: TimeInterval = 0
+    private var keyboardInsetFrom = ChatScrollAuthority.Insets(top: 0, bottom: 0)
+    private var keyboardInsetTo = ChatScrollAuthority.Insets(top: 0, bottom: 0)
+    private var keyboardInsetIntent = ChatScrollAuthority.Intent.none
 
     init(session: ChatSession, style: ChatTextStyle) {
         self.session = session
@@ -51,6 +59,11 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
                                         onTerminal: { [weak self] in self?.rebuild(intent: .pinBottom) })
         streamBinding = binding
         binding.start()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        stopKeyboardInsetAnimation()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -146,16 +159,14 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
 
     private func applyInsets(_ intent: ChatScrollAuthority.Intent) {
         let newInsets = currentInsets()
-        // [S64] 键盘展开/收起：contentInset 与 contentOffset 必须一起进入键盘的
-        // UIView.animate 块，才能和键盘同一拍插值。此前 inset 立刻跳成最终值、只给
-        // offset 动画 → 键盘升起途中先露出一整块「键盘高度」的黑块并遮住最新消息。
-        // inset 自己立即生效（不参与动画）就会产生那一帧的黑块。
-        if let anim = keyboardTransitionAnimation {
-            UIView.animate(withDuration: anim.duration, delay: 0,
-                           options: anim.options.union([.beginFromCurrentState, .allowUserInteraction])) {
-                self.scroll?.commit(insets: newInsets, intent: intent)
-            }
+        // [S66] contentInset 不是可靠的 UIView.animate 属性：S64 把 inset+offset 放进
+        // UIView.animate 后，用户逐帧看仍是「高度先出、消息再弹」——inset 实际没被渐变。
+        // 改为 CADisplayLink 逐帧把 inset 从旧值插到新值（每帧 commit 同时 pinBottom 重算 offset），
+        // 让消息底边始终贴着输入栏顶，和键盘同一拍被「推」上去。
+        if let anim = keyboardTransitionAnimation, case .pinBottom = intent {
+            startKeyboardInsetAnimation(to: newInsets, intent: intent, duration: anim.duration)
         } else {
+            stopKeyboardInsetAnimation()
             scroll?.commit(insets: newInsets, intent: intent)
         }
     }
@@ -165,7 +176,50 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private var keyboardTransitionAnimation: (duration: TimeInterval, options: UIView.AnimationOptions)? {
         guard let km = keyboardMetrics, km.animationDuration > 0, km.isKeyboardAnimating else { return nil }
         let remaining = km.animationDeadline - CACurrentMediaTime()
-        return (max(0.08, remaining), km.animationCurve)
+        return (max(0.02, remaining), km.animationCurve)
+    }
+
+    // MARK: - 键盘 inset 的逐帧动画（S66）
+
+    private func startKeyboardInsetAnimation(to target: ChatScrollAuthority.Insets,
+                                             intent: ChatScrollAuthority.Intent,
+                                             duration: TimeInterval) {
+        // 同一个目标/意图的重复回调（viewport.onChange、viewDidLayout）不重启动画。
+        if keyboardInsetLink != nil, keyboardInsetTo == target,
+           case .pinBottom = keyboardInsetIntent { return }
+        stopKeyboardInsetAnimation()
+        let cv = collectionView.contentInset
+        let from = ChatScrollAuthority.Insets(top: cv.top, bottom: cv.bottom)
+        guard from != target, duration > 0 else {
+            scroll?.commit(insets: target, intent: intent)
+            return
+        }
+        keyboardInsetFrom = from
+        keyboardInsetTo = target
+        keyboardInsetIntent = intent
+        keyboardInsetStart = CACurrentMediaTime()
+        keyboardInsetDuration = duration
+        let link = CADisplayLink(target: self, selector: #selector(stepKeyboardInsetAnimation))
+        link.add(to: .main, forMode: .common)
+        keyboardInsetLink = link
+    }
+
+    private func stopKeyboardInsetAnimation() {
+        keyboardInsetLink?.invalidate()
+        keyboardInsetLink = nil
+    }
+
+    @objc private func stepKeyboardInsetAnimation() {
+        let p = min(1, max(0, (CACurrentMediaTime() - keyboardInsetStart) / keyboardInsetDuration))
+        // easeInOutCubic 逼近键盘缓动；inset 与 offset 每帧一起提交 —— 底边始终钉在输入栏顶。
+        let e = p < 0.5 ? 4 * p * p * p : 1 - pow(-2 * p + 2, 3) / 2
+        let bottom = keyboardInsetFrom.bottom + (keyboardInsetTo.bottom - keyboardInsetFrom.bottom) * e
+        let top = keyboardInsetFrom.top + (keyboardInsetTo.top - keyboardInsetFrom.top) * e
+        scroll?.commit(insets: .init(top: top, bottom: bottom), intent: keyboardInsetIntent)
+        if p >= 1 {
+            stopKeyboardInsetAnimation()
+            scroll?.commit(insets: keyboardInsetTo, intent: keyboardInsetIntent)
+        }
     }
 
     /// 唯一的建表入口：宽度来自唯一口径，高度来自唯一权威，位置来自唯一滚动权威。
