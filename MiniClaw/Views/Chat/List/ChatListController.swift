@@ -199,9 +199,13 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         keyboardInsetIntent = intent
         keyboardInsetStart = CACurrentMediaTime()
         keyboardInsetDuration = duration
-        let link = CADisplayLink(target: self, selector: #selector(stepKeyboardInsetAnimation))
+        let link = CADisplayLink(target: self, selector: #selector(stepKeyboardInsetAnimation(_:)))
         link.add(to: .main, forMode: .common)
         keyboardInsetLink = link
+        AppLogger.shared.info(
+            "[KbAnim] start from=\(String(format: "%.1f", from.bottom)) to=\(String(format: "%.1f", target.bottom))"
+                + " dur=\(String(format: "%.3f", duration)) offset=\(String(format: "%.1f", collectionView.contentOffset.y))",
+            category: "Keyboard")
     }
 
     private func stopKeyboardInsetAnimation() {
@@ -209,16 +213,21 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         keyboardInsetLink = nil
     }
 
-    @objc private func stepKeyboardInsetAnimation() {
+    @objc private func stepKeyboardInsetAnimation(_ link: CADisplayLink) {
         let p = min(1, max(0, (CACurrentMediaTime() - keyboardInsetStart) / keyboardInsetDuration))
         // easeInOutCubic 逼近键盘缓动；inset 与 offset 每帧一起提交 —— 底边始终钉在输入栏顶。
         let e = p < 0.5 ? 4 * p * p * p : 1 - pow(-2 * p + 2, 3) / 2
         let bottom = keyboardInsetFrom.bottom + (keyboardInsetTo.bottom - keyboardInsetFrom.bottom) * e
         let top = keyboardInsetFrom.top + (keyboardInsetTo.top - keyboardInsetFrom.top) * e
         scroll?.commit(insets: .init(top: top, bottom: bottom), intent: keyboardInsetIntent)
+        AppLogger.shared.info(
+            "[KbAnim] p=\(String(format: "%.2f", p)) bottom=\(String(format: "%.1f", collectionView.contentInset.bottom))"
+                + " offset=\(String(format: "%.1f", collectionView.contentOffset.y))",
+            category: "Keyboard")
         if p >= 1 {
             stopKeyboardInsetAnimation()
             scroll?.commit(insets: keyboardInsetTo, intent: keyboardInsetIntent)
+            AppLogger.shared.info("[KbAnim] done bottom=\(String(format: "%.1f", collectionView.contentInset.bottom))", category: "Keyboard")
         }
     }
 
