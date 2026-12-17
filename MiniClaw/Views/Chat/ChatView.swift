@@ -39,6 +39,11 @@ struct ChatView: View {
             ChatListRepresentable(session: session, revision: revision,
                                   bandHeight: bandHeight, viewport: viewport)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
+                // [S68] 列表自己用 contentInset 跟键盘高度，**不能再让 SwiftUI 随键盘把
+                // 列表 view 的高度从 874 压到 500**：那样 viewDidLayoutSubviews 会用新几何
+                // 算出 bottom=58 再启一轮动画（先跳到 max=3596、再回 3562），正是逐帧里的
+                // 「瞬间上去/下去 + 回弹」。留给输入栏的 keyboard safe area 不管它。
+                .ignoresSafeArea(.keyboard, edges: .bottom)
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
                 // 会话切换必须重建控制器（其 session 是不可变的），否则标题切了列表还是旧会话。
                 .id(session.id)
