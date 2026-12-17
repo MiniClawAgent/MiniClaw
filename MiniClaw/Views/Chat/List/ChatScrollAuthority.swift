@@ -38,11 +38,10 @@ final class ChatScrollAuthority {
         let resolvedTable = newTable ?? oldTable
         let requestedInsets = newInsets ?? oldInsets
 
-        // ① 短会话把剩余空间补进 top inset：内容底边贴住输入栏；长会话此项为负，仍取安全区 top。
-        let total = resolvedTable?.total ?? 0
-        let filledTop = max(requestedInsets.top,
-                            cv.bounds.height - requestedInsets.bottom - total)
-        let resolvedInsets = Insets(top: filledTop, bottom: requestedInsets.bottom)
+        // ① top 永远只取安全区：短会话（新建的「你好」这类）也从界面顶部开始排，
+        // 不把剩余空间补进 top inset 去把内容顶到输入栏上方。贴底只属于长会话的自然滚动结果。
+        // （S23 的 filledTop 贴底方案已撤回：唐唐 2026-12-17 明确反馈新消息应顶部开始。）
+        let resolvedInsets = requestedInsets
 
         if resolvedInsets != oldInsets {
             cv.contentInset = UIEdgeInsets(top: resolvedInsets.top, left: 0,
