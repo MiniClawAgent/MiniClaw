@@ -33,9 +33,9 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         // 背景由 SwiftUI 侧的 ThemeBackground 铺满，控制器与列表都保持透明（顶部/底部穿透）。
         view.backgroundColor = .clear
         collectionView.backgroundColor = .clear
-        collectionView.contentInsetAdjustmentBehavior = .never
-        // 指示器 inset 由唯一滚动权威显式写入，不让系统自动叠加另一套值。
-        collectionView.automaticallyAdjustsScrollIndicatorInsets = false
+        // [S70] 照 Minis：系统 keyboard safe area 自己改 adjustedContentInset；
+        // bottom 只固定放输入栏高度，不再随键盘高度重算。
+        collectionView.contentInsetAdjustmentBehavior = .automatic
         // 系统交互式下滑收键盘：不禁用列表 pan，不另装手势，不与滚动权威打架。
         collectionView.keyboardDismissMode = .interactive
         collectionView.register(ChatRowCell.self, forCellWithReuseIdentifier: ChatRowCell.reuseID)
@@ -71,6 +71,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // 意图快照必须早于任何几何写入（事后判定会被新 bounds 影响）。
+        let wasPinned = scroll?.isPinnedToBottom ?? true
         let intent = intentForInsetChange()
         let oldHeight = collectionView.bounds.height
         collectionView.frame = view.bounds
@@ -81,12 +82,36 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         if width != table?.textWidth {
             rebuild(intent: intent)
         } else if heightChanged {
-            // [S69] 高度变化（SwiftUI 的 keyboard safe area 压/放本 view）后一次 UIScrollView
-            // 动画贴底：不再自己逐帧改 inset，也不重启第二套动画。
-            applyInsets(intent, animated: true)
+            // [S70] 照 Minis：这里**不改 offset**，只把系统自动更新后的 adjusted inset
+            // 读进几何快照；0.3s（键盘动画走完）后再一次 scrollToBottom(animated:true)。
+            scroll?.syncAutoInsets()
+            if wasPinned { scheduleSettleScrollToBottom() }
+            AppLogger.shared.info(
+                "[Keyboard] safeArea h=\(String(format: "%.0f", oldHeight))→\(String(format: "%.0f", collectionView.bounds.height))"
+                    + " adjBottom=\(String(format: "%.1f", collectionView.adjustedContentInset.bottom))"
+                    + " insetBottom=\(String(format: "%.1f", collectionView.contentInset.bottom))"
+                    + " offset=\(String(format: "%.1f", collectionView.contentOffset.y))"
+                    + " pinned=\(wasPinned) total=\(String(format: "%.0f", table?.total ?? 0))",
+                category: "Keyboard")
         } else if occlusionChanged {
             applyInsets(intent)
         }
+    }
+
+    private var settleScrollWork: DispatchWorkItem?
+
+    /// Minis 同款：焦点/键盘高度变化后等 0.3s，再让 UIScrollView 自己滚到底。
+    private func scheduleSettleScrollToBottom() {
+        settleScrollWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.scroll?.scrollToBottom(animated: true)
+            AppLogger.shared.info(
+                "[Keyboard] settle scroll offset=\(String(format: "%.1f", self.collectionView.contentOffset.y))",
+                category: "Keyboard")
+        }
+        settleScrollWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
     /// 外部状态变化（发送、流式帧、终态）统一走这里刷新，意图由调用方给出。
@@ -127,17 +152,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         return .pinBottom
     }
 
-    private func applyInsets(_ intent: ChatScrollAuthority.Intent, animated: Bool = false) {
-        let insets = currentInsets()
-        if animated {
-            AppLogger.shared.info(
-                "[Keyboard] safeArea h=\(String(format: "%.0f", collectionView.bounds.height))"
-                    + " top=\(String(format: "%.1f", insets.top)) bottom=\(String(format: "%.1f", insets.bottom))"
-                    + " offset=\(String(format: "%.1f", collectionView.contentOffset.y))"
-                    + " total=\(String(format: "%.0f", table?.total ?? 0))",
-                category: "Keyboard")
-        }
-        scroll?.commit(insets: insets, intent: intent, animated: animated)
+    private func applyInsets(_ intent: ChatScrollAuthority.Intent) {
+        scroll?.commit(insets: currentInsets(), intent: intent)
     }
 
     /// 唯一的建表入口：宽度来自唯一口径，高度来自唯一权威，位置来自唯一滚动权威。
@@ -180,20 +196,17 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         // 键盘动画/几何变化后现量一次：缓存的是视图引用，不是旧坐标。
         viewport?.refresh()
         inputBarTop = viewport?.barTop ?? 0
-        let cvBottom = collectionView.convert(collectionView.bounds, to: nil).maxY
-        // 唯一事实：量到的输入栏顶边。内容底边落在它上方一个固定小间距。
-        // 首帧未实测时用键盘遮挡+安全区兜底，之后绝不再拼这几个量。
+        // [S70] bottom 只算「输入栏自身高度 + 4」：= view 高 − 输入栏顶 − 底部安全区。
+        // 键盘高度不再进 contentInset——它由 SwiftUI keyboard safe area 缩 view 高度负责；
+        // automatic adjustment 再把底部安全区（34pt，键盘态为0）叠进 adjustedContentInset。
         let bottom: CGFloat
         if inputBarTop > 0 {
-            bottom = max(0, cvBottom - inputBarTop) + ChatLayoutMetrics.inputBarGap
+            bottom = max(0, view.bounds.height - inputBarTop - view.safeAreaInsets.bottom)
+                + ChatLayoutMetrics.inputBarGap
         } else {
-            let keyboard = keyboardMetrics?.occlusion ?? 0
-            let safeBottom = view.window?.safeAreaInsets.bottom ?? view.safeAreaInsets.bottom
-            bottom = keyboard + (keyboard > 0 ? 0 : safeBottom)
-                + accessoryBandHeight + ChatLayoutMetrics.inputBarHeight + 8
+            bottom = ChatLayoutMetrics.inputBarHeight + 8
         }
-        return ChatScrollAuthority.Insets(top: view.safeAreaInsets.top,
-                                         bottom: bottom + accessoryBandHeight)
+        return ChatScrollAuthority.Insets(top: 0, bottom: bottom + accessoryBandHeight)
     }
 
     // MARK: - UICollectionViewDataSource

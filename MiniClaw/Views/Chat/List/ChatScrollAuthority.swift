@@ -30,10 +30,8 @@ final class ChatScrollAuthority {
     }
 
     /// 提交一次变更：表 / inset / 意图可任意组合，只写一次 inset 与一次 offset。
-    /// animated=true 时 offset 走 UIScrollView 自带动画（键盘安全区改高度后贴底用）；
-    /// inset 仍同步设置，不参与动画。
     func commit(table newTable: RowTable? = nil, insets newInsets: Insets? = nil,
-                intent: Intent = .none, animated: Bool = false) {
+                intent: Intent = .none) {
         guard let cv = collectionView, let layout else { return }
         let oldTable = table
         let oldInsets = insets
@@ -61,7 +59,7 @@ final class ChatScrollAuthority {
         let target = adjustment(intent: intent, oldTable: oldTable, newTable: resolvedTable,
                                 oldInsets: oldInsets, newInsets: insets, cv: cv)
         if abs(target - cv.contentOffset.y) > 0.5 {
-            cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: animated)
+            cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: false)
         }
         layout.invalidateLayout()
     }
@@ -71,6 +69,22 @@ final class ChatScrollAuthority {
         guard let cv = collectionView, let table else { return true }
         let maxOffset = max(-insets.top, table.total + insets.bottom - cv.bounds.height)
         return maxOffset - cv.contentOffset.y <= 4
+    }
+
+    /// [S70] SwiftUI keyboard safe area 让 adjustedContentInset 自己变后，只读回快照，
+    /// 不写 offset / 不触发 pin（等 0.3s 的 settle scroll 才动）。
+    func syncAutoInsets() {
+        guard let cv = collectionView else { return }
+        insets = Insets(top: cv.adjustedContentInset.top, bottom: cv.adjustedContentInset.bottom)
+    }
+
+    /// [S70] 键盘动画走完后才调一次：UIScrollView 自带滚到底动画。
+    func scrollToBottom(animated: Bool) {
+        guard let cv = collectionView, let table else { return }
+        let maxOffset = max(-insets.top, table.total + insets.bottom - cv.bounds.height)
+        if abs(maxOffset - cv.contentOffset.y) > 0.5 {
+            cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: maxOffset), animated: animated)
+        }
     }
 
     /// 只读判定：视口顶部那行的稳定 id，用作锚点意图的输入。
