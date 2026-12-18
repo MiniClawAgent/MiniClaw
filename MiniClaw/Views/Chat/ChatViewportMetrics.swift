@@ -60,6 +60,10 @@ final class ChatViewportMetrics: NSObject, ObservableObject {
             followLastTickAt = nil
             followStartedAt = Date()
             let link = CADisplayLink(target: self, selector: #selector(displayLinkTick(_:)))
+            // [S109] CADisplayLink 在 iPhone 上默认只跑60Hz；SwiftUI 的 withAnimation 在
+            // 16 Pro 上实际是120Hz（S105 的 1/120s 采样能看到每8ms变化的新 top）。
+            // 不设 preferredFrameRateRange 等于每两帧才采一次 → 用户看到的一顿一顿。
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             link.add(to: .main, forMode: .common)
             followLink = link
         }

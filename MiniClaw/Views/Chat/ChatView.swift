@@ -185,19 +185,23 @@ struct ChatView: View {
             let height = UIScreen.main.bounds.height - value.cgRectValue.minY
             if height > 80 && height <= 480 {
                 let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
-                keyboardAnimationDuration = duration
+                // [S109] 系统时长0.38s 实测偏慢；统一 0.8×（0.30s）让输入栏/列表一起更快。
+                // 全程我们用同一个值驱动底部留白 + 列表 offset，保持一致。
+                let effectiveDuration = max(0.18, duration * 0.8)
+                keyboardAnimationDuration = effectiveDuration
                 lastKeyboardHeight = height
                 if abs(height - keyboardHeight) > 0.5 {
                     // [S104] 现在 44 的异常中间态已被 S101/S102/S103 的 handoff/80 容差
                     // 修掉；恢复系统时长的 withAnimation，否则键盘留白瞬间从0→340，
                     // 用户看到键盘收起非常快、展开内容回弹。
-                    withAnimation(.easeOut(duration: duration)) { keyboardHeight = height }
+                    withAnimation(.easeOut(duration: effectiveDuration)) { keyboardHeight = height }
                 }
                 AppLogger.shared.info(
                     "[Keyboard] notify accept h=\(String(format: "%.0f", height))"
                         + " frameMinY=\(String(format: "%.0f", value.cgRectValue.minY))"
                         + " focused=\(isInputFocused) panel=\(showAttachmentPanel)"
-                        + " dur=\(String(format: "%.2f", duration))",
+                        + " dur=\(String(format: "%.2f", duration))"
+                        + " eff=\(String(format: "%.2f", effectiveDuration))",
                     category: "Keyboard")
             } else if height > 480 {
                 AppLogger.shared.warn(
