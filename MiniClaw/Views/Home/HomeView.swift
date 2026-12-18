@@ -720,13 +720,7 @@ struct HomeView: View {
         Menu {
             #if ISH_ENABLED
             Section {
-                Button {
-                    showTerminal = true
-                } label: {
-                    Label(String(localized: "terminal"), systemImage: "terminal")
-                }
-                .disabled(!alpineReady)
-
+                // [S90] 终端入口隐藏：不给用户自己输入执行内容。Rootfs 管理保留。
                 Button {
                     showRootfsManager = true
                 } label: {

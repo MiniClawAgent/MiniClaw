@@ -163,9 +163,8 @@ struct ChatView: View {
                 Label(String(localized: "context_usage"), systemImage: "gauge.with.needle")
             }
             Divider()
-            Button { showTerminal = true } label: {
-                Label(String(localized: "terminal"), systemImage: "terminal")
-            }
+            // [S90] 终端入口隐藏：不再让用户手动进终端自己输入执行内容。
+            // AI 的 shell_execute 工具和终端查看页代码保留，仅去掉这个菜单入口。
             Button { showBrowser = true } label: {
                 Label(String(localized: "browser"), systemImage: "safari")
             }
