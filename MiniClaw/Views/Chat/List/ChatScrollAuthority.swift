@@ -78,10 +78,15 @@ final class ChatScrollAuthority {
         insets = Insets(top: cv.adjustedContentInset.top, bottom: cv.adjustedContentInset.bottom)
     }
 
+    /// 当前 inset / bounds 下的最大可滚 offset（只读；键盘过渡前可先取旧值）。
+    var maxOffset: CGFloat {
+        guard let cv = collectionView, let table else { return 0 }
+        return max(-insets.top, table.total + insets.bottom - cv.bounds.height)
+    }
+
     /// [S70] 键盘动画走完后才调一次：UIScrollView 自带滚到底动画。
     func scrollToBottom(animated: Bool) {
-        guard let cv = collectionView, let table else { return }
-        let maxOffset = max(-insets.top, table.total + insets.bottom - cv.bounds.height)
+        guard let cv = collectionView else { return }
         if abs(maxOffset - cv.contentOffset.y) > 0.5 {
             cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: maxOffset), animated: animated)
         }

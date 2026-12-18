@@ -75,6 +75,9 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         let intent = intentForInsetChange()
         let oldHeight = collectionView.bounds.height
         let oldOffset = collectionView.contentOffset.y
+        // [S73] 进 viewDidLayout 时 contentOffset 可能已被自动安全区拨过 34pt；
+        // 用「变化前几何 + 变化前 insets」算出旧的底部位置作为还原起点（更可靠）。
+        let oldMax = scroll?.maxOffset ?? oldOffset
         collectionView.frame = view.bounds
         // 键盘事实不变但几何变了，按当前几何重推遮挡量，不缓存推导值。
         let occlusionChanged = keyboardMetrics?.recompute() ?? false
@@ -88,12 +91,13 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
             // 旧 offset 存下来，高度变完 + syncAutoInsets 之后先还原它，再立刻基于新
             // inset 滚到底：一次 UIScrollView 动画，不再等 0.3s 的空档。
             scroll?.syncAutoInsets()
-            if wasPinned { scroll?.settleKeyboardChange(restoringOffset: oldOffset) }
+            if wasPinned { scroll?.settleKeyboardChange(restoringOffset: oldMax) }
             AppLogger.shared.info(
                 "[Keyboard] safeArea h=\(String(format: "%.0f", oldHeight))→\(String(format: "%.0f", collectionView.bounds.height))"
                     + " adjBottom=\(String(format: "%.1f", collectionView.adjustedContentInset.bottom))"
                     + " insetBottom=\(String(format: "%.1f", collectionView.contentInset.bottom))"
                     + " oldOffset=\(String(format: "%.1f", oldOffset))"
+                    + " oldMax=\(String(format: "%.1f", oldMax))"
                     + " offset=\(String(format: "%.1f", collectionView.contentOffset.y))"
                     + " pinned=\(wasPinned) total=\(String(format: "%.0f", table?.total ?? 0))",
                 category: "Keyboard")
