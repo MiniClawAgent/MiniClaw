@@ -257,10 +257,6 @@ private struct ToolLivePageView: View {
         return "\(m)m\(s)s"
     }
 
-    private var argumentsText: String {
-        detail.formattedArguments.isEmpty ? "—" : detail.formattedArguments
-    }
-
     private var outputText: String {
         detail.resultText.isEmpty ? String(localized: "no_output") : detail.resultText
     }
@@ -272,7 +268,9 @@ private struct ToolLivePageView: View {
             LiveTailScroll(version: detail, followTail: $followTail) {
                 VStack(alignment: .leading, spacing: 12) {
                     statusRow
-                    section(String(localized: "tool_detail_arguments"), argumentsText, mono: true)
+                    if !(displayAction.isEmpty && (displayParam ?? "").isEmpty) {
+                        pillsRow
+                    }
                     payload
                 }
                 .padding(.horizontal, 16)
@@ -353,6 +351,82 @@ private struct ToolLivePageView: View {
         }
     }
 
+    // MARK: [S76] 布局：动作 / 参数 两粒胶囊（照 Minis 的 navigate + url）
+
+    private var displayAction: String {
+        switch kind {
+        case .browserTool(let action): return action
+        case .shellTool: return "shell"
+        case .fileReadTool: return "read"
+        case .fileWriteTool: return "write"
+        case .fileEditTool: return "edit"
+        case .readImageTool: return "image"
+        case .memoryTool(let action): return action.isEmpty ? "memory" : action
+        case .subagentTool: return "subagent"
+        default: return detail.name
+        }
+    }
+
+    private var displayParam: String? {
+        switch kind {
+        case .browserTool:
+            if let browserURL, !browserURL.isEmpty { return browserURL }
+            if let arg = browserArgumentURL { return arg }
+            return nil
+        case .shellTool(let command): return command.isEmpty ? nil : command
+        case .fileReadTool(let path), .fileWriteTool(let path), .fileEditTool(let path):
+            return path.isEmpty ? nil : path
+        case .readImageTool(let path): return path.isEmpty ? nil : path
+        case .memoryTool(let action), .subagentTool(let action):
+            return action.isEmpty ? nil : action
+        default:
+            if let activity = detail.activity, !activity.isEmpty { return activity }
+            return stringArgument("path", "command", "url", "query")
+        }
+    }
+
+    private var browserArgumentURL: String? {
+        if let top = stringArgument("url", "link", "href") { return top }
+        guard let params = argumentDict["params"] else { return nil }
+        if let dict = params as? [String: Any], let url = dict["url"] as? String, !url.isEmpty {
+            return url
+        }
+        if let raw = params as? String, let data = raw.data(using: .utf8),
+           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let url = dict["url"] as? String, !url.isEmpty {
+            return url
+        }
+        return nil
+    }
+
+    private var pillsRow: some View {
+        HStack(spacing: 8) {
+            if !displayAction.isEmpty {
+                Text(displayAction)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.blue)
+                    .clipShape(Capsule())
+                    .lineLimit(1)
+            }
+            if let param = displayParam, !param.isEmpty {
+                Text(param)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Color(uiColor: .label))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color(uiColor: .tertiarySystemFill))
+                    .clipShape(Capsule())
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
     @ViewBuilder
     private var payload: some View {
         switch kind {
@@ -363,7 +437,7 @@ private struct ToolLivePageView: View {
             if let pairs {
                 FileDiffView(path: path, old: pairs.old, new: pairs.new)
                 if !detail.resultText.isEmpty {
-                    section(String(localized: "tool_detail_result"), sanitized(detail.resultText), mono: true)
+                    resultCard(sanitized(detail.resultText), mono: true)
                 }
             } else {
                 section(String(localized: "tool_detail_result"), sanitized(outputText), mono: true)
@@ -394,9 +468,6 @@ private struct ToolLivePageView: View {
 
     @ViewBuilder
     private func browserPayload(action: String) -> some View {
-        if let browserURL, !browserURL.isEmpty {
-            section("URL", browserURL, mono: true)
-        }
         if let browserSnapshot {
             Image(uiImage: browserSnapshot)
                 .resizable()
@@ -417,7 +488,7 @@ private struct ToolLivePageView: View {
             .frame(maxWidth: .infinity, minHeight: 110)
         }
         if !detail.resultText.isEmpty {
-            section(String(localized: "tool_detail_result"), outputText, mono: false)
+            resultCard(sanitized(outputText), mono: true, symbol: "globe")
         }
     }
 
@@ -434,7 +505,7 @@ private struct ToolLivePageView: View {
             LiveImagePreview(url: url)
         }
         if !detail.resultText.isEmpty {
-            section(String(localized: "tool_detail_result"), outputText, mono: false)
+            resultCard(sanitized(outputText), mono: false)
         }
     }
 
@@ -461,6 +532,32 @@ private struct ToolLivePageView: View {
     private func sanitized(_ text: String) -> String {
         text.replacingOccurrences(of: #"\u{001B}\[[0-9;?]*[ -/]*[@-~]"#,
                                   with: "", options: .regularExpression)
+    }
+
+    /// Minis 同款「结果」块：整宽标题栏（图标+结果）+ 分隔线 + 等宽文本。
+    private func resultCard(_ body: String, mono: Bool = true, symbol: String = "doc.text") -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Text(String(localized: "tool_detail_result"))
+                    .font(.system(size: 13, weight: .medium))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(Color(uiColor: .tertiarySystemFill))
+            Divider()
+            Text(body)
+                .font(mono ? .system(size: 12, design: .monospaced) : .system(size: 14))
+                .foregroundStyle(Color(uiColor: .label))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+        }
+        .background(Color(uiColor: .secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
     }
 
     private func section(_ title: String, _ body: String, mono: Bool) -> some View {
