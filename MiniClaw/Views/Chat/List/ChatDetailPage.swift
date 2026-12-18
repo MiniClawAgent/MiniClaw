@@ -149,12 +149,12 @@ struct ChatLiveSheetView: View {
             case .thinking(let id, let text):
                 header(symbol: "wand.and.stars",
                        title: String(localized: "deep_thinking"),
-                       subtitle: String(format: String(localized: "char_count_format"), text.count),
+                       subtitle: model.thinkingDescriptor.isEmpty ? nil : model.thinkingDescriptor,
                        tone: .success, index: index, total: total)
                 Divider()
                 LiveTailScroll(version: text, followTail: $followTail) {
                     VStack(alignment: .leading, spacing: 12) {
-                        thinkingStatusRow(id: id)
+                        thinkingStatusRow(id: id, textCount: text.count)
                         thinkingResultCard(text)
                     }
                     .padding(.horizontal, 16)
@@ -170,15 +170,23 @@ struct ChatLiveSheetView: View {
     /// [S78] 思考状态行——与工具状态行同一套版式：圆点 + 状态 + 右侧耗时。
     /// 「思考中」判据 = 该段还在 runtime 流式思考里、所属 message 仍在 streaming，
     /// 且最后一次思考 token 距今 < 2s；否则已完成。
-    private func thinkingStatusRow(id: UUID) -> some View {
+    private func thinkingStatusRow(id: UUID, textCount: Int) -> some View {
         let timing = model.thinkingTiming(for: id)
         return TimelineView(.periodic(from: .now, by: 1)) { context in
             let active = thinkingIsActive(timing, now: context.date)
             HStack(spacing: 7) {
-                Circle()
-                    .fill(active ? Color.green : Color(uiColor: .secondaryLabel))
-                    .frame(width: 7, height: 7)
-                Text(active ? String(localized: "thinking") : String(localized: "completed"))
+                if active {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .frame(width: 14, height: 14)
+                } else {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.green)
+                        .frame(width: 14, height: 14)
+                }
+                Text((active ? String(localized: "thinking") : String(localized: "completed"))
+                     + " · " + String(format: String(localized: "char_count_format"), textCount))
                     .font(.system(size: 12, weight: .medium))
                 Spacer()
                 if let elapsed = thinkingElapsed(timing, active: active, now: context.date) {

@@ -111,6 +111,14 @@ final class ChatLiveSheetModel: ObservableObject {
         return ThinkingTiming(startedAt: nil, endedAt: nil, messageIsStreaming: false)
     }
 
+    /// [S79] 思考卡片副标题：模型名 · 思考强度（数据来自当前会话，沿用会话 header 的 modelName/thinkingLevel）。
+    var thinkingDescriptor: String {
+        let name = session.modelName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let level = session.thinkingLevel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if name.isEmpty { return level }
+        return level.isEmpty ? name : "\(name) · \(level)"
+    }
+
     func liveBlock(for id: UUID) -> AssistantBlock? {
         runtime?.streamingToolExecutions.first { $0.block.id == id }?.block
     }
