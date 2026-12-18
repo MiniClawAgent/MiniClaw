@@ -39,7 +39,8 @@ struct ChatInputBar: View {
             if slashTriggerIndex != nil {
                 SlashCommandOverlay(filter: slashFilter, commands: commands,
                                     onSelect: onSlashCommand)
-                    .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
+                    // [S94] 面板与输入栏整体同宽（含左侧 + 按钮）：外层 ChatView 已有
+                    // horizontalInset(16)，这里之前又加了一层 16，左右各短 16pt。
                     .padding(.bottom, measuredHeight + 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
