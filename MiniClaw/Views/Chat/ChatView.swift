@@ -12,6 +12,8 @@ struct ChatView: View {
     @State private var showTokenUsage = false
     @State private var showTerminal = false
     @State private var showBrowser = false
+    /// [S118] 点聊天链接时带进浏览器的 URL；普通「浏览器」入口为 nil。
+    @State private var browserStartURL: URL?
     @State private var pendingAttachments: [InputAttachment] = []
     @State private var attachmentSource: ChatAttachmentSource?
     @State private var attachmentNotice: String?
@@ -25,6 +27,8 @@ struct ChatView: View {
     @State private var keyboardAnimationDuration: Double = 0.25
     @StateObject private var viewport = ChatViewportMetrics()
     @EnvironmentObject private var appState: AppState
+    /// 设置→通用→「显示思考过程」等聊天设置即时驱动界面（SettingsStore 是唯一源）。
+    @ObservedObject private var settingsStore = SettingsStore.shared
     /// [S103] 开发者选项开关：新「双行输入 + 附件面板」实验输入形态。
     /// 默认 false → 保持 S94 的正常单行输入 + 外置「+」小菜单；只有开发者选项里打开才走新路径。
     @AppStorage("dev.attachmentPanelInput") private var usesAttachmentPanelInput = false
@@ -126,8 +130,8 @@ struct ChatView: View {
             ToolbarItem(placement: .navigationBarTrailing) { sessionMenu }
         }
         .sheet(isPresented: $showTokenUsage) { SessionTokenUsageView(session: session) }
-        .sheet(isPresented: $showBrowser) {
-            BrowserView(startURL: nil).presentationDetents([.large])
+        .sheet(isPresented: $showBrowser, onDismiss: { browserStartURL = nil }) {
+            BrowserView(startURL: browserStartURL).presentationDetents([.large])
         }
         .fullScreenCover(isPresented: $showTerminal) {
             TerminalView(initialSessionID: session.id, initialSessionTitle: session.title)
@@ -154,6 +158,20 @@ struct ChatView: View {
                     appState.drainPendingQueueIfNeeded(sessionID: session.id)
                 }
             }
+        }
+        // [S118] 设置页改「显示思考过程」后，列表行投影必须重算（思考指示器行
+        // 的显示/隐藏会改行数与高度→必须走同一 revision/rebuild 通道）。
+        .onChange(of: settingsStore.settings.chat.showThinking) { _ in
+            revision += 1
+        }
+        // [S118] 聊天文字里点链接（MiniClawOpenURLHandler.openLinksInline()==true）：
+        // 带 URL 打开内置浏览器 sheet。普通 http 链接沿用 BrowserView.startURL 的新标签路径。
+        .onReceive(NotificationCenter.default.publisher(for: .miniClawOpenURLRequested)) { note in
+            guard let url = note.object as? URL,
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https" else { return }
+            browserStartURL = url
+            showBrowser = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .chatInputAppendRequested)) { note in
             if let sid = note.userInfo?["sessionID"] as? String, sid != session.id.uuidString { return }

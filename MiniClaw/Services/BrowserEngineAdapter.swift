@@ -94,11 +94,19 @@ final class BrowserEngineAdapter: ObservableObject {
 
     // MARK: - UA / Cookie / 缓存（体系统一后的唯一实现）
 
-    /// UA 预设：唯一事实来源是**引擎池**的 `MiniClawUAProfile`。
-    /// 旧的 `UAProfile`（key "miniClaw.browserUAProfile"）只作用于从不上屏的旧标签，已随旧体系删除。
+    /// UA 预设：唯一事实来源是 SettingsStore.browser.uaMode（通用设置里那组
+    /// mobile/desktop/custom 字段）。getter 始终从设置现算；setter 写回设置并应用
+    /// 到全部池。旧的 `UAProfile`（key "miniClaw.browserUAProfile"）已删。
+    /// [S118] 之前 getter/setter 只读写池里另一套 UserDefaults，通用设置的 UA
+    /// Picker 写了也没人读 → 设置不生效；这里统一成一个源。
     var uaProfile: MiniClawUAProfile {
-        get { pool.userAgentProfile }
-        set { pool.setUserAgentProfile(newValue) }
+        get { MiniClawUAProfile.fromSettingsMode(SettingsStore.shared.settings.browser.uaMode) }
+        set {
+            var b = SettingsStore.shared.settings.browser
+            b.uaMode = newValue.settingsMode
+            SettingsStore.shared.set(b, domain: .browser, summary: String(localized: "edit_browser_settings"))
+            applyUAProfileToAllTabs()
+        }
     }
     /// 当前 UA 字符串（设置页预览用）。
     var currentUAString: String { pool.resolvedUserAgentString() ?? "" }
@@ -106,7 +114,20 @@ final class BrowserEngineAdapter: ObservableObject {
     /// 注意：引擎 `setUserAgent` 会**重建** WKWebView，故改完必须主动通知 SwiftUI 重取
     /// `activeWebView`（否则新实例要等下一个 @Published 事件才挂上，中间可能空白一帧）。
     func applyUAProfileToAllTabs() {
-        pool.applyUserAgentToAllTabs()
+        // [S118] 从前只 apply 当前池当前 profile，而通用设置写的是另一个 settings 值 →
+        // 什么都不发生。现在从 SettingsStore.browser 现取，并同步到适配器持有的全部池，
+        // 这样切 UA 后别的会话页/工具链也不会继续用旧 UA。
+        let b = SettingsStore.shared.settings.browser
+        let profile = MiniClawUAProfile.fromSettingsMode(b.uaMode)
+        let custom = b.userAgent
+        var seen = Set<ObjectIdentifier>()
+        var all: [MiniClawTabPool] = [fallbackPool, sharedPool]
+        all.append(contentsOf: pools.values)
+        for p in all where seen.insert(ObjectIdentifier(p)).inserted {
+            p.customUserAgentString = custom
+            // 走已有唯一写入入口（同时写旧 UserDefaults 键，兼容仍直接读它的旧代码）。
+            p.setUserAgentProfile(profile, persist: true)
+        }
         objectWillChange.send()
     }
 

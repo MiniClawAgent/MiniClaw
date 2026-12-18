@@ -184,7 +184,10 @@ extension RowRole {
 
 /// 消息 → 行的**唯一投影**。数组顺序即消息顺序（Domain 只追加、不重排），不再排序。
 enum RowProjection {
-    static func rows(from sources: [RowSource]) -> [Row] {
+    /// - Parameter showThinking: 设置→通用→「显示思考过程」。false 时只从指示器行里
+    ///   去掉 `.thinking` 指示器（工具指示器、它们的分组/轮次、正文切片位置都不变），
+    ///   某轮只有思考没有工具时整行省略。分组仍按思考标记划界，因此工具不会被揉成一行。
+    static func rows(from sources: [RowSource], showThinking: Bool = true) -> [Row] {
         var rows: [Row] = []
         for source in sources {
             switch source.role {
@@ -201,7 +204,7 @@ enum RowProjection {
                 rows.append(Row(id: "\(source.id.uuidString):header", messageID: source.id,
                                 role: .assistant, kind: .header(name: source.headerName),
                                 markdown: ""))
-                rows.append(contentsOf: assistantRows(source))
+                rows.append(contentsOf: assistantRows(source, showThinking: showThinking))
             case .other:
                 continue
             }
@@ -213,7 +216,7 @@ enum RowProjection {
     ///
     /// 为什么不用 `position`：它是正文字符插入位置，真机数据里几乎所有工具事件都是 0，
     /// 不是轮号。轮次由思考段（index=迭代轮次）在 timelineOrder 上划界。
-    private static func assistantRows(_ source: RowSource) -> [Row] {
+    private static func assistantRows(_ source: RowSource, showThinking: Bool) -> [Row] {
         struct Marker {
             let order: Int
             let position: Int
@@ -269,13 +272,18 @@ enum RowProjection {
                 }
                 cursor = group.position
             }
-            let thinkingText = group.indicators.compactMap {
+            let visibleIndicators = showThinking ? group.indicators : group.indicators.filter {
+                if case .thinking = $0 { return false }
+                return true
+            }
+            if visibleIndicators.isEmpty { continue }
+            let thinkingText = showThinking ? group.indicators.compactMap {
                 if case .thinking(_, _, let text) = $0 { return text }
                 return nil
-            }.joined(separator: "\n")
+            }.joined(separator: "\n") : ""
             rows.append(Row(id: "\(source.id.uuidString):\(group.key):indicators",
                             messageID: source.id, role: .assistant,
-                            kind: .indicators(group.indicators), markdown: thinkingText))
+                            kind: .indicators(visibleIndicators), markdown: thinkingText))
         }
         if cursor < count {
             let piece = slice(source.content, from: cursor, to: count)

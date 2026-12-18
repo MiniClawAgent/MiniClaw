@@ -211,3 +211,24 @@ public enum MiniClawUAProfile: String {
         }
     }
 }
+
+extension MiniClawUAProfile {
+    /// [S118] 通用设置 BrowserSettings.uaMode 的文案值（mobile/desktop/custom）
+    /// 与引擎池 UA 枚举的唯一映射，避免两侧各写一套 switch。
+    public static func fromSettingsMode(_ mode: String) -> MiniClawUAProfile {
+        switch mode.lowercased() {
+        case "mobile", "mobile_safari": return .mobileSafari
+        case "desktop", "desktop_safari": return .desktopSafari
+        case "custom": return .custom
+        default: return .desktopSafari
+        }
+    }
+
+    public var settingsMode: String {
+        switch self {
+        case .mobileSafari: return "mobile"
+        case .desktopSafari: return "desktop"
+        case .custom: return "custom"
+        }
+    }
+}

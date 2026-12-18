@@ -29,6 +29,9 @@ struct BrowserSheetSettingsView: View {
                 Picker(String(localized: "ua_preset"), selection: $uaProfile) {
                     Text("Mobile Safari").tag(MiniClawUAProfile.mobileSafari)
                     Text("Desktop Safari").tag(MiniClawUAProfile.desktopSafari)
+                    // [S118] 通用设置支持 uaMode=custom；补上第三项，避免选中自定义后
+                    // 这里没有任何 tag 匹配（Picker 空白）。
+                    Text(String(localized: "custom")).tag(MiniClawUAProfile.custom)
                 }
                 .pickerStyle(.segmented)
 
@@ -124,11 +127,11 @@ struct BrowserSheetSettingsView: View {
             searchEngine = SearchEngine(rawValue: SettingsStore.shared.settings.browser.searchEngine) ?? .auto
         }
         .onChange(of: uaProfile) { newVal in
+            // [S118] setter 会写回 SettingsStore.browser.uaMode 并应用到全部池。
             BrowserEngineAdapter.shared.uaProfile = newVal
-            BrowserEngineAdapter.shared.applyUAProfileToAllTabs()
             // UA 变更只影响后续 HTTP 请求：立即刷新当前页让新 UA 生效。
             // [2026-09-15 体系统一] 旧 UAProfile 体系（key "miniClaw.browserUAProfile"）已删，
-            // UA 唯一事实来源 = 引擎池 MiniClawUAProfile；刷新也走适配器（即用户看到的页面）。
+            // [S118] UA 事实源 = SettingsStore.browser.uaMode；适配器 setter 会写回并应用到全部池。
             BrowserEngineAdapter.shared.uiReload()
         }
     }

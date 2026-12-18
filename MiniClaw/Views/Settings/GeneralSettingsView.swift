@@ -83,8 +83,12 @@ struct GeneralSettingsView: View {
     }
 
     private func saveBrowser() {
+        let previous = SettingsStore.shared.settings.browser
         SettingsStore.shared.set(browser, domain: .browser, summary: String(localized: "edit_browser_settings"))
-        // 立即把 UA 形态同步到浏览器运行时（若当前有打开的标签）。
-        BrowserEngineAdapter.shared.applyUAProfileToAllTabs()
+        // [S118] 只有 UA 字段变化才重建各池的 WebView（setUserAgent 会重建 WKWebView）。
+        // 之前改 maxTabs/拦截弹窗等也顺手 apply，所有标签白 reload 一遍。
+        if previous.uaMode != browser.uaMode || previous.userAgent != browser.userAgent {
+            BrowserEngineAdapter.shared.applyUAProfileToAllTabs()
+        }
     }
 }

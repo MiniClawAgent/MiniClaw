@@ -41,7 +41,9 @@ struct MemorySettings: Codable {
 struct BrowserSettings: Codable, Equatable {
     var maxTabs: Int = 3
     /// User-Agent 形态：mobile / desktop / custom（custom 时取 userAgent 字段）
-    var uaMode: String = "mobile"
+    /// [S118] 现在由通用设置的 UA Picker 真正驱动引擎池；默认仍沿用 S77
+    /// 「AI 使用自带浏览器默认桌面版」，与 MiniClawTabPool.userAgentProfile 初值一致。
+    var uaMode: String = "desktop"
     var userAgent: String = ""
     var blockPopups: Bool = true
     var defaultHomeURL: String = "https://www.apple.com"
@@ -63,7 +65,7 @@ struct BrowserSettings: Codable, Equatable {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         maxTabs = try c.decodeIfPresent(Int.self, forKey: .maxTabs) ?? 3
-        uaMode = try c.decodeIfPresent(String.self, forKey: .uaMode) ?? "mobile"
+        uaMode = try c.decodeIfPresent(String.self, forKey: .uaMode) ?? "desktop"
         userAgent = try c.decodeIfPresent(String.self, forKey: .userAgent) ?? ""
         blockPopups = try c.decodeIfPresent(Bool.self, forKey: .blockPopups) ?? true
         defaultHomeURL = try c.decodeIfPresent(String.self, forKey: .defaultHomeURL) ?? "https://www.apple.com"

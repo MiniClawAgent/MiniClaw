@@ -202,6 +202,10 @@ public final class MiniClawTabPool: ObservableObject {
 
     private static let uaProfileKey = "BrowserUserAgentProfile"
     private static let uaCustomStringKey = "BrowserCustomUserAgentString"
+    /// [S118] 一次性迁移标记：旧版真正生效的是上面两个 UserDefaults 键，而
+    /// SettingsStore.browser.uaMode 是没人读的默认值("mobile")。首次把设置接成
+    /// 唯一源前，先以旧实际 UA 值回填设置，避免升级后默认从桌面版悄悄变手机版。
+    private static let uaSettingsMigratedKey = "BrowserSettingsUASourceMigrated"
 
     private static let viewportWidthKey = "BrowserCustomViewportWidth"
     private static let viewportHeightKey = "BrowserCustomViewportHeight"
@@ -253,14 +257,29 @@ public final class MiniClawTabPool: ObservableObject {
         return stopped
     }
 
+    /// [S118] 首次启动时把旧实际 UA 值迁进 SettingsStore，随后设置即唯一源。
+    private static func migrateLegacyUASettingIfNeeded() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: uaSettingsMigratedKey) else { return }
+        defaults.set(true, forKey: uaSettingsMigratedKey)
+        guard let raw = defaults.string(forKey: uaProfileKey),
+              let profile = MiniClawUAProfile(rawValue: raw) else { return }
+        var b = SettingsStore.shared.settings.browser
+        b.uaMode = profile.settingsMode
+        if let custom = defaults.string(forKey: uaCustomStringKey), !custom.isEmpty {
+            b.userAgent = custom
+        }
+        SettingsStore.shared.set(b, domain: .browser, summary: String(localized: "edit_browser_settings"))
+    }
+
     public init() {
-        if let raw = UserDefaults.standard.string(forKey: Self.uaProfileKey),
-           let profile = MiniClawUAProfile(rawValue: raw) {
-            userAgentProfile = profile
-        }
-        if let custom = UserDefaults.standard.string(forKey: Self.uaCustomStringKey) {
-            customUserAgentString = custom
-        }
+        // [S118] UA 唯一源改为 SettingsStore.browser（通用设置里那组确实可改、可持久化
+        // 的 mobile/desktop/custom 字段）。旧 BrowserUserAgentProfile UserDefaults
+        // 只用于首次迁移，之后不再作为池的启动初值（避免两份真相打架）。
+        Self.migrateLegacyUASettingIfNeeded()
+        let browser = SettingsStore.shared.settings.browser
+        userAgentProfile = MiniClawUAProfile.fromSettingsMode(browser.uaMode)
+        customUserAgentString = browser.userAgent
         customViewportWidth = UserDefaults.standard.integer(forKey: Self.viewportWidthKey)
         customViewportHeight = UserDefaults.standard.integer(forKey: Self.viewportHeightKey)
         startIdleTimer()

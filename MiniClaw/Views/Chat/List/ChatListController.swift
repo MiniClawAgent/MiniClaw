@@ -180,7 +180,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private func rebuild(intent: ChatScrollAuthority.Intent) {
         let runtime = AppState.shared?.chatRuntimes[session.id]
         let sources = ChatSnapshot.sources(session: session, runtime: runtime)
-        let rows = RowProjection.rows(from: sources)
+        let rows = RowProjection.rows(from: sources, showThinking: SettingsStore.shared.settings.chat.showThinking)
         let textWidth = ChatLayoutMetrics.textWidth(containerWidth: view.bounds.width)
         let newTable = HeightAuthority.buildTable(rows: rows, textWidth: textWidth, style: style,
                                                   sessionID: session.id)
@@ -215,7 +215,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
             return
         }
         let runtime = AppState.shared?.chatRuntimes[session.id]
-        let rows = RowProjection.rows(from: ChatSnapshot.sources(session: session, runtime: runtime))
+        let rows = RowProjection.rows(from: ChatSnapshot.sources(session: session, runtime: runtime), showThinking: SettingsStore.shared.settings.chat.showThinking)
         let anchorID = scroll?.anchorRowID(in: old)
         let pinned = scroll?.isPinnedToBottom ?? true
         let newTable = HeightAuthority.patch(table: old, rows: rows, style: style,

@@ -34,6 +34,8 @@ struct ChatInputBar: View {
 
     /// 旧版外置圆按钮按胶囊高度取边长。
     @State private var pillHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
+    /// 设置→通用→「回车发送」即时生效（SettingsStore 是唯一源）。
+    @ObservedObject private var settingsStore = SettingsStore.shared
 
     var body: some View {
         inputSurface
@@ -149,12 +151,17 @@ struct ChatInputBar: View {
     }
 
     private var messageField: some View {
-        TextField(String(localized: "type_a_message"), text: $text, axis: .vertical)
+        // [S118] 设置→通用→「回车发送」之前一直是死开关：写了 SettingsStore 却没人读。
+        // 开：单行+发送键；关：多行等宽 1...6 行+回车换行（与旧版 ChatInputBar 语义一致）。
+        // 外接键盘与软键盘的 return 都走 onSubmit，因此两种情况都能覆盖。
+        let enterToSend = settingsStore.settings.chat.enterToSend
+        return TextField(String(localized: "type_a_message"), text: $text,
+                         axis: enterToSend ? .horizontal : .vertical)
             .font(.body)
-            .lineLimit(1...6)
-            .submitLabel(.send)
+            .lineLimit(enterToSend ? 1...1 : 1...6)
+            .submitLabel(enterToSend ? .send : .return)
             .focused(focus)
-            .onSubmit(send)
+            .onSubmit { if enterToSend { send() } }
     }
 
     /// 第二行的附件按钮：不做外置圆按钮，直接放进输入框；面板打开时变 x（再点回键盘）。

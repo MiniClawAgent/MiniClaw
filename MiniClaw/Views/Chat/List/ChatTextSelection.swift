@@ -16,8 +16,9 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
         backgroundColor = .clear
         tintColor = ChatLayoutMetrics.accentColor
         // 链接文字只由 ChatRowCanvas 画一次；宿主不得用系统 linkTextAttributes 再画，
-        // 否则两套排版对长 URL 换行点不同会叠字。
-        linkTextAttributes = [:]
+        // 否则两套排版对长 URL 换行点不同会叠字。保留 .link 属性只为了 UITextViewDelegate
+        // 能收到点击（S118），linkTextAttributes 设为 clear/无下划线保证不再画一遍。
+        linkTextAttributes = [.foregroundColor: UIColor.clear, .underlineStyle: 0]
         textContainerInset = UIEdgeInsets(top: ChatLayoutMetrics.textVerticalInset,
                                           left: 0, bottom: ChatLayoutMetrics.textVerticalInset, right: 0)
         if let container = textContainer {
@@ -36,7 +37,8 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
         let range = NSRange(location: 0, length: copy.length)
         copy.addAttribute(.foregroundColor, value: UIColor.clear, range: range)
         copy.removeAttribute(.backgroundColor, range: range)
-        copy.removeAttribute(.link, range: range)
+        // [S118] 不能去掉 .link：去掉后 UITextView 不会识别链接，delegate 永远收不到点击。
+        // 前面整段 foregroundColor 已置 clear，配上空 linkTextAttributes 不会重画文字。
         // 图片/公式 attachment 不受前景色影响：换成同尺寸的透明附件，
         // 保持排版与命中区域一致，但不会把图再画一遍。
         copy.enumerateAttribute(.attachment, in: range, options: []) { value, r, _ in
@@ -78,9 +80,19 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
         return UIMenu(children: suggestedActions + [append])
     }
 
-    /// 链接点击不在这里接管，避免与后续路由重复。
+    /// [S118] 聊天消息的链接点击：通用设置「在内置浏览器中打开链接」。
+    /// 开 → 发 .miniClawOpenURLRequested（ChatView 收下并带 startURL 弹 BrowserView）；
+    /// 关 → 交给系统用 Safari 打开。此前这个 delegate 恒 false，.link 又被删掉，
+    /// 设置页的开关完全没有消费端。
     func textView(_ textView: UITextView, shouldInteractWith URL: URL,
                   in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool {
-        false
+        guard interaction == .invokeDefaultAction else { return false }
+        let scheme = URL.scheme?.lowercased() ?? ""
+        if (scheme == "http" || scheme == "https"), MiniClawOpenURLHandler.openLinksInline() {
+            NotificationCenter.default.post(name: .miniClawOpenURLRequested, object: URL)
+        } else {
+            UIApplication.shared.open(URL)
+        }
+        return false
     }
 }
