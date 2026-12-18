@@ -116,11 +116,15 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         self.viewport = metrics
         metrics.onChange = { [weak self] in
             guard let self else { return }
+            // [S97] 意图必须在 barTop 改变前定：新 inset 是把“原来贴底”的 offset 变离底
+            // 的，延时到 async 再判 isPinnedToBottom 必然 false → keepAnchor，消息不跟随。
+            // 在 onChange（barTop 已变、但 scroll 的 inset/offset 仍是旧状态）先拍意图。
+            let intent = self.intentForInsetChange()
             // 延后一拍：SwiftUI 调 safe area 时 viewDidLayoutSubviews 会先按新高度提交，
             // 这里再补同一目标不会重复动画。
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.applyInsets(self.intentForInsetChange())
+                self.applyInsets(intent)
             }
         }
         inputBarTop = metrics.barTop

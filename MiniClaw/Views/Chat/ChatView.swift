@@ -169,14 +169,30 @@ struct ChatView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let value = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue else { return }
+            // [S97] 只在聊天页前台、无系统全屏选择器时采键盘高度；照片/文件选择器里
+            // 的键盘/转场帧可能把 800 这种离谱高度写进 lastKeyboardHeight（日志见
+            // adjBottom=800 → 输入栏被打到屏幕顶端）。附件面板态键盘在退场，也不采。
+            guard isInputFocused, attachmentSource == nil,
+                  !showTerminal, !showBrowser, !showAttachmentPanel else { return }
             let height = UIScreen.main.bounds.height - value.cgRectValue.minY
-            if height > 80 {
+            if height > 80 && height <= 480 {
                 let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
                 keyboardAnimationDuration = duration
                 lastKeyboardHeight = height
                 if abs(height - keyboardHeight) > 0.5 {
                     withAnimation(.easeOut(duration: duration)) { keyboardHeight = height }
                 }
+                AppLogger.shared.info(
+                    "[Keyboard] notify accept h=\(String(format: "%.0f", height))"
+                        + " frameMinY=\(String(format: "%.0f", value.cgRectValue.minY))"
+                        + " focused=\(isInputFocused) panel=\(showAttachmentPanel)",
+                    category: "Keyboard")
+            } else if height > 480 {
+                AppLogger.shared.warn(
+                    "[Keyboard] notify reject h=\(String(format: "%.0f", height))"
+                        + " frameMinY=\(String(format: "%.0f", value.cgRectValue.minY))"
+                        + " focused=\(isInputFocused) panel=\(showAttachmentPanel)",
+                    category: "Keyboard")
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
@@ -249,8 +265,8 @@ struct ChatView: View {
         var imported = ChatAttachmentStore.importFiles(urls, sessionID: session.id)
         for i in imported.indices { imported[i].sourcePhotoAssetID = assetID }
         pendingAttachments.append(contentsOf: imported)
-        showAttachmentPanel = false
-        isInputFocused = true
+        // [S97] 从底部面板的最近照片里选图后保持在面板里（可多选、蓝勾持续显示）；
+        // 用户点 × / 点输入框 / 点外面再回键盘。
     }
 
     /// 再点已选中的缩略图：把对应附件从输入框移除（同一张不能多次选中）。
