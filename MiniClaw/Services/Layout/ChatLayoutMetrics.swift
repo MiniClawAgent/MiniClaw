@@ -45,7 +45,8 @@ enum ChatLayoutMetrics {
     static let paragraphSpacing: CGFloat = 12
     static let headingMargin: CGFloat = 16.5
     /// 输入框内附件正方形缩略图边长。
-    static let attachmentThumbnailSize: CGFloat = 44
+    /// [S115] 输入栏内附件缩略图与附件面板最近照片缩略图同尺寸(78pt)，圆角同为14。
+    static let attachmentThumbnailSize: CGFloat = 78
     /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。
     static let queueRowHeight: CGFloat = 36
     static let queueRowSpacing: CGFloat = 6

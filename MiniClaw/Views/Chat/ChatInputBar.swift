@@ -191,38 +191,42 @@ struct ChatInputBar: View {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else if attachment.kind == .image {
                     Image(systemName: attachment.kind.icon)
-                        .font(.system(size: 18))
+                        .font(.system(size: 24))
                         .foregroundStyle(.secondary)
                 } else {
                     VStack(spacing: 2) {
                         Text(attachment.fileName)
-                            .font(.system(size: 9))
+                            .font(.system(size: 11))
                             .lineLimit(2)
                             .multilineTextAlignment(.center)
                         Text(attachment.url.pathExtension.uppercased())
-                            .font(.system(size: 8, weight: .semibold))
+                            .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 3)
+                    .padding(.horizontal, 4)
                 }
             }
             .frame(width: side, height: side)
             .background(Color(.secondarySystemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            // [S115] 与下方最近照片缩略图同圆角（14），同尺寸 78pt。
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             Button {
                 ChatAttachmentStore.remove(attachment)
                 attachments.removeAll { $0.id == attachment.id }
             } label: {
+                // [S115] 与下方 PhotoAssetTile 的蓝色选中勾完全同规格：22pt semibold
+                // + padding(5)，放 topTrailing 不额外 offset。原来 16pt+offset(5,-5)
+                // 又小又漂，唐唐要求改齐。
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(.red)
-                    .background(Circle().fill(Color(.systemBackground)))
+                    .font(.system(size: 22, weight: .semibold))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .red)
+                    .padding(5)
             }
             .buttonStyle(.plain)
-            .offset(x: 5, y: -5)
         }
-        .frame(width: side + 5, height: side + 5)
+        .frame(width: side, height: side)
     }
 
     @ViewBuilder
