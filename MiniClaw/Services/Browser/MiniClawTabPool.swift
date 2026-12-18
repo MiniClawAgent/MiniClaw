@@ -191,7 +191,7 @@ public final class MiniClawTabPool: ObservableObject {
     @Published public var selectedTabId: Int = 0 {
         didSet { rebindLoadingObservation() }
     }
-    @Published public var userAgentProfile: MiniClawUAProfile = .mobileSafari
+    @Published public var userAgentProfile: MiniClawUAProfile = .desktopSafari
     @Published public var customUserAgentString: String = ""
 
     @Published public var customViewportWidth: Int = 0
@@ -687,7 +687,7 @@ public final class MiniClawTabPool: ObservableObject {
         }
 
         if input.action == .setUserAgent {
-            let profile = input.userAgent ?? .mobileSafari
+            let profile = input.userAgent ?? .desktopSafari
             setUserAgentProfile(profile,persist: false)
             let vp = profile.viewportSize
             return MiniClawActionResult(text: "Switched to \(profile.rawValue) (\(vp.width)x\(vp.height))")

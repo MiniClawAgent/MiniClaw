@@ -219,7 +219,7 @@ public final class MiniClawBrowserEngine: NSObject,ObservableObject {
         /// 是否走到超时兜底（此时页面可能只加载了一部分，结果需显式标注）。
         var timedOut = false
     }
-    @Published private(set) var currentProfile: MiniClawUAProfile = .mobileSafari
+    @Published private(set) var currentProfile: MiniClawUAProfile = .desktopSafari
 
     public var newWindowHandler: ((_ configuration: WKWebViewConfiguration,_ url: URL?) -> WKWebView?)?
 
@@ -253,7 +253,7 @@ public final class MiniClawBrowserEngine: NSObject,ObservableObject {
 
     private(set) var currentViewport: (width: Int,height: Int) = (390,844)
 
-    init(profile: MiniClawUAProfile = .mobileSafari,customString: String? = nil,
+    init(profile: MiniClawUAProfile = .desktopSafari,customString: String? = nil,
          viewportWidth: Int? = nil,viewportHeight: Int? = nil) {
         self.currentProfile = profile
         let vp = Self.resolveViewport(profile: profile,width: viewportWidth,height: viewportHeight)
@@ -298,7 +298,7 @@ public final class MiniClawBrowserEngine: NSObject,ObservableObject {
         if let custom = customString,!custom.isEmpty {
             return custom
         }
-        return profile.userAgentString ?? MiniClawUAProfile.mobileSafari.userAgentString!
+        return profile.userAgentString ?? MiniClawUAProfile.desktopSafari.userAgentString!
     }
 
     private static func makeWebView(profile: MiniClawUAProfile,
@@ -1807,7 +1807,7 @@ public final class MiniClawBrowserEngine: NSObject,ObservableObject {
 
     @discardableResult
     public func setUserAgent(profile: MiniClawUAProfile?, customString: String? = nil) -> MiniClawActionResult {
-        let newProfile = profile ?? .mobileSafari
+        let newProfile = profile ?? .desktopSafari
 
         currentProfile = newProfile
         let vp = currentViewport
