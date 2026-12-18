@@ -152,6 +152,11 @@ final class BrowserEngineAdapter: ObservableObject {
     /// 而池/选中标签是共享可变状态，并行写会互相覆盖（导航回调解析错、续体不 resume → 一直转圈）。
     private let serialGate = BrowserSerialGate()
 
+    /// [S81] 会改画面的 action —— 成功后自动刷新一张 UI 预览（对应 Minis 的 visualChangeActions）。
+    private static let visualChangeActions: Set<MiniClawBrowserAction> = [
+        .navigate, .click, .scroll, .scrollAndCollect, .hover, .type
+    ]
+
     /// 智能体浏览器工具（`BrowserTool`）的唯一入口。
     ///
     /// [2026-09-15 体系统一] **去掉了「引擎失败回退旧实现」分支**：旧实现操作的是另一套
@@ -177,6 +182,12 @@ final class BrowserEngineAdapter: ObservableObject {
             throw ToolError.invalidParameters(String(localized: "err_browser_unsupported_action"))
         }
         let result = try await pool(for: sessionID).execute(action: input, singleTab: false)
+        // [S81] Minis 同款：会改画面的 action 成功后，通知 live sheet 立刻再抓一张 UI 快照。
+        // 这只更新卡片上的预览，不把截图发给模型；模型要图仍需显式 action=screenshot。
+        if result.success, Self.visualChangeActions.contains(input.action) {
+            NotificationCenter.default.post(name: .browserVisualActionDidFinish, object: nil,
+                                            userInfo: ["sessionID": sessionID as Any])
+        }
         // 引擎截图/fetch 产物落盘到会话 browser/ 目录，返回 miniclaw://browser/<file> 链接。
         if input.action == .screenshot, let path = result.imageFilePath {
             return try await persistEngineArtifact(filePath: path, sessionID: sessionID, fallbackText: result.text)
@@ -488,3 +499,9 @@ private final class BrowserSerialGate: @unchecked Sendable {
 }
 
 
+
+
+extension Notification.Name {
+    /// [S81] browser 视觉类 action 成功后的即时快照信号（只刷新 live sheet 的截图，不是给模型的工具结果）。
+    static let browserVisualActionDidFinish = Notification.Name("MiniClaw.browserVisualActionDidFinish")
+}

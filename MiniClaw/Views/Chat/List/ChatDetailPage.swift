@@ -358,6 +358,14 @@ private struct ToolLivePageView: View {
             }
         }
         .task(id: detail.id) { await watchBrowserSnapshots() }
+        .onReceive(NotificationCenter.default.publisher(for: .browserVisualActionDidFinish)) { note in
+            guard (note.userInfo?["sessionID"] as? UUID) == model.sessionID else { return }
+            Task { @MainActor in
+                // navigate/click 等返回后 DOM/画面一拍才稳定；稍等 0.35s 再抓，别拿到上一帧。
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                await captureBrowserSnapshot()
+            }
+        }
     }
 
     /// [S75] browser 进行中：和旧 ToolLiveSheet 一样每 3s 从当前会话的浏览器池抓一次快照。
