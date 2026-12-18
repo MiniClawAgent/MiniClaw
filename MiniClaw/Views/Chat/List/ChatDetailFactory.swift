@@ -1,68 +1,112 @@
 import UIKit
+import SwiftUI
+import Combine
 
-/// 指示器点击 → 结构化详情弹卡的**唯一装配点**。
-/// 思考与工具共用同一张卡片版式；以后改弹卡样式只改这里的字段与 ChatDetailPage 的视图。
+/// [S74] live sheet 的唯一数据源：它拿着「点开那一刻的 IndicatorContent」，
+/// 但订阅 ChatSessionRuntime / 每个运行中 AssistantBlock 的 objectWillChange，
+/// 每次变动都用与列表相同的 ChatSnapshot → RowProjection 重算自己的内容。
+/// 这样思考、工具参数流、状态、耗时、输出全是同一条数据链，不另造第二份。
+@MainActor
+final class ChatLiveSheetModel: ObservableObject {
+    @Published private(set) var content: IndicatorContent
+    private let session: ChatSession
+    private var runtime: ChatSessionRuntime?
+    private var cancellables = Set<AnyCancellable>()
+    private var runtimeCancellable: AnyCancellable?
+    private var blockCancellables: [UUID: AnyCancellable] = [:]
+
+    init(content: IndicatorContent, session: ChatSession) {
+        self.content = content
+        self.session = session
+        bindRuntime()
+        session.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &cancellables)
+        AppState.shared?.$chatRuntimes
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.bindRuntime()
+                self?.refresh()
+            }
+            .store(in: &cancellables)
+    }
+
+    private func bindRuntime() {
+        let now = AppState.shared?.chatRuntimes[session.id]
+        if let now, let runtime, now === runtime {
+            observeToolBlocks()
+            return
+        }
+        runtime = now
+        runtimeCancellable = nil
+        blockCancellables.removeAll()
+        if let now {
+            runtimeCancellable = now.objectWillChange
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.refresh() }
+        }
+        observeToolBlocks()
+    }
+
+    private func observeToolBlocks() {
+        guard let runtime else { return }
+        for exec in runtime.streamingToolExecutions {
+            let id = exec.block.id
+            guard blockCancellables[id] == nil else { continue }
+            blockCancellables[id] = exec.block.objectWillChange
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.refresh() }
+        }
+    }
+
+    private func refresh() {
+        guard let rt = runtime ?? AppState.shared?.chatRuntimes[session.id] else { return }
+        let rows = RowProjection.rows(from: ChatSnapshot.sources(session: session, runtime: rt))
+        switch content {
+        case .thinking(let id, _):
+            for row in rows {
+                guard case .indicators(let list) = row.kind else { continue }
+                if let found = list.first(where: { $0.id == id }),
+                   case .thinking(_, _, let text) = found {
+                    let next = IndicatorContent.thinking(id: id, text: text)
+                    if next != content { content = next }
+                    return
+                }
+            }
+        case .tools(let details):
+            var found: [UUID: ToolDetail] = [:]
+            for row in rows {
+                guard case .indicators(let list) = row.kind else { continue }
+                for item in list {
+                    if case .tool(let detail) = item { found[detail.id] = detail }
+                }
+            }
+            let next = details.map { found[$0.id] ?? $0 }
+            if next != details { content = .tools(next) }
+        }
+    }
+
+    func liveBlock(for id: UUID) -> AssistantBlock? {
+        runtime?.streamingToolExecutions.first { $0.block.id == id }?.block
+    }
+
+    func liveStatus(for detail: ToolDetail) -> ToolBlockStatus? {
+        liveBlock(for: detail.id)?.toolStatus
+    }
+}
+
 @MainActor
 enum ChatDetailFactory {
-    static func present(_ content: IndicatorContent, from host: UIViewController) {
-        let navigation = UINavigationController(
-            rootViewController: ChatDetailController(content: page(for: content)))
-        navigation.modalPresentationStyle = .pageSheet
-        host.present(navigation, animated: true)
-    }
-
-    static func page(for content: IndicatorContent) -> ChatDetailPageContent {
-        switch content {
-        case .thinking(let text):
-            return ChatDetailPageContent(
-                title: String(localized: "deep_thinking"),
-                symbol: "wand.and.stars",
-                subtitle: String(format: String(localized: "char_count_format"), text.count),
-                tone: .success,
-                sections: [ChatDetailSection(title: String(localized: "thinking_content"),
-                                             body: text, monospaced: false)])
-        case .tools(let details):
-            return toolsPage(details)
-        }
-    }
-
-    private static func toolsPage(_ details: [ToolDetail]) -> ChatDetailPageContent {
-        let multiple = details.count > 1
-        var sections: [ChatDetailSection] = []
-        for (index, detail) in details.enumerated() {
-            let prefix = multiple ? "\(index + 1)/\(details.count) \(detail.name) · " : ""
-            sections.append(ChatDetailSection(title: prefix + String(localized: "status"),
-                                              body: statusLine(detail), monospaced: false))
-            sections.append(ChatDetailSection(title: prefix + String(localized: "tool_detail_arguments"),
-                                              body: detail.formattedArguments.isEmpty
-                                                  ? "—" : detail.formattedArguments,
-                                              monospaced: true))
-            sections.append(ChatDetailSection(title: prefix + String(localized: "tool_detail_result"),
-                                              body: detail.resultText.isEmpty
-                                                  ? String(localized: "no_output") : detail.resultText,
-                                              monospaced: true))
-        }
-        let first = details.first
-        return ChatDetailPageContent(
-            title: first?.name ?? String(localized: "tool_calls"),
-            symbol: IndicatorPresentation.symbol(for: first?.name ?? ""),
-            subtitle: first?.activity ?? status(first),
-            tone: first.map(IndicatorPresentation.tone(of:)) ?? .neutral,
-            sections: sections)
-    }
-
-    private static func statusLine(_ detail: ToolDetail) -> String {
-        var line = status(detail)
-        if let duration = detail.duration {
-            line += " · " + String(localized: "tool_detail_duration")
-                + ": \(String(format: "%.2f", duration))s"
-        }
-        return line
-    }
-
-    private static func status(_ detail: ToolDetail?) -> String {
-        guard let detail else { return "" }
-        if detail.wasInterrupted { return String(localized: "interrupted") }
-        return detail.success ? String(localized: "completed") : String(localized: "replying")
+    /// [S74] 点击指示器 → 旧版 ToolCardOverlay 那种「暗化 + 60% 屏高实体卡片」，
+    /// 不再是系统 page sheet 的导航栏 + 纯文本节。presentation 走 overFullScreen，
+    /// 卡片的圆角/阴影/左右分页都由 SwiftUI 自己画。
+    static func present(_ content: IndicatorContent, session: ChatSession, from host: UIViewController) {
+        let model = ChatLiveSheetModel(content: content, session: session)
+        let controller = UIHostingController(rootView: ChatLiveSheetView(model: model))
+        controller.view.backgroundColor = .clear
+        controller.modalPresentationStyle = .overFullScreen
+        controller.modalTransitionStyle = .crossDissolve
+        host.present(controller, animated: true)
     }
 }

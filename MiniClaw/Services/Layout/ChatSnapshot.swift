@@ -20,11 +20,12 @@ enum ChatSnapshot {
                 tools: runtime.streamingToolEvents.map {
                     RowSource.Tool(id: $0.id, name: $0.name, success: $0.success,
                                    position: $0.position, order: $0.timelineOrder,
-                                   detail: ToolDetail(name: $0.name, success: $0.success,
+                                   detail: ToolDetail(id: $0.id, name: $0.name, success: $0.success,
                                                       arguments: $0.arguments,
                                                       resultText: $0.resultText,
                                                       duration: $0.duration,
-                                                      wasInterrupted: $0.wasInterrupted))
+                                                      wasInterrupted: $0.wasInterrupted,
+                                                      startedAt: $0.timestamp))
                 },
                 status: base.status,
                 headerName: base.headerName,

@@ -219,7 +219,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
                     layout: table.layouts[indexPath.item], style: style)
         cell.onIndicatorTap = { [weak self] content in
             guard let self else { return }
-            ChatDetailFactory.present(content, from: self)
+            ChatDetailFactory.present(content, session: session, from: self)
         }
         return cell
     }

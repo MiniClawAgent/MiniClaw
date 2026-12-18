@@ -8,12 +8,14 @@ enum RowRole: String, Equatable {
 
 /// 工具详情所需的最小数据（值类型，随行投影一起走，不回读 UI）。
 struct ToolDetail: Equatable {
+    let id: UUID
     let name: String
     let success: Bool
     let arguments: String
     let resultText: String
     let duration: TimeInterval?
     let wasInterrupted: Bool
+    let startedAt: Date
 }
 
 extension ToolDetail {
@@ -38,8 +40,15 @@ extension ToolDetail {
 
 /// 一轮里的一个指示器。思考指示器开启新一轮，工具指示器跟在本轮思考指示器之后。
 enum Indicator: Equatable {
-    case thinking(index: Int, text: String)
+    case thinking(index: Int, id: UUID, text: String)
     case tool(ToolDetail)
+
+    var id: UUID {
+        switch self {
+        case .thinking(_, let id, _): return id
+        case .tool(let detail): return detail.id
+        }
+    }
 }
 
 /// 消息终态/运行态（状态行的唯一输入）。
@@ -125,10 +134,11 @@ struct RowSource: Equatable {
             tools: message.toolCalls.map {
                 Tool(id: $0.id, name: $0.name, success: $0.success,
                      position: $0.position, order: $0.timelineOrder,
-                     detail: ToolDetail(name: $0.name, success: $0.success,
+                     detail: ToolDetail(id: $0.id, name: $0.name, success: $0.success,
                                         arguments: $0.arguments, resultText: $0.resultText,
                                         duration: $0.duration,
-                                        wasInterrupted: $0.wasInterrupted))
+                                        wasInterrupted: $0.wasInterrupted,
+                                        startedAt: $0.timestamp))
             },
             status: message.role == .assistant ? status(of: message) : nil,
             headerName: SoulStore.cachedMetadata.name,
@@ -213,7 +223,7 @@ enum RowProjection {
             markers.append(Marker(order: r.order,
                                   position: min(max(0, r.position), count),
                                   startsRound: true, roundKey: r.id.uuidString,
-                                  indicator: .thinking(index: r.index, text: r.text)))
+                                  indicator: .thinking(index: r.index, id: r.id, text: r.text)))
         }
         for t in source.tools {
             markers.append(Marker(order: t.order,
@@ -255,7 +265,7 @@ enum RowProjection {
                 cursor = group.position
             }
             let thinkingText = group.indicators.compactMap {
-                if case .thinking(_, let text) = $0 { return text }
+                if case .thinking(_, _, let text) = $0 { return text }
                 return nil
             }.joined(separator: "\n")
             rows.append(Row(id: "\(source.id.uuidString):\(group.key):indicators",

@@ -2,7 +2,7 @@ import Foundation
 
 /// 指示器点击后要展示的内容（与外观无关的值）。
 enum IndicatorContent: Equatable {
-    case thinking(String)
+    case thinking(id: UUID, text: String)
     case tools([ToolDetail])
 }
 
@@ -35,12 +35,12 @@ struct IndicatorBadge: Equatable {
 enum IndicatorPresentation {
     static func badge(for indicator: Indicator) -> IndicatorBadge {
         switch indicator {
-        case .thinking(_, let text):
+        case .thinking(_, let id, let text):
             return IndicatorBadge(symbol: "wand.and.stars",
                                   label: String(localized: "deep_thinking"),
                                   tone: .success,
                                   layout: .capsule(count: text.count),
-                                  content: .thinking(text))
+                                  content: .thinking(id: id, text: text))
         case .tool(let detail):
             return IndicatorBadge(symbol: symbol(for: detail.name),
                                   label: "",

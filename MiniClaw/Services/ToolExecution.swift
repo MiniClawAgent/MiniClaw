@@ -212,7 +212,9 @@ final class ToolExecution: @unchecked Sendable {
             name: name,
             callID: callID,
             arguments: argsJSON,
-            resultText: result?.text ?? "",
+            // S74: 运行中的实时输出也进入事件（checkpoint 会把 toolCalls 落盘），
+            // 杀进程/重进会话后可接着看到已经流出的部分；完成时 result 覆盖为最终文本。
+            resultText: result?.text ?? block.content,
             success: result?.success ?? false,
             wasInterrupted: wasInterrupted,
             timestamp: startedAt,
