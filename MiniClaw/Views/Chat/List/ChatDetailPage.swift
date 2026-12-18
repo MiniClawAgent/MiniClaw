@@ -85,7 +85,8 @@ struct ChatLiveSheetView: View {
     @ObservedObject var model: ChatLiveSheetModel
     @Environment(\.dismiss) private var dismiss
     @State private var page = 0
-    @State private var pageDirection = 1
+    @State private var dragOffset: CGFloat = 0
+    @State private var isDragging = false
     @State private var followTail = true
     @State private var appeared = false
 
@@ -108,7 +109,7 @@ struct ChatLiveSheetView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { dismiss() }
                 VStack(spacing: 12) {
-                    card(list: list)
+                    cardPager(list: list, width: cardWidth)
                         .frame(width: cardWidth, height: cardHeight)
                     // [S87] 卡片下面：左右按钮 + 页码指示器（Minis 的底部导航口径）。
                     if list.count > 1 {
@@ -118,12 +119,12 @@ struct ChatLiveSheetView: View {
                 }
                 .scaleEffect(appeared ? 1 : 0.95)
                 .opacity(appeared ? 1 : 0)
-                // [S87] 横向滑动由整张卡的容器识别，只做「换一整张卡」；
-                // 不再用 TabView.page 套里面的纵向 ScrollView（会变成卡内滚动）。
-                .simultaneousGesture(horizontalSwipe(count: list.count))
+                // [S88] 拖动时实时偏移（跟手），松手才按 predictedEnd 吸附到上一张/下一张。
+                .simultaneousGesture(horizontalSwipe(count: list.count, width: cardWidth))
             }
             .onChange(of: list.count) { count in
                 if page >= count { page = max(0, count - 1) }
+                dragOffset = 0
             }
             .onAppear {
                 page = model.initialPageIndex
@@ -133,28 +134,21 @@ struct ChatLiveSheetView: View {
         .ignoresSafeArea()
     }
 
-    /// [S87] 整张卡片的替换转场：按方向把旧卡从一侧推出、新卡从另一侧推入。
-    private var cardTransition: AnyTransition {
-        let insertionEdge: Edge = pageDirection > 0 ? .trailing : .leading
-        let removalEdge: Edge = pageDirection > 0 ? .leading : .trailing
-        return .asymmetric(
-            insertion: .move(edge: insertionEdge).combined(with: .opacity),
-            removal: .move(edge: removalEdge).combined(with: .opacity)
-        )
-    }
-
+    /// [S88] 跟手整卡翻页：当前卡 + 相邻卡按 `dragOffset` 实时错位，
+    /// 所有 page 不包 TabView，手指拖到哪卡就停在哪；松手由 `goToPage` 用 spring 吸附。
     @ViewBuilder
-    private func card(list: [LiveSheetPage]) -> some View {
+    private func cardPager(list: [LiveSheetPage], width: CGFloat) -> some View {
+        let indices = [page - 1, page, page + 1].filter { list.indices.contains($0) }
         ZStack {
-            if list.indices.contains(page) {
-                pageView(list[page], index: page, total: list.count)
+            ForEach(indices, id: \.self) { idx in
+                pageView(list[idx], index: idx, total: list.count)
                     .background(Color(uiColor: .systemGray5))
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .stroke(Color(uiColor: .separator).opacity(0.8), lineWidth: 1))
                     .shadow(color: .black.opacity(0.3), radius: 10)
-                    .id(list[page].id)
-                    .transition(cardTransition)
+                    .frame(width: width)
+                    .offset(x: CGFloat(idx - page) * width + dragOffset)
             }
         }
     }
@@ -191,23 +185,56 @@ struct ChatLiveSheetView: View {
         .buttonStyle(.plain)
     }
 
-    /// 只在明显的横向拖动时换页，纵向拖动留给 LiveTailScroll 自己滚动。
-    private func horizontalSwipe(count: Int) -> some Gesture {
-        DragGesture(minimumDistance: 30).onEnded { value in
-            guard count > 1 else { return }
-            let dx = value.translation.width
-            let dy = value.translation.height
-            guard abs(dx) > 60, abs(dx) > abs(dy) * 1.4 else { return }
-            goToPage(page + (dx < 0 ? 1 : -1), count: count)
-        }
+    /// [S88] 跟手横向翻页：明显横向才接，纵向拖动留给 LiveTailScroll。
+    /// onChanged 更新 dragOffset 让整卡跟着手指；onEnded 用 predictedEndTranslation
+    /// 判断是甩去下一张还是弹回，然后 spring 吸附。
+    private func horizontalSwipe(count: Int, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onChanged { value in
+                guard count > 1, width > 0 else { return }
+                let dx = value.translation.width
+                let dy = value.translation.height
+                if !isDragging {
+                    guard abs(dx) > abs(dy) * 1.2, abs(dx) > 8 else { return }
+                    isDragging = true
+                }
+                var offset = dx
+                // 第一张继续往右 / 最后一张继续往左：阻尼，像系统 pager 一样回弹。
+                if (page == 0 && offset > 0) || (page == count - 1 && offset < 0) {
+                    offset *= 0.3
+                }
+                dragOffset = max(-width, min(width, offset))
+            }
+            .onEnded { value in
+                guard isDragging else { return }
+                isDragging = false
+                let predicted = value.predictedEndTranslation.width
+                let threshold = width * 0.28
+                var target = page
+                if predicted < -threshold || value.translation.width < -threshold {
+                    target = page + 1
+                } else if predicted > threshold || value.translation.width > threshold {
+                    target = page - 1
+                }
+                target = min(max(target, 0), count - 1)
+                if target == page {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                        dragOffset = 0
+                    }
+                } else {
+                    goToPage(target, count: count)
+                }
+            }
     }
 
     private func goToPage(_ target: Int, count: Int) {
         let next = min(max(target, 0), count - 1)
         guard next != page, count > 0 else { return }
-        pageDirection = next > page ? 1 : -1
         followTail = true   // 换到新卡后从跟随底部开始
-        withAnimation(.easeInOut(duration: 0.22)) { page = next }
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+            dragOffset = 0
+            page = next
+        }
     }
 
     @ViewBuilder
