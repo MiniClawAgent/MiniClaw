@@ -160,6 +160,24 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         // 先装表（唯一写点）再 reload：布局永远不会读到旧表，也不会一帧两次 pass。
         scroll?.commit(table: newTable, insets: currentInsets(), intent: intent)
         collectionView.reloadData()
+        // [S93] 证据：15:01:17.838 commit(pinBottom) 后 offset=1419，18.719 第一个流式帧
+        // 却读到 before=1079（1419-340，没有走 commit），于是 pinned=false 走了
+        // keepAnchor(status) 一路锁在上方，直到完成时才被 revision 的 rebuild 拉回底。
+        // reloadData 后布局可能改 contentOffset；对 pinBottom 意图在 reload+layout 后
+        // 再按权威的 maxOffset 钉一次（无偏移时是 no-op）。
+        if case .pinBottom = intent {
+            collectionView.layoutIfNeeded()
+            let before = collectionView.contentOffset.y
+            scroll?.scrollToBottom(animated: false)
+            let after = collectionView.contentOffset.y
+            if abs(before - after) > 0.5 {
+                AppLogger.shared.info(
+                    "[Scroll] postReload repin before=\(String(format: "%.1f", before))"
+                        + " after=\(String(format: "%.1f", after))"
+                        + " target=\(String(format: "%.1f", scroll?.maxOffset ?? 0))",
+                    category: "Scroll")
+            }
+        }
     }
 
     /// 流式合批帧：只让 HeightAuthority 重算变化行，锚点/贴底意图交给唯一滚动权威。
