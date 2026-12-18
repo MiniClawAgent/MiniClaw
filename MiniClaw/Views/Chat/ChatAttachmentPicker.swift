@@ -188,11 +188,16 @@ struct ChatAttachmentPanel: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 10)
         }
+        // [S113] 唐唐截图：横向滚起来后最近照片顶到屏幕左右边（超出面板内容框）。
+        // 原来 16pt horizontal padding 只加在 ScrollView 的 HStack 内容里：内容滚到
+        // 中间时 ScrollView 的裁剪边界仍是屏幕边→照片贴边/被切。把 padding 加到
+        // ScrollView 外层，让它自己的裁剪区左右各内缩 16pt，滚动任何位置都不越界。
+        .padding(.horizontal, 16)
         .frame(height: 102)
+        .clipped()
     }
 
     private func sourceRow(icon: String, title: String, subtitle: String,
