@@ -149,6 +149,9 @@ struct ChatAttachmentPanel: View {
                 }
             }
         }
+        // [S114] 内容整体下移16：照片条 top14 + 这16 = 30 > 顶部圆角28，
+        // 28pt 圆角区保持空，横条两边的裁剪边直接贴面板左右边（全宽）。
+        .padding(.top, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background {
             TopRoundedRectangle(radius: 28)
@@ -191,11 +194,10 @@ struct ChatAttachmentPanel: View {
             .padding(.top, 14)
             .padding(.bottom, 10)
         }
-        // [S113] 唐唐截图：横向滚起来后最近照片顶到屏幕左右边（超出面板内容框）。
-        // 原来 16pt horizontal padding 只加在 ScrollView 的 HStack 内容里：内容滚到
-        // 中间时 ScrollView 的裁剪边界仍是屏幕边→照片贴边/被切。把 padding 加到
-        // ScrollView 外层，让它自己的裁剪区左右各内缩 16pt，滚动任何位置都不越界。
-        .padding(.horizontal, 16)
+        // [S114] 唐唐反馈：S113 把滚动裁剪区左右内缩16 的切口太生硬。
+        // 回成全宽贴边（无 horizontal padding），裁剪边就在面板左右边；
+        // 同时整个板块内容顶部下移 16（见外层 VStack padding），
+        // 加上原来的 top14，照片条起点=30pt，让 28pt 顶部圆角完全空出来。
         .frame(height: 102)
         .clipped()
     }
