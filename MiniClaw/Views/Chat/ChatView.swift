@@ -64,13 +64,21 @@ struct ChatView: View {
                              onResume: resumeGeneration,
                              onStop: stopGeneration,
                              viewport: viewport)
-                // [S80] 输入栏下方提示：不改 ChatInputBar 结构/样式，只在外层 VStack 尾后加一行。
-                Text(String(localized: "ai_generated_disclaimer"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 2)
+                    // [S85] 提示不占高度：作为 ChatInputBar 的 overlay 画在栏下方，
+                    // 不再放进外层 VStack（S80 曾因此把整个输入栏抬高约 16pt）。
+                    // 键盘弹起时下方没有空白，隐藏；不参与布局、不拦截点击。
+                    .overlay(alignment: .bottom) {
+                        if !isInputFocused {
+                            Text(String(localized: "ai_generated_disclaimer"))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.tertiary)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                                .offset(y: 17)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
             }
             .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
             .padding(.bottom, 8)
