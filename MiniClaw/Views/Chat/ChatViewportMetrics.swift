@@ -3,7 +3,7 @@ import UIKit
 /// 输入栏几何的**唯一事实源**：由输入栏实测写入，控制器读它算 inset。
 /// 不走 SwiftUI preference 往返（该链在 overlay 分支上不可靠），也不做任何推导缓存。
 @MainActor
-final class ChatViewportMetrics: ObservableObject {
+final class ChatViewportMetrics: NSObject, ObservableObject {
     /// 输入栏顶边在屏幕坐标系的位置（0 = 尚未实测）。
     private(set) var barTop: CGFloat = 0
     /// 缓存的是探针视图本身，不是推导出的坐标：键盘动画/几何变化后随时现量。
@@ -35,23 +35,29 @@ final class ChatViewportMetrics: ObservableObject {
         onChange?()
     }
 
-    private var followGeneration = 0
+    private var followLink: CADisplayLink?
+    private var followUntil = Date.distantPast
 
     /// [S105] 用 withAnimation 改 padding 时 SwiftUI 只让 view 的 origin 在动画里变，
     /// 不会逐帧调 probe.layoutSubviews（S104 日志：Chrome reserve=340 之后再无 commit，
-    /// 列表不跟）。动画期间主动每帧现量一次 top；结束再补一帧。generation 防旧回调覆盖。
+    /// 列表不跟）。动画期间主动每帧现量一次 top；结束再补一帧。
+    /// [S106] 用 CADisplayLink 与屏幕刷新对齐（S105 用 1/120s 定时器落在 60Hz 屏上
+    /// 一帧两 tick、相位漂移 → 用户看到“一顿一顿”）。每次 follow 延长截止时间。
     func followLayoutAnimation(duration: TimeInterval) {
-        followGeneration &+= 1
-        let generation = followGeneration
-        let start = Date()
-        let total = max(0.05, duration) + 0.10
-        func tick() {
-            guard generation == followGeneration else { return }
-            renotifyAfterLayout()
-            if Date().timeIntervalSince(start) < total {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 120.0) { tick() }
-            }
+        followUntil = Date().addingTimeInterval(max(0.05, duration) + 0.10)
+        if followLink == nil {
+            let link = CADisplayLink(target: self, selector: #selector(displayLinkTick(_:)))
+            link.add(to: .main, forMode: .common)
+            followLink = link
         }
-        DispatchQueue.main.async { tick() }
     }
+
+    @objc private func displayLinkTick(_ link: CADisplayLink) {
+        renotifyAfterLayout()
+        if Date() >= followUntil {
+            link.invalidate()
+            followLink = nil
+        }
+    }
+
 }

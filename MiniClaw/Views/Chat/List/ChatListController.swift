@@ -96,6 +96,14 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
             // 旧 offset 存下来，高度变完 + syncAutoInsets 之后先还原它，再立刻基于新
             // inset 滚到底：一次 UIScrollView 动画，不再等 0.3s 的空档。
             scroll?.syncAutoInsets()
+            if experimentalInput {
+                // [S106] .never 后系统不再把新 safeBottom 自动(add)进 adjustedContentInset。
+                // 874→840 时 currentInsets 里本来就是手动带 safe；但 840→874（键盘→面板）
+                // 时我们只 syncAutoInsets 读到旧 contentInset429，safeBottom 34 没机会重算，
+                // max 变3092→settle 动画往下掉34（S105 日志 settleNext target=3092）。
+                // 所以在 settle 之前立刻用 currentInsets() 重写 contentInset，再走原逻辑。
+                scroll?.commit(insets: currentInsets(), intent: wasPinned ? .pinBottom : intent)
+            }
             if wasPinned { scroll?.settleKeyboardChange(restoringOffset: oldMax) }
             AppLogger.shared.info(
                 "[Keyboard] safeArea h=\(String(format: "%.0f", oldHeight))→\(String(format: "%.0f", collectionView.bounds.height))"

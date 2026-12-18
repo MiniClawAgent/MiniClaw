@@ -76,7 +76,10 @@ final class ChatScrollAuthority {
         if abs(target - cv.contentOffset.y) > 0.5 {
             cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: false)
         }
-        layout.invalidateLayout()
+        // [S106] 只在表变化时 invalidateLayout：S105 的逐帧键盘动画每帧 commit 都
+        // invalidateLayout（0.25s 约120次），额外 layout pass 抢帧 → 用户看到一顿一顿。
+        // 只改 contentInset/offset 不需要重排 collection layout。
+        if newTable != nil { layout.invalidateLayout() }
     }
 
     private func intentName(_ intent: Intent) -> String {
