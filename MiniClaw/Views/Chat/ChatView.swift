@@ -186,8 +186,9 @@ struct ChatView: View {
             if height > 80 && height <= 480 {
                 let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
                 // [S109] 系统时长0.38s 实测偏慢；统一 0.8×（0.30s）让输入栏/列表一起更快。
-                // 全程我们用同一个值驱动底部留白 + 列表 offset，保持一致。
-                let effectiveDuration = max(0.18, duration * 0.8)
+                // [S110] 唐唐觉得 0.30s 仍可再快 → 0.65×（约0.25s）。全程同一个值驱动
+                // 底部留白 + 列表 offset，120Hz follow 保持。
+                let effectiveDuration = max(0.18, duration * 0.65)
                 keyboardAnimationDuration = effectiveDuration
                 lastKeyboardHeight = height
                 if abs(height - keyboardHeight) > 0.5 {
