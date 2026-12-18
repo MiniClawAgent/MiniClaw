@@ -12,6 +12,11 @@ struct MiniClawApp: App {
         // 早期置位 AppState.shared，缩短 AppIntent（Siri/快捷指令）在冷启动后
         // 立刻派发任务时的竞态窗口（原先只在 WindowGroup 的 .task 里置位）。
         AppState.shared = appState
+        // [S119] S118 的 UA 迁移原来只在 MiniClawTabPool.init 里跑（懒加载，没开浏览器
+        // 就不执行）→ 刚装完拉设置看到 uaMode 还是旧 mobile 且迁移标记不存在。
+        // 提到 App 启动第一件事：在用户打开通用设置/创建浏览器池之前，把旧实际 UA
+        // （UserDefaults BrowserUserAgentProfile）回填进 SettingsStore，避免先手改的设置被覆盖。
+        MiniClawTabPool.migrateLegacyUASettingIfNeeded()
         // 提前加载会话持久层：快捷指令/深链冷启动拉起 App 进程时即可建会话/查会话，
         // 不再等 HomeView 出现（后台 intent 无 UI 时 HomeView 可能不出现，任务会静默丢失）。
         // HomeView 处仍保留 load 调用（幂等，仅重读磁盘）。

@@ -258,7 +258,7 @@ public final class MiniClawTabPool: ObservableObject {
     }
 
     /// [S118] 首次启动时把旧实际 UA 值迁进 SettingsStore，随后设置即唯一源。
-    private static func migrateLegacyUASettingIfNeeded() {
+    static func migrateLegacyUASettingIfNeeded() {
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: uaSettingsMigratedKey) else { return }
         defaults.set(true, forKey: uaSettingsMigratedKey)
