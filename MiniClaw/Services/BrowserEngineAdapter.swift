@@ -157,6 +157,133 @@ final class BrowserEngineAdapter: ObservableObject {
         .navigate, .click, .scroll, .scrollAndCollect, .hover, .type
     ]
 
+
+    /// [S82] 移植 Minis 的 collectDomChangeSummary：装 MutationObserver → 每 0.5s 读 mutation 数
+    /// 的增量，连续 3 次不增视为 DOM 稳定（最多 timeout）→ 关 observer → 读回摘要。
+    /// 返回文本会追加到工具结果里（模型能看到）；快照由 live sheet 自己抓，不经这里。
+    private static func collectDomChangeSummary(webView: WKWebView,
+                                                timeout: TimeInterval = 5.0) async -> String {
+        let setupJS = """
+        window.__postActionDom = {
+            mutations: 0,
+            addedTags: {},
+            removedCount: 0,
+            textChanges: 0,
+            attrChanges: 0,
+            newTexts: [],
+            urlBefore: location.href,
+            titleBefore: document.title
+        };
+        var d = window.__postActionDom;
+        window.__postActionObserver = new MutationObserver(function(muts) {
+            for (var i = 0; i < muts.length; i++) {
+                var m = muts[i];
+                d.mutations++;
+                if (m.type === 'childList') {
+                    for (var j = 0; j < m.addedNodes.length; j++) {
+                        var n = m.addedNodes[j];
+                        if (n.nodeType === 1) {
+                            var tag = n.tagName;
+                            d.addedTags[tag] = (d.addedTags[tag] || 0) + 1;
+                            var txt = (n.innerText || '').trim();
+                            if (txt.length > 5 && txt.length < 200 && d.newTexts.length < 5) {
+                                d.newTexts.push(txt.substring(0, 100));
+                            }
+                        }
+                    }
+                    d.removedCount += m.removedNodes.length;
+                } else if (m.type === 'characterData') {
+                    d.textChanges++;
+                } else if (m.type === 'attributes') {
+                    d.attrChanges++;
+                }
+            }
+        });
+        window.__postActionObserver.observe(document.documentElement, {
+            childList: true, subtree: true, attributes: true, characterData: true
+        });
+        return 'ok';
+        """
+        _ = try? await webView.callAsyncJavaScript(setupJS, arguments: [:], contentWorld: .page)
+
+        let pollNs: UInt64 = 500_000_000
+        let stableNeeded = 3
+        var lastTotal = 0
+        var lastDelta = Int.max
+        var stableRuns = 0
+        let startTime = CFAbsoluteTimeGetCurrent()
+
+        while true {
+            try? await Task.sleep(nanoseconds: pollNs)
+            let elapsed = CFAbsoluteTimeGetCurrent() - startTime
+            if elapsed >= timeout { break }
+            let countResult = try? await webView.callAsyncJavaScript(
+                "return window.__postActionDom ? window.__postActionDom.mutations : 0;",
+                arguments: [:], contentWorld: .page)
+            let total: Int
+            if let n = countResult as? Int { total = n }
+            else if let n = countResult as? Double { total = Int(n) }
+            else { break }
+            let delta = total - lastTotal
+            if delta <= lastDelta { stableRuns += 1 } else { stableRuns = 0 }
+            lastTotal = total
+            lastDelta = delta
+            if stableRuns >= stableNeeded { break }
+        }
+
+        let readJS = """
+        if (window.__postActionObserver) {
+            window.__postActionObserver.disconnect();
+            window.__postActionObserver = null;
+        }
+        var d = window.__postActionDom || {};
+        return JSON.stringify({
+            mutations: d.mutations || 0,
+            addedTags: d.addedTags || {},
+            removedCount: d.removedCount || 0,
+            textChanges: d.textChanges || 0,
+            attrChanges: d.attrChanges || 0,
+            newTexts: d.newTexts || [],
+            urlChanged: (location.href !== (d.urlBefore || '')),
+            urlNow: location.href,
+            titleNow: document.title
+        });
+        """
+        guard let jsonStr = try? await webView.callAsyncJavaScript(readJS, arguments: [:],
+                                                                    contentWorld: .page) as? String,
+              let data = jsonStr.data(using: .utf8),
+              let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ""
+        }
+        let mutations = info["mutations"] as? Int ?? 0
+        if mutations == 0 { return "DOM: no changes detected" }
+        var parts: [String] = []
+        if info["urlChanged"] as? Bool == true, let urlNow = info["urlNow"] as? String {
+            parts.append("navigated to \(urlNow)")
+        }
+        if let tags = info["addedTags"] as? [String: Int], !tags.isEmpty {
+            let sorted = tags.sorted { $0.value > $1.value }.prefix(5)
+            parts.append("added: " + sorted.map { "\($0.value) \($0.key)" }.joined(separator: ", "))
+        }
+        let removed = info["removedCount"] as? Int ?? 0
+        if removed > 0 { parts.append("\(removed) nodes removed") }
+        let attr = info["attrChanges"] as? Int ?? 0
+        let text = info["textChanges"] as? Int ?? 0
+        if attr > 0 || text > 0 {
+            var changeParts: [String] = []
+            if attr > 0 { changeParts.append("\(attr) attr") }
+            if text > 0 { changeParts.append("\(text) text") }
+            parts.append("\(changeParts.joined(separator: "+")) updates")
+        }
+        if let newTexts = info["newTexts"] as? [String], !newTexts.isEmpty {
+            parts.append("new content: " + newTexts.prefix(3).joined(separator: " | "))
+        }
+        if let title = info["titleNow"] as? String, !title.isEmpty {
+            parts.append("title: \(title)")
+        }
+        return "DOM changes: " + parts.joined(separator: "; ")
+    }
+
     /// 智能体浏览器工具（`BrowserTool`）的唯一入口。
     ///
     /// [2026-09-15 体系统一] **去掉了「引擎失败回退旧实现」分支**：旧实现操作的是另一套
@@ -181,10 +308,18 @@ final class BrowserEngineAdapter: ObservableObject {
         guard let input = BrowserActionHelpers.engineInput(action: action, params: engineParams) else {
             throw ToolError.invalidParameters(String(localized: "err_browser_unsupported_action"))
         }
-        let result = try await pool(for: sessionID).execute(action: input, singleTab: false)
-        // [S81] Minis 同款：会改画面的 action 成功后，通知 live sheet 立刻再抓一张 UI 快照。
-        // 这只更新卡片上的预览，不把截图发给模型；模型要图仍需显式 action=screenshot。
+        var result = try await pool(for: sessionID).execute(action: input, singleTab: false)
+        // [S82] Minis 同款：视觉类 action 后等 DOM 变化稳定、把「变化摘要」追加给模型（只文本）。
+        // 然后 [S81] 通知 live sheet 立刻重拍一张 UI 快照——截图仍不发给模型；模型要图需显式 action=screenshot。
         if result.success, Self.visualChangeActions.contains(input.action) {
+            let browserPool = pool(for: sessionID)
+            let webView = result.tabId.flatMap { id in
+                browserPool.tabs.first(where: { $0.id == id })?.manager.webView
+            } ?? browserPool.activeManager?.webView
+            if let webView {
+                let summary = await Self.collectDomChangeSummary(webView: webView, timeout: 5.0)
+                if !summary.isEmpty { result.text += "\n" + summary }
+            }
             NotificationCenter.default.post(name: .browserVisualActionDidFinish, object: nil,
                                             userInfo: ["sessionID": sessionID as Any])
         }
