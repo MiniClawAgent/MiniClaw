@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// 输入栏：胶囊 + 外侧圆按钮，形态参考液态玻璃风格；只负责取文字、展示附件缩略图、触发命令面板。
+/// 输入栏：一块玻璃胶囊，形态参考液态玻璃风格；只负责取文字、展示附件缩略图、触发命令面板。
+/// 聚焦（或下方附件面板打开）时变两行：第一行输入内容，第二行附件按钮 + 发送键。
 /// 高度由自身 GeometryReader 实测一次，同时喂给面板偏移与列表 inset（单一事实）。
 struct ChatInputBar: View {
     @Binding var text: String
@@ -11,8 +12,11 @@ struct ChatInputBar: View {
     /// 命令列表与选中回调由外层提供，输入栏只负责触发与展示。
     let commands: [SlashCommandItem]
     let onSlashCommand: (SlashCommandItem) -> Void
-    /// 「+」处小菜单选中来源后，由外层全屏拉起对应选择器。
-    let onPickAttachments: (ChatAttachmentSource) -> Void
+    /// 键盘/附件面板激活时输入框展开为两行（第一行文字，第二行按钮）。
+    let isExpanded: Bool
+    let isAttachmentPanelShown: Bool
+    /// 第二行的「+」：由外层打开/收起附件选择面板（面板与键盘等高）。
+    let onToggleAttachmentPanel: () -> Void
     /// 返回 true 才清空输入框：发送失败时文字必须留着。
     let onSend: (String) -> Bool
     /// 当前活跃回复的 runtime；nil = 空闲。主按钮四态的唯一事实源。
@@ -24,14 +28,9 @@ struct ChatInputBar: View {
     let viewport: ChatViewportMetrics
 
     @State private var measuredHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
-    /// 胶囊实测高度：左侧圆按钮按它取边长，保证与输入框等高。
-    @State private var pillHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            plusMenu
-            ChatGlass.apply(pill, cornerRadius: ChatLayoutMetrics.inputBarCornerRadius)
-        }
+        ChatGlass.apply(pill, cornerRadius: ChatLayoutMetrics.inputBarCornerRadius)
         .gesture(DragGesture(minimumDistance: 20).onEnded { value in
             if value.translation.height > 40 { onDismissKeyboard() }
         })
@@ -55,9 +54,6 @@ struct ChatInputBar: View {
             }
         }
         .onPreferenceChange(ChatInputBarHeightKey.self) { measuredHeight = $0 }
-        .onPreferenceChange(ChatPillHeightKey.self) { height in
-            pillHeight = height
-        }
     }
 
     private struct ChatInputBarHeightKey: PreferenceKey {
@@ -65,58 +61,48 @@ struct ChatInputBar: View {
         static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
     }
 
-    private struct ChatPillHeightKey: PreferenceKey {
-        nonisolated(unsafe) static var defaultValue: CGFloat = ChatLayoutMetrics.inputBarHeight
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-    }
-
-    /// 输入胶囊：附件缩略图 + 多行文本 + 发送键，整体随内容向上扩宽。
+    /// 输入胶囊：附件缩略图 → 第一行文本 →（聚焦时）第二行「+ … 发送」。
+    /// TextField 保持同一结构身份，展开/收起只增减同级按钮，不会重建输入框丢焦点。
     private var pill: some View {
         VStack(spacing: 8) {
             if !attachments.isEmpty { attachmentRow }
             HStack(alignment: .center, spacing: 6) {
-                TextField(String(localized: "type_a_message"), text: $text, axis: .vertical)
-                    .font(.body)
-                    .lineLimit(1...6)
-                    .submitLabel(.send)
-                    .focused(focus)
-                    .onSubmit(send)
-                sendButton
+                messageField
+                if !isExpanded { sendButton }
+            }
+            if isExpanded {
+                HStack(alignment: .center, spacing: 8) {
+                    attachmentButton
+                    Spacer(minLength: 0)
+                    sendButton
+                }
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(minHeight: ChatLayoutMetrics.inputBarHeight)
-        .background {
-            GeometryReader { geo in
-                Color.clear.preference(key: ChatPillHeightKey.self, value: geo.size.height)
-            }
-        }
     }
 
-    /// 「+」就地弹小菜单，不占半屏；圆按钮与胶囊共用同一个玻璃样式来源。
-    private var plusMenu: some View {
-        Menu {
-            Button { onPickAttachments(.files) } label: {
-                Label(String(localized: "files"), systemImage: "doc")
-            }
-            Button { onPickAttachments(.library) } label: {
-                Label(String(localized: "photo_library"), systemImage: "photo")
-            }
-            Button { onPickAttachments(.camera) } label: {
-                Label(String(localized: "take_photo"), systemImage: "camera")
-            }
-            .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
-        } label: {
-            ChatGlass.apply(
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: ChatLayoutMetrics.inputBarButtonSize,
-                           height: ChatLayoutMetrics.inputBarButtonSize)
-                    .frame(width: pillHeight, height: pillHeight),
-                cornerRadius: pillHeight / 2)
+    private var messageField: some View {
+        TextField(String(localized: "type_a_message"), text: $text, axis: .vertical)
+            .font(.body)
+            .lineLimit(1...6)
+            .submitLabel(.send)
+            .focused(focus)
+            .onSubmit(send)
+    }
+
+    /// 第二行的附件按钮：不做外置圆按钮，直接放进输入框；面板打开时变 x（再点回键盘）。
+    private var attachmentButton: some View {
+        Button(action: onToggleAttachmentPanel) {
+            Image(systemName: isAttachmentPanelShown ? "xmark" : "plus")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(String(localized: "attachments")))
     }
 
     /// 附件在输入框内以正方形缩略图占位：图片只显图，文件显名称+格式，右上角删除。

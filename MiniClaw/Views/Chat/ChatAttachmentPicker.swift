@@ -1,8 +1,10 @@
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import Photos
 
-/// 附件来源：由「+」处的小菜单选择，然后才拉起对应的系统选择器（全屏，不是半屏 sheet）。
+/// 附件来源：输入框第二行「+」打开底部附件面板（与键盘等高），点面板里的来源，
+/// 再拉起对应系统选择器。
 enum ChatAttachmentSource: String, Identifiable {
     case files, library, camera
     var id: String { rawValue }
@@ -95,5 +97,214 @@ private struct ImagePicker: UIViewControllerRepresentable {
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { onPick([]) }
+    }
+}
+
+
+// MARK: - S95 底部附件选择面板（与键盘等高，Notion 同款布局）
+
+/// 底部面板：顶部是相机 + 最近照片缩略图横条，下面「照片 / 文件 / 相机」三行。
+/// 高度由外层 ChatView 用 keyboardHeight 给（挂在 safeAreaInset）。
+struct ChatAttachmentPanel: View {
+    let onSelectSource: (ChatAttachmentSource) -> Void
+    let onPickURLs: ([URL]) -> Void
+
+    @StateObject private var recent = RecentPhotoLibrary()
+
+    private var cameraAvailable: Bool {
+        UIImagePickerController.isSourceTypeAvailable(.camera)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if cameraAvailable || !recent.assets.isEmpty {
+                recentStrip
+            }
+            Divider().opacity(0.35)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 0) {
+                    sourceRow(icon: "photo.on.rectangle",
+                              title: String(localized: "attachment_panel_photos_title"),
+                              subtitle: String(localized: "attachment_panel_photos_subtitle")) {
+                        onSelectSource(.library)
+                    }
+                    Divider().padding(.leading, 58)
+                    sourceRow(icon: "folder",
+                              title: String(localized: "files"),
+                              subtitle: String(localized: "attachment_panel_files_subtitle")) {
+                        onSelectSource(.files)
+                    }
+                    if cameraAvailable {
+                        Divider().padding(.leading, 58)
+                        sourceRow(icon: "camera",
+                                  title: String(localized: "take_photo"),
+                                  subtitle: String(localized: "attachment_panel_camera_subtitle")) {
+                            onSelectSource(.camera)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background {
+            TopRoundedRectangle(radius: 28)
+                .fill(.regularMaterial)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .task { await recent.load() }
+    }
+
+    private var recentStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                if cameraAvailable {
+                    Button { onSelectSource(.camera) } label: {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Color(.secondarySystemBackground))
+                            Image(systemName: "camera")
+                                .font(.system(size: 22, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(width: 78, height: 78)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(String(localized: "take_photo")))
+                }
+                ForEach(recent.assets, id: \.localIdentifier) { asset in
+                    PhotoAssetTile(asset: asset) {
+                        recent.export(asset) { urls in
+                            if !urls.isEmpty { onPickURLs(urls) }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+        }
+        .frame(height: 102)
+    }
+
+    private func sourceRow(icon: String, title: String, subtitle: String,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 21, weight: .medium))
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 顶部圆角、底部直角的面板背景（iOS16 没有 UnevenRoundedRectangle）。
+private struct TopRoundedRectangle: Shape {
+    let radius: CGFloat
+    func path(in rect: CGRect) -> Path {
+        Path(UIBezierPath(roundedRect: rect,
+                          byRoundingCorners: [.topLeft, .topRight],
+                          cornerRadii: CGSize(width: radius, height: radius)).cgPath)
+    }
+}
+
+/// 最近照片缩略图：PHAsset → 小图。
+private struct PhotoAssetTile: View {
+    let asset: PHAsset
+    let onTap: () -> Void
+    @State private var image: UIImage?
+
+    var body: some View {
+        Button(action: onTap) {
+            ZStack {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Color(.secondarySystemBackground)
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .frame(width: 78, height: 78)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .task(id: asset.localIdentifier) { loadThumbnail() }
+    }
+
+    private func loadThumbnail() {
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .fastFormat
+        options.resizeMode = .fast
+        options.isNetworkAccessAllowed = true
+        PHImageManager.default().requestImage(
+            for: asset,
+            targetSize: CGSize(width: 180, height: 180),
+            contentMode: .aspectFill,
+            options: options) { result, _ in
+                guard let result else { return }
+                DispatchQueue.main.async { image = result }
+            }
+    }
+}
+
+/// 最近照片加载与导出（只读相册；授权由系统弹窗）。
+@MainActor
+private final class RecentPhotoLibrary: ObservableObject {
+    @Published private(set) var assets: [PHAsset] = []
+
+    func load() async {
+        var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status == .notDetermined {
+            status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        }
+        guard status == .authorized || status == .limited else { return }
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.fetchLimit = 12
+        let result = PHAsset.fetchAssets(with: .image, options: options)
+        var fetched: [PHAsset] = []
+        result.enumerateObjects { asset, _, _ in fetched.append(asset) }
+        assets = fetched
+    }
+
+    /// 选中最近照片：取原始数据 → 写临时 URL → 走已有 ChatAttachmentStore 落盘。
+    func export(_ asset: PHAsset, completion: @escaping ([URL]) -> Void) {
+        let options = PHImageRequestOptions()
+        options.version = .current
+        options.deliveryMode = .highQualityFormat
+        options.isNetworkAccessAllowed = true
+        PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) {
+            data, _, _, _ in
+            guard let data else {
+                DispatchQueue.main.async { completion([]) }
+                return
+            }
+            let original = PHAssetResource.assetResources(for: asset).first?.originalFilename ?? "photo.jpg"
+            var ext = (original as NSString).pathExtension
+            if ext.isEmpty { ext = "jpg" }
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(UUID().uuidString).\(ext)")
+            do {
+                try data.write(to: url)
+                DispatchQueue.main.async { completion([url]) }
+            } catch {
+                DispatchQueue.main.async { completion([]) }
+            }
+        }
     }
 }
