@@ -25,7 +25,8 @@ enum ChatSnapshot {
                                                       resultText: $0.resultText,
                                                       duration: $0.duration,
                                                       wasInterrupted: $0.wasInterrupted,
-                                                      startedAt: $0.timestamp))
+                                                      startedAt: $0.timestamp,
+                                                      isRunning: message.isStreaming && !$0.success && !$0.wasInterrupted))
                 },
                 status: base.status,
                 headerName: base.headerName,

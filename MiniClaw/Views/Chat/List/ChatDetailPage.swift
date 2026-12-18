@@ -312,7 +312,9 @@ private struct ToolLivePageView: View {
         case .cancelled: return String(localized: "interrupted")
         case nil:
             if detail.wasInterrupted { return String(localized: "interrupted") }
-            return detail.success ? String(localized: "completed") : String(localized: "replying")
+            if detail.success { return String(localized: "completed") }
+            // [S83] 完成后 success=false = 失败，不是一直回复中；只有 message 仍在流式时才叫回复中。
+            return detail.isRunning ? String(localized: "replying") : String(localized: "failed")
         }
     }
 
@@ -449,7 +451,9 @@ private struct ToolLivePageView: View {
         case .fileWriteTool: return "write"
         case .fileEditTool: return "edit"
         case .readImageTool: return "image"
-        case .memoryTool(let action): return action.isEmpty ? "memory" : action
+        case .memoryTool(let action):
+            if !action.isEmpty { return action }
+            return stringArgument("mode") ?? detail.name
         case .subagentTool: return "subagent"
         default: return detail.name
         }
@@ -465,7 +469,9 @@ private struct ToolLivePageView: View {
         case .fileReadTool(let path), .fileWriteTool(let path), .fileEditTool(let path):
             return path.isEmpty ? nil : path
         case .readImageTool(let path): return path.isEmpty ? nil : path
-        case .memoryTool(let action), .subagentTool(let action):
+        case .memoryTool:
+            return stringArgument("target")
+        case .subagentTool(let action):
             return action.isEmpty ? nil : action
         default:
             if let activity = detail.activity, !activity.isEmpty { return activity }
@@ -543,14 +549,32 @@ private struct ToolLivePageView: View {
             browserPayload(action: action)
         case .readImageTool(let path):
             imagePayload(path: path)
-        case .memoryTool(let action):
-            if !action.isEmpty { section(String(localized: "memory"), action, mono: false) }
-            section(String(localized: "tool_detail_result"), outputText, mono: false)
+        case .memoryTool:
+            memoryPayload()
         case .subagentTool(let action):
             if !action.isEmpty { section("Subagent", action, mono: false) }
             section(String(localized: "tool_detail_result"), outputText, mono: false)
         default:
             section(String(localized: "tool_detail_result"), outputText, mono: false)
+        }
+    }
+
+    /// [S83] memory 专用视觉：edit = 旧串红减/新串绿加（和 file diff 同一套）；
+    /// append = 新内容整段绿色加行；replace = 只显示新文件文本。
+    @ViewBuilder
+    private func memoryPayload() -> some View {
+        let mode = stringArgument("mode") ?? ""
+        let target = stringArgument("target") ?? "memory"
+        let pathLabel = target.isEmpty ? "memory" : "memory/\(target)"
+        if mode == "edit", let pairs = editStrings {
+            FileDiffView(path: pathLabel, old: pairs.old, new: pairs.new)
+        } else if mode == "append", let content = stringArgument("content"), !content.isEmpty {
+            FileDiffView(path: pathLabel, old: "", new: content)
+        } else if let content = stringArgument("content"), !content.isEmpty {
+            FileEditorView(path: pathLabel, text: content)
+        }
+        if !detail.resultText.isEmpty {
+            resultCard(sanitized(detail.resultText), mono: false, symbol: "brain.head.profile")
         }
     }
 

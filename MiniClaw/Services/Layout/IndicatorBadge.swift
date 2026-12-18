@@ -59,7 +59,9 @@ enum IndicatorPresentation {
 
     static func tone(of detail: ToolDetail) -> IndicatorBadge.Tone {
         if detail.wasInterrupted { return .interrupted }
-        return detail.success ? .success : .running
+        if detail.success { return .success }
+        // [S83] success=false 不再一律当 running：历史里的失败工具（isRunning=false）不能永远转圈。
+        return detail.isRunning ? .running : .interrupted
     }
 
     static func symbol(for toolName: String) -> String {

@@ -59,11 +59,22 @@ struct BrowserTool: AgentTool {
     )
 
     func execute(_ parameters: [String: Any]) async throws -> ToolResult {
-        guard let action = parameters["action"] as? String else {
+        var params = Self.normalizedActionParams(parameters)
+        // [S83] schema 里 action 是 required，但弱模型仍会漏（最新会话：带 params.url 却没 action，
+        // 直接报「缺少 action 参数」失败）。对最典型的一种缺失做确定性兜底：有 url 就是 navigate。
+        let rawAction = (parameters["action"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let action: String
+        if !rawAction.isEmpty {
+            action = rawAction
+        } else if let url = (params["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !url.isEmpty {
+            action = "navigate"
+            AppLogger.shared.warn(
+                "[BrowserTool] action 缺失但 params.url 存在，按 navigate 兜底: \(url.prefix(160))",
+                category: "Browser")
+        } else {
             return ToolResult(success: false, text: String(localized: "err_missing_action"))
         }
-
-        var params = Self.normalizedActionParams(parameters)
         let tabIndex = parameters["tab_index"] as? Int
         // 2026-08-12 修复:tab_id 兼容 Int(引擎池返回数字 id,如 0/1)与 UUID 字符串(旧实现)。
         // 此前 `as? String` 会把数字 tab_id 解析成 nil → 引擎寻址断裂,截图/读取静默截错标签。

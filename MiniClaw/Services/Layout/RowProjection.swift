@@ -16,6 +16,10 @@ struct ToolDetail: Equatable {
     let duration: TimeInterval?
     let wasInterrupted: Bool
     let startedAt: Date
+    /// [S83] 该工具此刻是否仍在执行（只对「消息还在流式」且尚未 success/中断的工具为 true）。
+    /// success=false 既可能是「运行中」也可能是「已失败」——没有这个字段时，完成的失败工具
+    /// 会被永久显示成「回复中」。
+    let isRunning: Bool
 }
 
 extension ToolDetail {
@@ -138,7 +142,8 @@ struct RowSource: Equatable {
                                         arguments: $0.arguments, resultText: $0.resultText,
                                         duration: $0.duration,
                                         wasInterrupted: $0.wasInterrupted,
-                                        startedAt: $0.timestamp))
+                                        startedAt: $0.timestamp,
+                                        isRunning: message.isStreaming && !$0.success && !$0.wasInterrupted))
             },
             status: message.role == .assistant ? status(of: message) : nil,
             headerName: SoulStore.cachedMetadata.name,
