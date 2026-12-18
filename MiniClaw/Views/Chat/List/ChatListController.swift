@@ -138,8 +138,13 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     }
 
     /// inset 变化前先取一次贴底/锚点，避免事后判定被新 bounds 影响（旧实现的坑）。
+    /// [S102] 用 80pt 容差（同 viewDidLayoutSubviews 的 wasPinned）而不是 4pt 严判：
+    /// S101 日志 23:09:41：viewDidLayout 已经把 height 874→840（maxOffset 2752→2820），
+    /// 而 offset 还停在 2786（差34）→ isPinnedToBottom 4pt 判 false → viewport.onChange
+    /// 的 keepAnchor 把 settle 顶掉，keyboard 新 inset 到了也不贴底。34 是视图高度差，
+    /// 不是用户滚走了，80 容差应判 pinBottom。
     private func intentForInsetChange() -> ChatScrollAuthority.Intent {
-        guard let scroll, scroll.isPinnedToBottom else {
+        guard let scroll, scroll.isNearBottom(tolerance: 80) else {
             if let table, let anchor = scroll?.anchorRowID(in: table) {
                 return .keepAnchor(rowID: anchor)
             }
