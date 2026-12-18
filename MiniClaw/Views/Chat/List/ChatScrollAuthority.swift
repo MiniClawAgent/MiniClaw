@@ -23,6 +23,8 @@ final class ChatScrollAuthority {
     private weak var layout: ChatListLayout?
     private var table: RowTable?
     private var insets = Insets(top: 0, bottom: 0)
+    /// [S91] 键盘 settle 的代数：只有最新一次 settle 能在下一 runloop 复核 offset。
+    private var keyboardSettleGeneration = 0
 
     init(collectionView: UICollectionView, layout: ChatListLayout) {
         self.collectionView = collectionView
@@ -102,6 +104,27 @@ final class ChatScrollAuthority {
         let maxOffset = max(-insets.top, table.total + insets.bottom - cv.bounds.height)
         if abs(maxOffset - cv.contentOffset.y) > 0.5 {
             cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: maxOffset), animated: true)
+        }
+        // [S91] 发送时新用户消息刚把 total 从 2903 拉到 3025，收键盘的几何变化也在同一
+        // layout 趟：在 viewDidLayoutSubviews 里发出的那次 animated setContentOffset
+        // 只落到了旧底 2583（目标应是 2243）；要等首个流式帧（2.6s 后）才被 pin 修正。
+        // 下一 runloop 已经脱离 layout，再按最新 table/insets 复核一次底部目标，必要时补一次滚动。
+        // 用 generation 防止连续键盘通知时旧的回调覆盖新的状态。
+        keyboardSettleGeneration &+= 1
+        let generation = keyboardSettleGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, generation == self.keyboardSettleGeneration,
+                  let cv = self.collectionView else { return }
+            let target = self.maxOffset
+            let delta = target - cv.contentOffset.y
+            AppLogger.shared.info(
+                "[Keyboard] settleNext offset=\(String(format: "%.1f", cv.contentOffset.y))"
+                    + " target=\(String(format: "%.1f", target))"
+                    + " delta=\(String(format: "%.1f", delta))"
+                    + " dragging=\(cv.isDragging) tracking=\(cv.isTracking)",
+                category: "Keyboard")
+            guard abs(delta) > 0.5, !cv.isDragging, !cv.isTracking else { return }
+            cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: true)
         }
     }
 
