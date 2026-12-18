@@ -91,7 +91,9 @@ struct ChatView: View {
                                 .foregroundStyle(.tertiary)
                                 .multilineTextAlignment(.center)
                                 .frame(maxWidth: .infinity)
-                                .offset(y: 17)
+                                // [S117] 唐唐：提示往下一个点，位于小白条与输入框之间。
+                                // 17→21（下移4pt，仍在 home indicator 上方）。
+                                .offset(y: 21)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         }
