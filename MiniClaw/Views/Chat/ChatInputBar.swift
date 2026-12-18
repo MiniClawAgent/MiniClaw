@@ -32,7 +32,6 @@ struct ChatInputBar: View {
     /// 几何事实源：实测顶边直接写入，由列表侧消费。
     let viewport: ChatViewportMetrics
 
-    @State private var measuredHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
     /// 旧版外置圆按钮按胶囊高度取边长。
     @State private var pillHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
 
@@ -41,13 +40,17 @@ struct ChatInputBar: View {
         .gesture(DragGesture(minimumDistance: 20).onEnded { value in
             if value.translation.height > 40 { onDismissKeyboard() }
         })
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .top) {
             if slashTriggerIndex != nil {
                 SlashCommandOverlay(filter: slashFilter, commands: commands,
                                     onSelect: onSlashCommand)
-                    // [S94] 面板与输入栏整体同宽（含左侧 + 按钮）：外层 ChatView 已有
-                    // horizontalInset(16)，这里之前又加了一层 16，左右各短 16pt。
-                    .padding(.bottom, measuredHeight + 8)
+                    // [S111] 以前用 .padding(.bottom, measuredHeight + 8)：measuredHeight 一直
+                    // 停在初始值 46（onPreferenceChange 从未把两行展开后的高度写回来），
+                    // 双行输入时命令面板就压住输入框。改用 alignmentGuide 直接对齐输入栏
+                    // 顶边：把子视图的 top guide 设到「自己的 bottom + 8」，overlay(.top)
+                    // 让父视图顶边对齐这个 guide → 面板底边恒在输入栏顶上方 8pt，不依赖
+                    // 任何测量缓存，单行/双行/附件缩略图/多行文字怎样变都跟得住。
+                    .alignmentGuide(.top) { d in d[.bottom] + 8 }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -55,18 +58,7 @@ struct ChatInputBar: View {
         .background {
             ChatBarAnchorProbe(viewport: viewport)
         }
-        .background {
-            GeometryReader { geo in
-                Color.clear.preference(key: ChatInputBarHeightKey.self, value: geo.size.height)
-            }
-        }
-        .onPreferenceChange(ChatInputBarHeightKey.self) { measuredHeight = $0 }
         .onPreferenceChange(ChatPillHeightKey.self) { pillHeight = $0 }
-    }
-
-    private struct ChatInputBarHeightKey: PreferenceKey {
-        nonisolated(unsafe) static var defaultValue: CGFloat = ChatLayoutMetrics.inputBarHeight
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
     }
 
     private struct ChatPillHeightKey: PreferenceKey {
