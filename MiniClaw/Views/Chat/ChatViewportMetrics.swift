@@ -23,4 +23,15 @@ final class ChatViewportMetrics: ObservableObject {
         barTop = top
         onChange?()
     }
+
+    /// [S101] SwiftUI 只动 frame.origin、不改 bounds 的布局（去掉 WithAnimation 后改
+    /// bottom padding 就是这种）不会触发 ProbeView.layoutSubviews / updateUIView，
+    /// viewport.onChange 就丢了 → 列表不跟随。ChatView 在 bottomReserve 变化后
+    /// async 调这里：现量 probe 的新顶边，真变了再走一次 onChange。
+    func renotifyAfterLayout() {
+        let before = barTop
+        refresh()
+        guard abs(barTop - before) > 0.5 else { return }
+        onChange?()
+    }
 }

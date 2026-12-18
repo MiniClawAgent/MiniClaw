@@ -212,13 +212,19 @@ struct ChatView: View {
                     + " focus=\(isInputFocused) panel=\(showAttachmentPanel)"
                     + " expanded=\(isInputBarExpanded)",
                 category: "Keyboard")
+            // [S101] 去掉 withAnimation 后 barTop 只是 frame.origin 变，UIViewRepresentable
+            // 的 updateUIView/layoutSubviews 不会来 → 主动现量通知滚动权威。
+            DispatchQueue.main.async { viewport.renotifyAfterLayout() }
         }
     }
 
     // MARK: - 输入栏双行 / 底部附件面板（S96）
 
     private var isInputBarExpanded: Bool {
-        isInputFocused || showAttachmentPanel
+        // [S101] 从面板点 × 回键盘时 SwiftUI 会先给一帧 focus=false、panel=false
+        // （后续 isInputFocused 才变 true）。此时 keyboardHeight 仍是 last=374，
+        // 用它兜住展开态，不然输入栏会先缩回 46、留白掉 0 再弹回。
+        isInputFocused || showAttachmentPanel || keyboardHeight > 0
     }
 
     private var isAttachmentControlActive: Bool {
@@ -229,7 +235,7 @@ struct ChatView: View {
     /// 两种状态共用这一个数 → 输入框顶边不变。
     private var bottomReserveHeight: CGFloat {
         if showAttachmentPanel { return max(0, lastKeyboardHeight - windowBottomSafeArea) }
-        if isInputFocused { return max(0, keyboardHeight - windowBottomSafeArea) }
+        if keyboardHeight > 0 { return max(0, keyboardHeight - windowBottomSafeArea) }
         return 0
     }
 
