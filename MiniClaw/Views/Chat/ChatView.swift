@@ -187,11 +187,10 @@ struct ChatView: View {
                 keyboardAnimationDuration = duration
                 lastKeyboardHeight = height
                 if abs(height - keyboardHeight) > 0.5 {
-                    // [S100] 不再用 withAnimation 改键盘留白：S99 日志里第一次提交
-                    // inputBarTop 是 44（正常 415），随后在动画里 44→85→…→415 爬回来，
-                    // 说明这个 withAnimation 是从一个异常中间布局起插值。去掉动画让
-                    // 状态直接落到稳定几何。
-                    keyboardHeight = height
+                    // [S104] 现在 44 的异常中间态已被 S101/S102/S103 的 handoff/80 容差
+                    // 修掉；恢复系统时长的 withAnimation，否则键盘留白瞬间从0→340，
+                    // 用户看到键盘收起非常快、展开内容回弹。
+                    withAnimation(.easeOut(duration: duration)) { keyboardHeight = height }
                 }
                 AppLogger.shared.info(
                     "[Keyboard] notify accept h=\(String(format: "%.0f", height))"
@@ -209,7 +208,13 @@ struct ChatView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             // 面板态屏幕下方仍是同一高度（用 lastKeyboardHeight），这里清空不影响它。
             guard usesAttachmentPanelInput else { return }
-            if keyboardHeight != 0 { keyboardHeight = 0 }
+            if keyboardHeight != 0 {
+                withAnimation(.easeOut(duration: keyboardAnimationDuration)) { keyboardHeight = 0 }
+            }
+            // [S104] 系统键盘自带的收起键/下滑不会把 SwiftUI FocusState 置 false
+            // （S103 日志多次 reserve=0 但 focus=true expanded=true），输入栏会保持
+            // 两行停在底部。非面板态收起键盘时同步清焦点。
+            if isInputFocused && !showAttachmentPanel { isInputFocused = false }
         }
         .onChange(of: bottomReserveHeight) { value in
             guard usesAttachmentPanelInput else { return }
