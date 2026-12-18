@@ -15,12 +15,14 @@ struct ChatView: View {
     @State private var pendingAttachments: [InputAttachment] = []
     @State private var attachmentSource: ChatAttachmentSource?
     @State private var attachmentNotice: String?
-    /// 底部附件选择面板（与键盘等高；挂在 safeAreaInset，让输入栏留在面板上方）
+    /// 底部附件选择面板（与键盘等高，键盘收起时直接出现，不参与 keyboard safe area）。
     @State private var showAttachmentPanel = false
-    /// 点「+」后键盘先收，didHide 再把面板顶上来，避免 safe area 两套同时叠。
-    @State private var pendingAttachmentPanel = false
-    /// 最近一次键盘高度（屏幕坐标，含底部安全区），由通知观测；面板与它等高。
+    /// 当前键盘高度（屏幕坐标，含底部安全区），由通知观测；隐藏时为 0。
     @State private var keyboardHeight: CGFloat = 0
+    /// 最近一次真实键盘高度：键盘隐藏后仍保留，供附件面板保持同一高度、同一输入框 y。
+    @State private var lastKeyboardHeight: CGFloat = 0
+    /// 系统键盘动画时长，只用于手动底部留白同拍动画。
+    @State private var keyboardAnimationDuration: Double = 0.25
     @StateObject private var viewport = ChatViewportMetrics()
     @EnvironmentObject private var appState: AppState
 
@@ -90,16 +92,25 @@ struct ChatView: View {
                     }
             }
             .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
-            .padding(.bottom, 8)
+            .padding(.bottom, 8 + bottomReserveHeight)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        // [S96] 附件面板不挂 safeAreaInset（那会把 panelExtra 叠进 view.safeAreaInsets，
+        // 让 currentInsets 错误地变成 400+，输入框上下乱动）。改为纯 overlay，
+        // 键盘/面板两种状态共用同一个 bottomReserveHeight；ChatView 忽略系统 keyboard
+        // safe area，输入框由留白顶起 → 两种态严格同一 y，切换只换下面的一块内容。
+        .overlay(alignment: .bottom) {
             if showAttachmentPanel {
-                ChatAttachmentPanel(onSelectSource: selectAttachmentSource,
-                                    onPickURLs: addAttachmentURLs)
-                    .frame(height: attachmentPanelHeight)
-                    .transition(.move(edge: .bottom))
+                ChatAttachmentPanel(
+                    selectedPhotoAssetIDs: Set(pendingAttachments.compactMap(\.sourcePhotoAssetID)),
+                    onSelectSource: selectAttachmentSource,
+                    onPickURLs: addSelectedPhotoURLs,
+                    onDeselectAsset: deselectPhotoAsset)
+                    .frame(height: attachmentPanelTotalHeight)
+                    .offset(y: windowBottomSafeArea)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -150,39 +161,53 @@ struct ChatView: View {
             attachmentNotice = nil
         }
         .onChange(of: isInputFocused) { focused in
-            // 用户回到输入框：附件面板让位给键盘（+ 保持展开，不闪一行）
-            if focused {
-                pendingAttachmentPanel = false
-                if showAttachmentPanel { showAttachmentPanel = false }
+            // 用户回到输入框：附件面板让位给键盘；两者底部留白相同，输入框不动。
+            if focused && showAttachmentPanel {
+                keyboardHeight = lastKeyboardHeight
+                showAttachmentPanel = false
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let value = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue else { return }
             let height = UIScreen.main.bounds.height - value.cgRectValue.minY
-            if height > 80 { keyboardHeight = height }
+            if height > 80 {
+                let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+                keyboardAnimationDuration = duration
+                lastKeyboardHeight = height
+                if abs(height - keyboardHeight) > 0.5 {
+                    withAnimation(.easeOut(duration: duration)) { keyboardHeight = height }
+                }
+            }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
-            guard pendingAttachmentPanel else { return }
-            pendingAttachmentPanel = false
-            withAnimation(.easeOut(duration: 0.2)) { showAttachmentPanel = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            // 面板态屏幕下方仍是同一高度（用 lastKeyboardHeight），这里清空不影响它。
+            if keyboardHeight != 0 {
+                withAnimation(.easeOut(duration: keyboardAnimationDuration)) { keyboardHeight = 0 }
+            }
         }
     }
 
-    // MARK: - 输入栏双行 / 底部附件面板（S95）
+    // MARK: - 输入栏双行 / 底部附件面板（S96）
 
     private var isInputBarExpanded: Bool {
-        isInputFocused || showAttachmentPanel || pendingAttachmentPanel
+        isInputFocused || showAttachmentPanel
     }
 
     private var isAttachmentControlActive: Bool {
-        showAttachmentPanel || pendingAttachmentPanel
+        showAttachmentPanel
     }
 
-    /// 面板高度 = 键盘高度 − 底部安全区：safeAreaInset 把它垫在安全区上面，
-    /// 面板背景再 ignoresSafeArea(.bottom) 补到屏幕底 → 视觉上跟键盘一样高。
-    private var attachmentPanelHeight: CGFloat {
-        let keyboard = keyboardHeight > 80 ? keyboardHeight : 340
-        return max(200, keyboard - windowBottomSafeArea)
+    /// 键盘或附件面板占用的底部高度：键盘高度 − 底部安全区。
+    /// 两种状态共用这一个数 → 输入框顶边不变。
+    private var bottomReserveHeight: CGFloat {
+        if showAttachmentPanel { return max(0, lastKeyboardHeight - windowBottomSafeArea) }
+        if isInputFocused { return max(0, keyboardHeight - windowBottomSafeArea) }
+        return 0
+    }
+
+    /// 面板从屏幕底画到“键盘顶”的整个高度（含底部安全区，视觉上=键盘）。
+    private var attachmentPanelTotalHeight: CGFloat {
+        max(200, lastKeyboardHeight > 80 ? lastKeyboardHeight : (340 + windowBottomSafeArea))
     }
 
     private var windowBottomSafeArea: CGFloat {
@@ -195,21 +220,19 @@ struct ChatView: View {
 
     /// 第二行「+」：再点（此时显示为 x）收起面板并回键盘。
     private func toggleAttachmentPanel() {
+        // 两种态的 bottomReserveHeight 相同，且 ChatView 已忽略 keyboard safe area，
+        // 所以这里切换不会触发任何高度/位置变化，只会换掉底部内容。
         if showAttachmentPanel {
-            withAnimation(.easeOut(duration: 0.18)) { showAttachmentPanel = false }
-            isInputFocused = true
-        } else if pendingAttachmentPanel {
-            pendingAttachmentPanel = false
-            isInputFocused = true
-        } else {
-            pendingAttachmentPanel = true
-            isInputFocused = false
-            // 兜底：硬件键盘/无 willHide 时，0.5s 后仍把面板顶上来。
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                guard pendingAttachmentPanel else { return }
-                pendingAttachmentPanel = false
-                withAnimation(.easeOut(duration: 0.2)) { showAttachmentPanel = true }
+            // 切回键盘的第一步：先把 keyboardHeight 恢复为上次值，留白不从 0 开始，
+            // 否则在 keyboardWillChange 到来前会有一瞬输入框落到底部。
+            keyboardHeight = lastKeyboardHeight
+            withAnimation(.easeOut(duration: keyboardAnimationDuration)) {
+                showAttachmentPanel = false
+                isInputFocused = true
             }
+        } else {
+            isInputFocused = false
+            withAnimation(.easeOut(duration: 0.18)) { showAttachmentPanel = true }
         }
     }
 
@@ -219,21 +242,31 @@ struct ChatView: View {
         attachmentSource = source
     }
 
-    /// 面板顶部最近照片缩略图选中 → 直接落盘并回键盘继续输入。
-    private func addAttachmentURLs(_ urls: [URL]) {
+    /// 最近照片点选：由 ChatAttachmentPanel 回调 assetID + 导出的临时 URL。
+    /// 已经选过的 asset 由 panel 直接回调 onDeselectAsset（不会再次 export）。
+    private func addSelectedPhotoURLs(_ assetID: String, _ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        pendingAttachments.append(contentsOf:
-            ChatAttachmentStore.importFiles(urls, sessionID: session.id))
+        var imported = ChatAttachmentStore.importFiles(urls, sessionID: session.id)
+        for i in imported.indices { imported[i].sourcePhotoAssetID = assetID }
+        pendingAttachments.append(contentsOf: imported)
         showAttachmentPanel = false
         isInputFocused = true
     }
 
+    /// 再点已选中的缩略图：把对应附件从输入框移除（同一张不能多次选中）。
+    private func deselectPhotoAsset(_ assetID: String) {
+        let matched = pendingAttachments.filter { $0.sourcePhotoAssetID == assetID }
+        for item in matched { ChatAttachmentStore.remove(item) }
+        pendingAttachments.removeAll { $0.sourcePhotoAssetID == assetID }
+    }
+
     /// 收键盘的唯一入口：点外面、下滑输入栏、发送后都走它，不等隐藏通知、不加延迟。
     private func dismissKeyboard() {
-        pendingAttachmentPanel = false
-        if showAttachmentPanel { withAnimation(.easeOut(duration: 0.15)) { showAttachmentPanel = false } }
-        guard isInputFocused else { return }
-        isInputFocused = false
+        guard isInputFocused || showAttachmentPanel else { return }
+        withAnimation(.easeOut(duration: keyboardAnimationDuration)) {
+            showAttachmentPanel = false
+            isInputFocused = false
+        }
     }
 
     /// 标题栏交给系统渲染，不自绘背景/渐变（滚到顶部由系统给透明 scrollEdgeAppearance）。

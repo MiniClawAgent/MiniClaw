@@ -12,6 +12,9 @@ struct InputAttachment: Identifiable, Equatable {
     let url: URL
     let fileName: String
     let kind: AttachmentKind
+    /// 若来自底部面板的「最近照片」，记录对应 PHAsset.localIdentifier；
+    /// 用来在面板里显示已选勾、并在再次点击时反选而不是重复添加。
+    var sourcePhotoAssetID: String? = nil
 
     /// 落盘后的会话相对路径（消息与发送管线唯一认这个格式）。
     var relativePath: String { "attachments/\(url.lastPathComponent)" }

@@ -106,8 +106,12 @@ private struct ImagePicker: UIViewControllerRepresentable {
 /// 底部面板：顶部是相机 + 最近照片缩略图横条，下面「照片 / 文件 / 相机」三行。
 /// 高度由外层 ChatView 用 keyboardHeight 给（挂在 safeAreaInset）。
 struct ChatAttachmentPanel: View {
+    let selectedPhotoAssetIDs: Set<String>
     let onSelectSource: (ChatAttachmentSource) -> Void
-    let onPickURLs: ([URL]) -> Void
+    /// (PHAsset.localIdentifier, 导出的临时 URL) —— 选中后才由外层落盘。
+    let onPickURLs: (String, [URL]) -> Void
+    /// 再点已选中的缩略图：外层把对应附件删掉。
+    let onDeselectAsset: (String) -> Void
 
     @StateObject private var recent = RecentPhotoLibrary()
 
@@ -172,9 +176,14 @@ struct ChatAttachmentPanel: View {
                     .accessibilityLabel(Text(String(localized: "take_photo")))
                 }
                 ForEach(recent.assets, id: \.localIdentifier) { asset in
-                    PhotoAssetTile(asset: asset) {
-                        recent.export(asset) { urls in
-                            if !urls.isEmpty { onPickURLs(urls) }
+                    PhotoAssetTile(asset: asset,
+                                   isSelected: selectedPhotoAssetIDs.contains(asset.localIdentifier)) {
+                        if selectedPhotoAssetIDs.contains(asset.localIdentifier) {
+                            onDeselectAsset(asset.localIdentifier)
+                        } else {
+                            recent.export(asset) { urls in
+                                if !urls.isEmpty { onPickURLs(asset.localIdentifier, urls) }
+                            }
                         }
                     }
                 }
@@ -224,36 +233,51 @@ private struct TopRoundedRectangle: Shape {
 /// 最近照片缩略图：PHAsset → 小图。
 private struct PhotoAssetTile: View {
     let asset: PHAsset
+    let isSelected: Bool
     let onTap: () -> Void
     @State private var image: UIImage?
 
     var body: some View {
         Button(action: onTap) {
-            ZStack {
-                if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Color(.secondarySystemBackground)
-                    ProgressView().controlSize(.small)
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        Color(.secondarySystemBackground)
+                        ProgressView().controlSize(.small)
+                    }
                 }
+                .frame(width: 78, height: 78)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                // 选中态：蓝底白勾（与参考截图一致）；再点即反选。
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 22, weight: .semibold))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(isSelected ? .white : .white.opacity(0.9),
+                                     isSelected ? Color.accentColor : Color.black.opacity(0.28))
+                    .padding(5)
             }
-            .frame(width: 78, height: 78)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityValue(isSelected ? "selected" : "")
         .task(id: asset.localIdentifier) { loadThumbnail() }
     }
 
     private func loadThumbnail() {
+        // [S96] 旧 180px fastFormat 在 3x 屏 78pt 的格子里被放大到发糊。
+        // 目标边长 ≈ 78×3×1.25，并改 highQuality 出图。
+        let edge = 78 * UIScreen.main.scale * 1.25
         let options = PHImageRequestOptions()
-        options.deliveryMode = .fastFormat
+        options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
         options.isNetworkAccessAllowed = true
         PHImageManager.default().requestImage(
             for: asset,
-            targetSize: CGSize(width: 180, height: 180),
+            targetSize: CGSize(width: edge, height: edge),
             contentMode: .aspectFill,
             options: options) { result, _ in
                 guard let result else { return }
