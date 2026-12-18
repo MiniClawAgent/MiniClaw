@@ -130,7 +130,7 @@ public struct AttachmentMeta: Identifiable,Equatable {
 
     public var isImage: Bool {
         let ext = (path as NSString).pathExtension.lowercased()
-        return ["jpg", "jpeg", "png", "gif", "webp", "heic"].contains(ext)
+        return ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp"].contains(ext)
     }
 
     public var isVideo: Bool {

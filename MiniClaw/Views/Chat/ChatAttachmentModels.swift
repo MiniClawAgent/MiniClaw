@@ -36,7 +36,11 @@ enum AttachmentKind: Equatable {
     /// 由文件扩展名推断类型（图片/音频/视频见 FileSystemManager.attachmentExtensions）。
     static func from(ext: String) -> AttachmentKind {
         switch ext.lowercased() {
-        case "png", "jpg", "jpeg", "gif", "webp":           return .image
+        // [S116] 唐唐：快捷选中的 HEIC 进输入框只显文件名、没有图。HEIC/HEIF 原来
+        // 落到 default→.document，ChatInputBar 的缩略图分支判断 kind==.image 不成立。
+        // 补 heic/heif/bmp，与 LLMClient.buildUserContent 的图片后缀集合对齐（那
+        // 里早就把 heic/heif 归 image，只是 kind 先把它判成文档拦住了）。
+        case "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp": return .image
         case "mp4", "mov", "m4v":                            return .video
         case "mp3", "m4a", "wav":                            return .audio
         default:                                            return .document

@@ -270,7 +270,7 @@ final class FileSystemManager: @unchecked Sendable {
 
     /// 附件目录支持的媒体扩展名：图片/音频/视频
     static let attachmentExtensions: Set<String> = [
-        "png", "jpg", "jpeg", "gif", "webp",
+        "png", "jpg", "jpeg", "gif", "webp", "heic", "heif",
         "mp3", "m4a", "wav",
         "mp4", "mov", "m4v"
     ]
