@@ -225,8 +225,22 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         let safeBottom = max(0, view.safeAreaInsets.bottom)
         let bottom: CGFloat
         if inputBarTop > 0 {
-            bottom = max(0, view.bounds.height - inputBarTop - safeBottom)
+            // [S99] 用 collectionView 自己的 bounds 算。S98 的日志证明钳负 safeArea 仍出现
+            // adjBottom=800，怀疑转场一帧里 view.bounds 与 cv.bounds 不同步（view 被
+            // keyboard safe area 临时拉高到 874+337 而 cv 还没 frame=view.bounds）。
+            let viewportHeight = collectionView.bounds.height
+            bottom = max(0, viewportHeight - inputBarTop - safeBottom)
                 + ChatLayoutMetrics.inputBarGap
+            if bottom > 600 {
+                AppLogger.shared.warn(
+                    "[Inset] abnormal vh=\(String(format: "%.0f", view.bounds.height))"
+                        + " cvh=\(String(format: "%.0f", viewportHeight))"
+                        + " top=\(String(format: "%.1f", inputBarTop))"
+                        + " vsafe=\(String(format: "%.1f", view.safeAreaInsets.bottom))"
+                        + " cvsafe=\(String(format: "%.1f", collectionView.safeAreaInsets.bottom))"
+                        + " bottom=\(String(format: "%.1f", bottom))" ,
+                    category: "Scroll")
+            }
         } else {
             bottom = ChatLayoutMetrics.inputBarHeight + 8
         }
