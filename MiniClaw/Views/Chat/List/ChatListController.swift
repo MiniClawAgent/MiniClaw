@@ -140,6 +140,12 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
                 self.applyInsets(intent)
             }
         }
+        // [S108] CADisplayLink tick 里同步应用（不在 layout 中，没有重入风险）：
+        // 去掉每个 tick 的 DispatchQueue.main.async，缩短一帧延迟。
+        metrics.onAnimationTick = { [weak self] in
+            guard let self else { return }
+            self.applyInsets(self.intentForInsetChange())
+        }
         inputBarTop = metrics.barTop
     }
 

@@ -196,7 +196,8 @@ struct ChatView: View {
                 AppLogger.shared.info(
                     "[Keyboard] notify accept h=\(String(format: "%.0f", height))"
                         + " frameMinY=\(String(format: "%.0f", value.cgRectValue.minY))"
-                        + " focused=\(isInputFocused) panel=\(showAttachmentPanel)",
+                        + " focused=\(isInputFocused) panel=\(showAttachmentPanel)"
+                        + " dur=\(String(format: "%.2f", duration))",
                     category: "Keyboard")
             } else if height > 480 {
                 AppLogger.shared.warn(

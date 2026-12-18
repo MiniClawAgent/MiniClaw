@@ -11,6 +11,9 @@ final class ChatViewportMetrics: NSObject, ObservableObject {
 
     /// 事实变化时立刻通知唯一滚动权威重算 inset。
     var onChange: (() -> Void)?
+    /// [S108] CADisplayLink 动画 tick 的同步回调：tick 时不在 layout 过程中，直接 applyInsets，
+    /// 不再 DispatchQueue.main.async 排到下个 runloop（每帧少一次 async 延迟）。
+    var onAnimationTick: (() -> Void)?
 
     /// 提交前现量一次；只更新事实、不触发 onChange（调用方本次提交已会用新值）。
     func refresh() {
@@ -28,15 +31,21 @@ final class ChatViewportMetrics: NSObject, ObservableObject {
     /// bottom padding 就是这种）不会触发 ProbeView.layoutSubviews / updateUIView，
     /// viewport.onChange 就丢了 → 列表不跟随。ChatView 在 bottomReserve 变化后
     /// async 调这里：现量 probe 的新顶边，真变了再走一次 onChange。
-    func renotifyAfterLayout() {
+    @discardableResult
+    func renotifyAfterLayout(animationTick: Bool = false) -> Bool {
         let before = barTop
         refresh()
-        guard abs(barTop - before) > 0.5 else { return }
-        onChange?()
+        guard abs(barTop - before) > 0.5 else { return false }
+        if animationTick, let onAnimationTick { onAnimationTick() } else { onChange?() }
+        return true
     }
 
     private var followLink: CADisplayLink?
     private var followUntil = Date.distantPast
+    private var followTicks = 0
+    private var followLastTickAt: Date?
+    private var followMaxGap: TimeInterval = 0
+    private var followStartedAt = Date()
 
     /// [S105] 用 withAnimation 改 padding 时 SwiftUI 只让 view 的 origin 在动画里变，
     /// 不会逐帧调 probe.layoutSubviews（S104 日志：Chrome reserve=340 之后再无 commit，
@@ -46,6 +55,10 @@ final class ChatViewportMetrics: NSObject, ObservableObject {
     func followLayoutAnimation(duration: TimeInterval) {
         followUntil = Date().addingTimeInterval(max(0.05, duration) + 0.10)
         if followLink == nil {
+            followTicks = 0
+            followMaxGap = 0
+            followLastTickAt = nil
+            followStartedAt = Date()
             let link = CADisplayLink(target: self, selector: #selector(displayLinkTick(_:)))
             link.add(to: .main, forMode: .common)
             followLink = link
@@ -53,8 +66,20 @@ final class ChatViewportMetrics: NSObject, ObservableObject {
     }
 
     @objc private func displayLinkTick(_ link: CADisplayLink) {
-        renotifyAfterLayout()
-        if Date() >= followUntil {
+        let now = Date()
+        if let last = followLastTickAt {
+            followMaxGap = max(followMaxGap, now.timeIntervalSince(last))
+        }
+        followLastTickAt = now
+        followTicks += 1
+        renotifyAfterLayout(animationTick: true)
+        if now >= followUntil {
+            let span = now.timeIntervalSince(followStartedAt)
+            AppLogger.shared.info(
+                "[Follow] ticks=\(followTicks) span=\(String(format: "%.2f", span))"
+                    + " maxGap=\(String(format: "%.0f", followMaxGap * 1000))ms"
+                    + " changedFrames=\(followTicks)",
+                category: "Keyboard")
             link.invalidate()
             followLink = nil
         }
