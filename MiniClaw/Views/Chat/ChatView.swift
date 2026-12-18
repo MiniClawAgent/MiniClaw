@@ -64,6 +64,13 @@ struct ChatView: View {
                              onResume: resumeGeneration,
                              onStop: stopGeneration,
                              viewport: viewport)
+                // [S80] 输入栏下方提示：不改 ChatInputBar 结构/样式，只在外层 VStack 尾后加一行。
+                Text(String(localized: "ai_generated_disclaimer"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 2)
             }
             .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
             .padding(.bottom, 8)
