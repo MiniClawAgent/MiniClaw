@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WebKit
 
 extension IndicatorBadge.Tone {
     /// 指示器与 live sheet 共用的唯一颜色口径。
@@ -41,12 +42,18 @@ private struct LiveTailScroll<Content: View, Version: Equatable>: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ZStack(alignment: .bottomTrailing) {
+        GeometryReader { outer in
+            ScrollViewReader { proxy in
                 ScrollView {
                     content
-                    Color.clear.frame(height: 1).id("liveTail")
+                    Color.clear.frame(height: 1)
+                        .id("liveTail")
+                        .background(GeometryReader { marker in
+                            Color.clear.preference(key: LiveBottomYKey.self,
+                                                   value: marker.frame(in: .named("liveTailSpace")).maxY)
+                        })
                 }
+                .coordinateSpace(name: "liveTailSpace")
                 .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in
                     followTail = false
                 })
@@ -54,25 +61,20 @@ private struct LiveTailScroll<Content: View, Version: Equatable>: View {
                     guard followTail else { return }
                     proxy.scrollTo("liveTail", anchor: .bottom)
                 }
-                if !followTail {
-                    Button {
+                .onPreferenceChange(LiveBottomYKey.self) { bottomY in
+                    // 用户滚回底部附近 → 恢复自动跟随；上滑后不再拉回。
+                    if !followTail, bottomY > 0, bottomY <= outer.size.height + 12 {
                         followTail = true
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo("liveTail", anchor: .bottom)
-                        }
-                    } label: {
-                        Image(systemName: "arrow.down.to.line")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 34, height: 34)
-                            .background(.thinMaterial, in: Circle())
                     }
-                    .buttonStyle(.plain)
-                    .padding(12)
                 }
             }
         }
     }
+}
+
+private struct LiveBottomYKey: PreferenceKey {
+    static let defaultValue: CGFloat = .greatestFiniteMagnitude
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 // MARK: - Live Sheet 根视图
@@ -189,14 +191,6 @@ struct ChatLiveSheetView: View {
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 30, height: 30)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-            }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
@@ -212,7 +206,9 @@ private struct ToolLivePageView: View {
     let index: Int
     let total: Int
     @Binding var followTail: Bool
-    @Environment(\.dismiss) private var dismiss
+
+    @State private var browserSnapshot: UIImage?
+    @State private var browserURL: String?
 
     private var kind: AssistantBlockKind {
         MiniClawChatAdapter.toolKind(detail.name, arguments: detail.arguments)
@@ -283,6 +279,28 @@ private struct ToolLivePageView: View {
                 .padding(.vertical, 12)
             }
         }
+        .task(id: detail.id) { await watchBrowserSnapshots() }
+    }
+
+    /// [S75] browser 进行中：和旧 ToolLiveSheet 一样每 3s 从当前会话的浏览器池抓一次快照。
+    @MainActor
+    private func watchBrowserSnapshots() async {
+        guard case .browserTool = kind else { return }
+        while !Task.isCancelled {
+            await captureBrowserSnapshot()
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+        }
+    }
+
+    @MainActor
+    private func captureBrowserSnapshot() async {
+        guard case .browserTool = kind, !isLive || status != nil else { return }
+        let pool = BrowserEngineAdapter.shared.pool(for: model.sessionID)
+        guard let manager = pool.activeManager else { return }
+        browserURL = manager.webView.url?.absoluteString
+        if let image = try? await manager.webView.takeSnapshot(configuration: WKSnapshotConfiguration()) {
+            browserSnapshot = image
+        }
     }
 
     private var header: some View {
@@ -308,14 +326,6 @@ private struct ToolLivePageView: View {
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 30, height: 30)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-            }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
@@ -347,19 +357,30 @@ private struct ToolLivePageView: View {
     private var payload: some View {
         switch kind {
         case .shellTool(let command):
-            if !command.isEmpty {
-                section("Shell", "$ " + command, mono: true)
+            TerminalPanelView(command: command, output: sanitized(outputText))
+        case .fileEditTool(let path):
+            let pairs = editStrings
+            if let pairs {
+                FileDiffView(path: path, old: pairs.old, new: pairs.new)
+                if !detail.resultText.isEmpty {
+                    section(String(localized: "tool_detail_result"), sanitized(detail.resultText), mono: true)
+                }
+            } else {
+                section(String(localized: "tool_detail_result"), sanitized(outputText), mono: true)
             }
-            section(String(localized: "tool_detail_result"), outputText, mono: true)
-        case .fileReadTool(let path), .fileWriteTool(let path), .fileEditTool(let path):
-            section(String(localized: "file"), path.isEmpty ? "—" : path, mono: true)
-            section(String(localized: "tool_detail_result"), outputText, mono: true)
+        case .fileWriteTool(let path):
+            let content = stringArgument("content", "new_string", "text")
+            if let content, !content.isEmpty {
+                FileEditorView(path: path, text: content)
+            } else {
+                section(String(localized: "tool_detail_result"), sanitized(outputText), mono: true)
+            }
+        case .fileReadTool(let path):
+            FileEditorView(path: path, text: sanitized(outputText))
         case .browserTool(let action):
-            if !action.isEmpty { section(String(localized: "browser"), action, mono: false) }
-            section(String(localized: "tool_detail_result"), outputText, mono: false)
+            browserPayload(action: action)
         case .readImageTool(let path):
-            section(String(localized: "image"), path.isEmpty ? "—" : path, mono: true)
-            section(String(localized: "tool_detail_result"), outputText, mono: false)
+            imagePayload(path: path)
         case .memoryTool(let action):
             if !action.isEmpty { section(String(localized: "memory"), action, mono: false) }
             section(String(localized: "tool_detail_result"), outputText, mono: false)
@@ -369,6 +390,77 @@ private struct ToolLivePageView: View {
         default:
             section(String(localized: "tool_detail_result"), outputText, mono: false)
         }
+    }
+
+    @ViewBuilder
+    private func browserPayload(action: String) -> some View {
+        if let browserURL, !browserURL.isEmpty {
+            section("URL", browserURL, mono: true)
+        }
+        if let browserSnapshot {
+            Image(uiImage: browserSnapshot)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
+                .padding(.horizontal, 12)
+        } else if let url = browserResultURL {
+            LiveImagePreview(url: url)
+        } else if isLive {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(String(localized: "generating_ellipsis"))
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 110)
+        }
+        if !detail.resultText.isEmpty {
+            section(String(localized: "tool_detail_result"), outputText, mono: false)
+        }
+    }
+
+    private var browserResultURL: URL? {
+        let text = detail.resultText
+        guard let range = text.range(of: #"miniclaw://browser/[^\s)\]\u{3001}]+"#, options: .regularExpression) else { return nil }
+        return ChatImageLoader.url(for: String(text[range]), sessionID: model.sessionID)
+    }
+
+    @ViewBuilder
+    private func imagePayload(path: String) -> some View {
+        section(String(localized: "image"), path.isEmpty ? "—" : path, mono: true)
+        if let url = ChatImageLoader.url(for: path, sessionID: model.sessionID) {
+            LiveImagePreview(url: url)
+        }
+        if !detail.resultText.isEmpty {
+            section(String(localized: "tool_detail_result"), outputText, mono: false)
+        }
+    }
+
+    private var argumentDict: [String: Any] {
+        guard let data = detail.arguments.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        return obj
+    }
+
+    private func stringArgument(_ keys: String...) -> String? {
+        for key in keys {
+            if let value = argumentDict[key] as? String, !value.isEmpty { return value }
+        }
+        return nil
+    }
+
+    private var editStrings: (old: String, new: String)? {
+        guard let old = stringArgument("old_string", "oldString", "old_str"),
+              let new = stringArgument("new_string", "newString", "new_str") else { return nil }
+        return (old, new)
+    }
+
+    /// 终端输出里可能有 ANSI 颜色控制序列；显示前剥掉，避免把 ESC 原样画出来。
+    private func sanitized(_ text: String) -> String {
+        text.replacingOccurrences(of: #"\u{001B}\[[0-9;?]*[ -/]*[@-~]"#,
+                                  with: "", options: .regularExpression)
     }
 
     private func section(_ title: String, _ body: String, mono: Bool) -> some View {
@@ -385,5 +477,159 @@ private struct ToolLivePageView: View {
         .padding(12)
         .background(Color(uiColor: .secondarySystemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+
+// MARK: - 按工具类型的专用视觉
+
+/// 终端样式：深色底 + $ 命令 + 等宽输出（旧 ToolLiveSheet 的 shell 视觉）。
+private struct TerminalPanelView: View {
+    let command: String
+    let output: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text("$ " + command)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Color(white: 0.92))
+                    .lineLimit(3)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(Color.black.opacity(0.92))
+            Divider()
+            Text(output)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(Color(white: 0.88))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Color.black.opacity(0.92))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .stroke(Color(white: 0.25).opacity(0.7), lineWidth: 0.5))
+    }
+}
+
+/// 文件文本编辑器样式（file_read / file_write）。
+private struct FileEditorView: View {
+    let path: String
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "doc.text")
+                    .font(.system(size: 12))
+                Text(URL(fileURLWithPath: path).lastPathComponent)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(Color(uiColor: .tertiarySystemFill))
+            Divider()
+            Text(text)
+                .font(.system(size: 12, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
+    }
+}
+
+/// 文件编辑 diff：旧版同款，老文本红减行、新文本绿加行（逐行前缀 -/+）。
+private struct FileDiffView: View {
+    let path: String
+    let old: String
+    let new: String
+
+    private func lines(_ text: String) -> [String] {
+        var list = text.components(separatedBy: "\n")
+        if list.last == "" { list.removeLast() }
+        return list
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "square.and.pencil").font(.system(size: 12))
+                    .foregroundStyle(.orange)
+                Text(URL(fileURLWithPath: path).lastPathComponent)
+                    .font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(Color(uiColor: .tertiarySystemFill))
+            Divider()
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(lines(old).enumerated()), id: \.offset) { _, line in
+                    diffLine("- " + line, added: false)
+                }
+                ForEach(Array(lines(new).enumerated()), id: \.offset) { _, line in
+                    diffLine("+ " + line, added: true)
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
+    }
+
+    private func diffLine(_ text: String, added: Bool) -> some View {
+        Text(text)
+            .font(.system(size: 12, design: .monospaced))
+            .foregroundStyle(added ? Color.green : Color.red)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 2)
+            .background((added ? Color.green : Color.red).opacity(0.1))
+            .textSelection(.enabled)
+    }
+}
+
+/// 图片预览：复用 ChatImageLoader 的同一套路径解析 + 降采样 + 缓存。
+private struct LiveImagePreview: View {
+    let url: URL?
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
+                    .textSelection(.enabled)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "photo").foregroundStyle(.secondary)
+                    Text(String(localized: "no_output")).font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 100)
+            }
+        }
+        .onAppear { load() }
+        .onChange(of: url) { _ in load() }
+    }
+
+    private func load() {
+        guard let url else { image = nil; return }
+        ChatImageLoader.load(url) { loaded in
+            DispatchQueue.main.async { image = loaded }
+        }
     }
 }

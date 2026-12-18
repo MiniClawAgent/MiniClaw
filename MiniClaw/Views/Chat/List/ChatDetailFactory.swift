@@ -9,6 +9,7 @@ import Combine
 @MainActor
 final class ChatLiveSheetModel: ObservableObject {
     @Published private(set) var content: IndicatorContent
+    let sessionID: UUID
     private let session: ChatSession
     private var runtime: ChatSessionRuntime?
     private var cancellables = Set<AnyCancellable>()
@@ -18,6 +19,7 @@ final class ChatLiveSheetModel: ObservableObject {
     init(content: IndicatorContent, session: ChatSession) {
         self.content = content
         self.session = session
+        self.sessionID = session.id
         bindRuntime()
         session.objectWillChange
             .receive(on: DispatchQueue.main)
