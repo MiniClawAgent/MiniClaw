@@ -180,7 +180,11 @@ struct ChatView: View {
                 keyboardAnimationDuration = duration
                 lastKeyboardHeight = height
                 if abs(height - keyboardHeight) > 0.5 {
-                    withAnimation(.easeOut(duration: duration)) { keyboardHeight = height }
+                    // [S100] 不再用 withAnimation 改键盘留白：S99 日志里第一次提交
+                    // inputBarTop 是 44（正常 415），随后在动画里 44→85→…→415 爬回来，
+                    // 说明这个 withAnimation 是从一个异常中间布局起插值。去掉动画让
+                    // 状态直接落到稳定几何。
+                    keyboardHeight = height
                 }
                 AppLogger.shared.info(
                     "[Keyboard] notify accept h=\(String(format: "%.0f", height))"
@@ -197,9 +201,17 @@ struct ChatView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             // 面板态屏幕下方仍是同一高度（用 lastKeyboardHeight），这里清空不影响它。
-            if keyboardHeight != 0 {
-                withAnimation(.easeOut(duration: keyboardAnimationDuration)) { keyboardHeight = 0 }
-            }
+            if keyboardHeight != 0 { keyboardHeight = 0 }
+        }
+        .onChange(of: bottomReserveHeight) { value in
+            AppLogger.shared.info(
+                "[Chrome] reserve=\(String(format: "%.1f", value))"
+                    + " kb=\(String(format: "%.1f", keyboardHeight))"
+                    + " last=\(String(format: "%.1f", lastKeyboardHeight))"
+                    + " winSafe=\(String(format: "%.1f", windowBottomSafeArea))"
+                    + " focus=\(isInputFocused) panel=\(showAttachmentPanel)"
+                    + " expanded=\(isInputBarExpanded)",
+                category: "Keyboard")
         }
     }
 
