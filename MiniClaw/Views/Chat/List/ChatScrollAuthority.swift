@@ -62,7 +62,11 @@ final class ChatScrollAuthority {
                                 oldInsets: oldInsets, newInsets: insets, cv: cv)
         let before = cv.contentOffset.y
         let intentLabel = intentName(intent)
-        if intentLabel != "none" || abs(target - before) > 0.5 {
+        // [S107] 键盘逐帧 follow 时每帧一次 pinBottom commit；每条 AppLogger.info 都要
+        // formatLine（两个 DateFormatter）+加锁，60条/0.25s 足够在60Hz里掉帧。
+        // 逐帧 pinBottom 不再打日志（几何异常仍有 [Keyboard]/[Chrome]/[Inset] 日志可查）；
+        // 表变化/keepAnchor 等语义重要的 commit 仍完整记录。
+        if newTable != nil || (intentLabel != "none" && intentLabel != "pinBottom") {
             AppLogger.shared.info(
                 "[Scroll] commit intent=\(intentLabel)"
                     + " before=\(String(format: "%.1f", before))"
