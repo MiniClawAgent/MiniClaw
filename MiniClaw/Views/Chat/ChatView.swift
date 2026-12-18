@@ -227,11 +227,13 @@ struct ChatView: View {
     }
 
     private var windowBottomSafeArea: CGFloat {
-        UIApplication.shared.connectedScenes
+        let raw = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap { $0.windows }
             .first(where: { $0.isKeyWindow })?
             .safeAreaInsets.bottom ?? 0
+        // [S98] 转场期窗口 safeArea 也可能异常，兜底 34（16Pro 竖屏）而不是让留白算飞。
+        return (raw >= 0 && raw <= 80) ? raw : 34
     }
 
     /// 第二行「+」：再点（此时显示为 x）收起面板并回键盘。

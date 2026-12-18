@@ -213,9 +213,19 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         // [S70] bottom 只算「输入栏自身高度 + 4」：= view 高 − 输入栏顶 − 底部安全区。
         // 键盘高度不再进 contentInset——它由 SwiftUI keyboard safe area 缩 view 高度负责；
         // automatic adjustment 再把底部安全区（34pt，键盘态为0）叠进 adjustedContentInset。
+        // [S98] 从附件面板点回输入框时，键盘转场会让 view.safeAreaInsets.bottom 瞬态变成
+        // 约 −337（S97 日志：874−415−(−337)+4 = 800 → 输入栏被顶到顶部再掉）。
+        // safeAreaInsets 本身不可能是负值，这里夹到 ≥0，避免它把整份 bottom 撑爆。
+        if view.safeAreaInsets.bottom < -0.5 {
+            AppLogger.shared.warn(
+                "[Inset] negative view.safeAreaInsets.bottom=\(String(format: "%.1f", view.safeAreaInsets.bottom))"
+                    + " vh=\(String(format: "%.0f", view.bounds.height)) top=\(String(format: "%.1f", inputBarTop))",
+                category: "Scroll")
+        }
+        let safeBottom = max(0, view.safeAreaInsets.bottom)
         let bottom: CGFloat
         if inputBarTop > 0 {
-            bottom = max(0, view.bounds.height - inputBarTop - view.safeAreaInsets.bottom)
+            bottom = max(0, view.bounds.height - inputBarTop - safeBottom)
                 + ChatLayoutMetrics.inputBarGap
         } else {
             bottom = ChatLayoutMetrics.inputBarHeight + 8
