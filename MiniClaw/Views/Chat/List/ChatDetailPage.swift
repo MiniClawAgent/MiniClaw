@@ -54,7 +54,9 @@ private struct LiveTailScroll<Content: View, Version: Equatable>: View {
                         })
                 }
                 .coordinateSpace(name: "liveTailSpace")
-                .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in
+                .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { value in
+                    // [S87] 只有纵向拖动才暂停跟底；横向拖动交给整卡换页。
+                    guard abs(value.translation.height) > abs(value.translation.width) else { return }
                     followTail = false
                 })
                 .onChange(of: version) { _ in
@@ -83,6 +85,7 @@ struct ChatLiveSheetView: View {
     @ObservedObject var model: ChatLiveSheetModel
     @Environment(\.dismiss) private var dismiss
     @State private var page = 0
+    @State private var pageDirection = 1
     @State private var followTail = true
     @State private var appeared = false
 
@@ -98,18 +101,31 @@ struct ChatLiveSheetView: View {
     var body: some View {
         GeometryReader { geo in
             let list = pages
+            let cardWidth = max(0, geo.size.width - 36)
             let cardHeight = max(260, geo.size.height * 0.6)
             ZStack {
                 Color.black.opacity(0.42).ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { dismiss() }
-                card(list: list)
-                    .frame(width: max(0, geo.size.width - 36), height: cardHeight)
-                    .scaleEffect(appeared ? 1 : 0.95)
-                    .opacity(appeared ? 1 : 0)
+                VStack(spacing: 12) {
+                    card(list: list)
+                        .frame(width: cardWidth, height: cardHeight)
+                    // [S87] 卡片下面：左右按钮 + 页码指示器（Minis 的底部导航口径）。
+                    if list.count > 1 {
+                        pageNavigator(count: list.count)
+                            .frame(width: cardWidth)
+                    }
+                }
+                .scaleEffect(appeared ? 1 : 0.95)
+                .opacity(appeared ? 1 : 0)
+                // [S87] 横向滑动由整张卡的容器识别，只做「换一整张卡」；
+                // 不再用 TabView.page 套里面的纵向 ScrollView（会变成卡内滚动）。
+                .simultaneousGesture(horizontalSwipe(count: list.count))
+            }
+            .onChange(of: list.count) { count in
+                if page >= count { page = max(0, count - 1) }
             }
             .onAppear {
-                // [S86] 从被点的那张工具卡开始；左右滑看同一轮其它工具。
                 page = model.initialPageIndex
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { appeared = true }
             }
@@ -117,31 +133,81 @@ struct ChatLiveSheetView: View {
         .ignoresSafeArea()
     }
 
+    /// [S87] 整张卡片的替换转场：按方向把旧卡从一侧推出、新卡从另一侧推入。
+    private var cardTransition: AnyTransition {
+        let insertionEdge: Edge = pageDirection > 0 ? .trailing : .leading
+        let removalEdge: Edge = pageDirection > 0 ? .leading : .trailing
+        return .asymmetric(
+            insertion: .move(edge: insertionEdge).combined(with: .opacity),
+            removal: .move(edge: removalEdge).combined(with: .opacity)
+        )
+    }
+
     @ViewBuilder
     private func card(list: [LiveSheetPage]) -> some View {
-        if list.count > 1 {
-            TabView(selection: $page) {
-                ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
-                    pageView(item, index: index, total: list.count).tag(index)
-                }
+        ZStack {
+            if list.indices.contains(page) {
+                pageView(list[page], index: page, total: list.count)
+                    .background(Color(uiColor: .systemGray5))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(Color(uiColor: .separator).opacity(0.8), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.3), radius: 10)
+                    .id(list[page].id)
+                    .transition(cardTransition)
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .background(Color(uiColor: .systemGray5))
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color(uiColor: .separator).opacity(0.8), lineWidth: 1))
-            .shadow(color: .black.opacity(0.3), radius: 10)
-            .onChange(of: list.count) { count in
-                if page >= count { page = max(0, count - 1) }
-            }
-        } else if let first = list.first {
-            pageView(first, index: 0, total: 1)
-                .background(Color(uiColor: .systemGray5))
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(Color(uiColor: .separator).opacity(0.8), lineWidth: 1))
-                .shadow(color: .black.opacity(0.3), radius: 10)
         }
+    }
+
+    private func pageNavigator(count: Int) -> some View {
+        HStack(spacing: 18) {
+            Button {
+                goToPage(page - 1, count: count)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 34, height: 34)
+            }
+            .disabled(page <= 0)
+            .foregroundStyle(page > 0 ? Color.white.opacity(0.9) : Color.white.opacity(0.25))
+
+            Spacer(minLength: 0)
+            Text("\(min(page + 1, count)) / \(count)")
+                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(Color.white.opacity(0.85))
+            Spacer(minLength: 0)
+
+            Button {
+                goToPage(page + 1, count: count)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 34, height: 34)
+            }
+            .disabled(page >= count - 1)
+            .foregroundStyle(page < count - 1 ? Color.white.opacity(0.9) : Color.white.opacity(0.25))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 只在明显的横向拖动时换页，纵向拖动留给 LiveTailScroll 自己滚动。
+    private func horizontalSwipe(count: Int) -> some Gesture {
+        DragGesture(minimumDistance: 30).onEnded { value in
+            guard count > 1 else { return }
+            let dx = value.translation.width
+            let dy = value.translation.height
+            guard abs(dx) > 60, abs(dx) > abs(dy) * 1.4 else { return }
+            goToPage(page + (dx < 0 ? 1 : -1), count: count)
+        }
+    }
+
+    private func goToPage(_ target: Int, count: Int) {
+        let next = min(max(target, 0), count - 1)
+        guard next != page, count > 0 else { return }
+        pageDirection = next > page ? 1 : -1
+        followTail = true   // 换到新卡后从跟随底部开始
+        withAnimation(.easeInOut(duration: 0.22)) { page = next }
     }
 
     @ViewBuilder
