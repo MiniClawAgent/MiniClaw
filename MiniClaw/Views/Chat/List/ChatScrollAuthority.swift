@@ -87,6 +87,19 @@ final class ChatScrollAuthority {
         }
     }
 
+    /// [S72] 键盘高度变化后：先把 UIKit 自动拨/夹掉的 offset 还原为变化前的位置，
+    /// 再立即用 UIScrollView 动画滚到新 inset 的底部（不回退到 0.3s 延迟）。
+    func settleKeyboardChange(restoringOffset: CGFloat) {
+        guard let cv = collectionView, let table else { return }
+        if abs(cv.contentOffset.y - restoringOffset) > 0.5 {
+            cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: restoringOffset), animated: false)
+        }
+        let maxOffset = max(-insets.top, table.total + insets.bottom - cv.bounds.height)
+        if abs(maxOffset - cv.contentOffset.y) > 0.5 {
+            cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: maxOffset), animated: true)
+        }
+    }
+
     /// [S71] 放宽的「在底部附近」判定：`.automatic` 安全区把 adjusted bottom 从
     /// 92 切到 58 时 UIScrollView 会自行把 offset 调低 34pt，离底 34 不是用户滚走了。
     /// 4pt 的严格贴底判据会误判成「用户离开底部」→ 永不安排键盘收尾滚动。

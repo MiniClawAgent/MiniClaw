@@ -74,6 +74,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         let wasPinned = scroll?.isNearBottom() ?? true
         let intent = intentForInsetChange()
         let oldHeight = collectionView.bounds.height
+        let oldOffset = collectionView.contentOffset.y
         collectionView.frame = view.bounds
         // 键盘事实不变但几何变了，按当前几何重推遮挡量，不缓存推导值。
         let occlusionChanged = keyboardMetrics?.recompute() ?? false
@@ -82,36 +83,23 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         if width != table?.textWidth {
             rebuild(intent: intent)
         } else if heightChanged {
-            // [S70] 照 Minis：这里**不改 offset**，只把系统自动更新后的 adjusted inset
-            // 读进几何快照；0.3s（键盘动画走完）后再一次 scrollToBottom(animated:true)。
+            // [S72] 系统改高度时 UIScrollView 的自动安全区会先把 offset 拨 34pt（下沉），
+            // 收起时还会先把 offset clamp 到新 max（直接跳下）。所以在 frame 写入前把
+            // 旧 offset 存下来，高度变完 + syncAutoInsets 之后先还原它，再立刻基于新
+            // inset 滚到底：一次 UIScrollView 动画，不再等 0.3s 的空档。
             scroll?.syncAutoInsets()
-            if wasPinned { scheduleSettleScrollToBottom() }
+            if wasPinned { scroll?.settleKeyboardChange(restoringOffset: oldOffset) }
             AppLogger.shared.info(
                 "[Keyboard] safeArea h=\(String(format: "%.0f", oldHeight))→\(String(format: "%.0f", collectionView.bounds.height))"
                     + " adjBottom=\(String(format: "%.1f", collectionView.adjustedContentInset.bottom))"
                     + " insetBottom=\(String(format: "%.1f", collectionView.contentInset.bottom))"
+                    + " oldOffset=\(String(format: "%.1f", oldOffset))"
                     + " offset=\(String(format: "%.1f", collectionView.contentOffset.y))"
                     + " pinned=\(wasPinned) total=\(String(format: "%.0f", table?.total ?? 0))",
                 category: "Keyboard")
         } else if occlusionChanged {
             applyInsets(intent)
         }
-    }
-
-    private var settleScrollWork: DispatchWorkItem?
-
-    /// Minis 同款：焦点/键盘高度变化后等 0.3s，再让 UIScrollView 自己滚到底。
-    private func scheduleSettleScrollToBottom() {
-        settleScrollWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.scroll?.scrollToBottom(animated: true)
-            AppLogger.shared.info(
-                "[Keyboard] settle scroll offset=\(String(format: "%.1f", self.collectionView.contentOffset.y))",
-                category: "Keyboard")
-        }
-        settleScrollWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
     /// 外部状态变化（发送、流式帧、终态）统一走这里刷新，意图由调用方给出。
