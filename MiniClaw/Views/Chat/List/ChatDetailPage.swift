@@ -104,12 +104,16 @@ struct ChatLiveSheetView: View {
             let list = pages
             let cardWidth = max(0, geo.size.width - 36)
             let cardHeight = max(260, geo.size.height * 0.6)
+            // [S89] 相邻卡之间要有 24pt 间隙；步长必须 > 卡宽，否则静止时旁边那张
+            // 会刚好贴在当前卡边上（只露出一条 18pt 的边）。用 step=卡宽+24 后，
+            // 静止时邻卡起点在屏幕外（18+390>402），拖动时才从屏幕外进入。
+            let cardStep = cardWidth + 24
             ZStack {
                 Color.black.opacity(0.42).ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { dismiss() }
                 VStack(spacing: 12) {
-                    cardPager(list: list, width: cardWidth)
+                    cardPager(list: list, width: cardWidth, step: cardStep)
                         .frame(width: cardWidth, height: cardHeight)
                     // [S87] 卡片下面：左右按钮 + 页码指示器（Minis 的底部导航口径）。
                     if list.count > 1 {
@@ -120,7 +124,7 @@ struct ChatLiveSheetView: View {
                 .scaleEffect(appeared ? 1 : 0.95)
                 .opacity(appeared ? 1 : 0)
                 // [S88] 拖动时实时偏移（跟手），松手才按 predictedEnd 吸附到上一张/下一张。
-                .simultaneousGesture(horizontalSwipe(count: list.count, width: cardWidth))
+                .simultaneousGesture(horizontalSwipe(count: list.count, width: cardWidth, step: cardStep))
             }
             .onChange(of: list.count) { count in
                 if page >= count { page = max(0, count - 1) }
@@ -137,7 +141,7 @@ struct ChatLiveSheetView: View {
     /// [S88] 跟手整卡翻页：当前卡 + 相邻卡按 `dragOffset` 实时错位，
     /// 所有 page 不包 TabView，手指拖到哪卡就停在哪；松手由 `goToPage` 用 spring 吸附。
     @ViewBuilder
-    private func cardPager(list: [LiveSheetPage], width: CGFloat) -> some View {
+    private func cardPager(list: [LiveSheetPage], width: CGFloat, step: CGFloat) -> some View {
         let indices = [page - 1, page, page + 1].filter { list.indices.contains($0) }
         ZStack {
             ForEach(indices, id: \.self) { idx in
@@ -148,7 +152,7 @@ struct ChatLiveSheetView: View {
                         .stroke(Color(uiColor: .separator).opacity(0.8), lineWidth: 1))
                     .shadow(color: .black.opacity(0.3), radius: 10)
                     .frame(width: width)
-                    .offset(x: CGFloat(idx - page) * width + dragOffset)
+                    .offset(x: CGFloat(idx - page) * step + dragOffset)
             }
         }
     }
@@ -188,7 +192,7 @@ struct ChatLiveSheetView: View {
     /// [S88] 跟手横向翻页：明显横向才接，纵向拖动留给 LiveTailScroll。
     /// onChanged 更新 dragOffset 让整卡跟着手指；onEnded 用 predictedEndTranslation
     /// 判断是甩去下一张还是弹回，然后 spring 吸附。
-    private func horizontalSwipe(count: Int, width: CGFloat) -> some Gesture {
+    private func horizontalSwipe(count: Int, width: CGFloat, step: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 20)
             .onChanged { value in
                 guard count > 1, width > 0 else { return }
@@ -203,7 +207,7 @@ struct ChatLiveSheetView: View {
                 if (page == 0 && offset > 0) || (page == count - 1 && offset < 0) {
                     offset *= 0.3
                 }
-                dragOffset = max(-width, min(width, offset))
+                dragOffset = max(-step, min(step, offset))
             }
             .onEnded { value in
                 guard isDragging else { return }
