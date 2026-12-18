@@ -21,9 +21,12 @@ final class ChatLiveSheetModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var runtimeCancellable: AnyCancellable?
     private var blockCancellables: [UUID: AnyCancellable] = [:]
+    /// [S86] 点击时用户点的是哪一张工具卡（打开后先定位到它，其它同轮工具可左右滑）。
+    let anchorToolID: UUID?
 
-    init(content: IndicatorContent, session: ChatSession) {
+    init(content: IndicatorContent, session: ChatSession, anchorToolID: UUID? = nil) {
         self.content = content
+        self.anchorToolID = anchorToolID
         self.session = session
         self.sessionID = session.id
         bindRuntime()
@@ -83,15 +86,30 @@ final class ChatLiveSheetModel: ObservableObject {
                 }
             }
         case .tools(let details):
-            var found: [UUID: ToolDetail] = [:]
+            // [S86] 找到当前这组所在 row 的整组工具，整组替换（同轮新工具出现时也会加进来）。
+            var groupByID: [UUID: [ToolDetail]] = [:]
             for row in rows {
                 guard case .indicators(let list) = row.kind else { continue }
-                for item in list {
-                    if case .tool(let detail) = item { found[detail.id] = detail }
+                let groupTools = list.compactMap {
+                    if case .tool(let detail) = $0 { return detail }
+                    return nil
                 }
+                if groupTools.isEmpty { continue }
+                for detail in groupTools { groupByID[detail.id] = groupTools }
             }
-            let next = details.map { found[$0.id] ?? $0 }
-            if next != details { content = .tools(next) }
+            if let anchor = details.first, let group = groupByID[anchor.id] {
+                if group != details { content = .tools(group) }
+            } else {
+                var found: [UUID: ToolDetail] = [:]
+                for row in rows {
+                    guard case .indicators(let list) = row.kind else { continue }
+                    for item in list {
+                        if case .tool(let detail) = item { found[detail.id] = detail }
+                    }
+                }
+                let next = details.map { found[$0.id] ?? $0 }
+                if next != details { content = .tools(next) }
+            }
         }
     }
 
@@ -119,6 +137,13 @@ final class ChatLiveSheetModel: ObservableObject {
         return level.isEmpty ? name : "\(name) · \(level)"
     }
 
+    /// [S86] 打开时定位到用户点的那张工具卡；找不到就第一张。
+    var initialPageIndex: Int {
+        guard let anchorToolID, case .tools(let details) = content,
+              let index = details.firstIndex(where: { $0.id == anchorToolID }) else { return 0 }
+        return index
+    }
+
     func liveBlock(for id: UUID) -> AssistantBlock? {
         runtime?.streamingToolExecutions.first { $0.block.id == id }?.block
     }
@@ -133,8 +158,9 @@ enum ChatDetailFactory {
     /// [S74] 点击指示器 → 旧版 ToolCardOverlay 那种「暗化 + 60% 屏高实体卡片」，
     /// 不再是系统 page sheet 的导航栏 + 纯文本节。presentation 走 overFullScreen，
     /// 卡片的圆角/阴影/左右分页都由 SwiftUI 自己画。
-    static func present(_ content: IndicatorContent, session: ChatSession, from host: UIViewController) {
-        let model = ChatLiveSheetModel(content: content, session: session)
+    static func present(_ content: IndicatorContent, session: ChatSession, from host: UIViewController,
+                        anchorToolID: UUID? = nil) {
+        let model = ChatLiveSheetModel(content: content, session: session, anchorToolID: anchorToolID)
         let controller = UIHostingController(rootView: ChatLiveSheetView(model: model))
         controller.view.backgroundColor = .clear
         controller.modalPresentationStyle = .overFullScreen

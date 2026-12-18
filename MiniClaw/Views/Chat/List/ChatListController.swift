@@ -217,9 +217,10 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         }
         cell.render(row: table.rows[indexPath.item],
                     layout: table.layouts[indexPath.item], style: style)
-        cell.onIndicatorTap = { [weak self] content in
+        cell.onIndicatorTap = { [weak self] content, anchorToolID in
             guard let self else { return }
-            ChatDetailFactory.present(content, session: session, from: self)
+            ChatDetailFactory.present(content, session: session, from: self,
+                                      anchorToolID: anchorToolID)
         }
         return cell
     }

@@ -28,25 +28,30 @@ struct IndicatorBadge: Equatable {
     let tone: Tone
     let layout: Layout
     let content: IndicatorContent
+    /// [S86] 这个 badge 本身代表的工具 id（overflow/思考为 nil）。content 里可以放整组工具，
+    /// 但打开卡片时要先定位到用户点的这一张。
+    let anchorToolID: UUID?
 }
 
 /// `Indicator` → `IndicatorBadge` 的**唯一转换点**。
 /// 新增一种指示器只改这里；绘制层只认 IndicatorBadge。
 enum IndicatorPresentation {
-    static func badge(for indicator: Indicator) -> IndicatorBadge {
+    static func badge(for indicator: Indicator, groupTools: [ToolDetail] = []) -> IndicatorBadge {
         switch indicator {
         case .thinking(_, let id, let text):
             return IndicatorBadge(symbol: "wand.and.stars",
                                   label: String(localized: "deep_thinking"),
                                   tone: .success,
                                   layout: .capsule(count: text.count),
-                                  content: .thinking(id: id, text: text))
+                                  content: .thinking(id: id, text: text),
+                                  anchorToolID: nil)
         case .tool(let detail):
             return IndicatorBadge(symbol: symbol(for: detail.name),
                                   label: "",
                                   tone: tone(of: detail),
                                   layout: .circle,
-                                  content: .tools([detail]))
+                                  content: .tools(groupTools.isEmpty ? [detail] : groupTools),
+                                  anchorToolID: detail.id)
         }
     }
 
@@ -54,7 +59,7 @@ enum IndicatorPresentation {
     static func overflow(_ details: [ToolDetail]) -> IndicatorBadge {
         IndicatorBadge(symbol: "ellipsis", label: "+\(details.count)",
                        tone: .neutral, layout: .overflow(count: details.count),
-                       content: .tools(details))
+                       content: .tools(details), anchorToolID: nil)
     }
 
     static func tone(of detail: ToolDetail) -> IndicatorBadge.Tone {

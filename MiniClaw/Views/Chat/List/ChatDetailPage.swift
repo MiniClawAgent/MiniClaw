@@ -109,6 +109,8 @@ struct ChatLiveSheetView: View {
                     .opacity(appeared ? 1 : 0)
             }
             .onAppear {
+                // [S86] 从被点的那张工具卡开始；左右滑看同一轮其它工具。
+                page = model.initialPageIndex
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { appeared = true }
             }
         }

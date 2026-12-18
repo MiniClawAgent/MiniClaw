@@ -1,7 +1,7 @@
 import UIKit
 
 private enum CanvasHit {
-    case badge(IndicatorContent)
+    case badge(IndicatorContent, UUID?)
 }
 
 /// 只负责画的 cell：接受「已算好的行 + 同一次排版的 layout」，不回报高度、不改布局。
@@ -19,7 +19,7 @@ final class ChatRowCell: UICollectionViewCell {
     private var renderedLayout: TextKitLayout?
 
     /// 点击指示器只上抛内容，弹什么卡片由 ChatDetailFactory 决定。
-    var onIndicatorTap: ((IndicatorContent) -> Void)?
+    var onIndicatorTap: ((IndicatorContent, UUID?) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -47,8 +47,8 @@ final class ChatRowCell: UICollectionViewCell {
     }
 
     @objc private func handleTap() {
-        guard case .badge(let content)? = canvas.hit(at: tap.location(in: canvas)) else { return }
-        onIndicatorTap?(content)
+        guard case .badge(let content, let anchorToolID)? = canvas.hit(at: tap.location(in: canvas)) else { return }
+        onIndicatorTap?(content, anchorToolID)
     }
 
     func render(row: Row, layout: TextKitLayout?, style: ChatTextStyle) {
@@ -112,7 +112,7 @@ private final class ChatRowCanvas: UIView {
     private var textLayout: TextKitLayout?
     private var style: ChatTextStyle?
     /// 唯一的命中登记表：不区分思考/工具，内容由 IndicatorContent 携带。
-    private var badgeRects: [(CGRect, IndicatorContent)] = []
+    private var badgeRects: [(CGRect, IndicatorContent, UUID?)] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -133,8 +133,8 @@ private final class ChatRowCanvas: UIView {
 
     /// 命中区域在 draw 时记录，点击时只读，不重新计算布局。
     func hit(at point: CGPoint) -> CanvasHit? {
-        for (rect, content) in badgeRects where rect.contains(point) {
-            return .badge(content)
+        for (rect, content, anchorToolID) in badgeRects where rect.contains(point) {
+            return .badge(content, anchorToolID)
         }
         return nil
     }
@@ -215,7 +215,13 @@ private final class ChatRowCanvas: UIView {
 
     /// 本轮全部指示器统一经 IndicatorPresentation 转成同一种 badge，再逐个用 drawBadge 画。
     private func drawIndicators(_ indicators: [Indicator]) {
-        let badges = indicators.map(IndicatorPresentation.badge(for:))
+        // [S86] 同一轮的所有工具共用「这一个 badge → 整组工具」的 content：
+        // 点任意一颗工具球打开后左右滑动可翻看同一轮其它工具。
+        let groupTools: [ToolDetail] = indicators.compactMap {
+            if case .tool(let detail) = $0 { return detail }
+            return nil
+        }
+        let badges = indicators.map { IndicatorPresentation.badge(for: $0, groupTools: groupTools) }
         let visible = Array(badges.prefix(ChatLayoutMetrics.indicatorMaxVisible))
         let remaining = Array(badges.dropFirst(ChatLayoutMetrics.indicatorMaxVisible))
         var x: CGFloat = 0
@@ -223,10 +229,9 @@ private final class ChatRowCanvas: UIView {
             x += drawBadge(badge, at: x) + ChatLayoutMetrics.indicatorSpacing
         }
         if !remaining.isEmpty {
-            let details = remaining.flatMap { badge -> [ToolDetail] in
-                if case .tools(let items) = badge.content { return items }
-                return []
-            }
+            // 每个 tool badge 的 content 已是整组，不能 flatMap（会重复）；overflow 也指向整组。
+            var seen = Set<UUID>()
+            let details = groupTools.filter { seen.insert($0.id).inserted }
             _ = drawBadge(IndicatorPresentation.overflow(details), at: x)
         }
     }
@@ -282,7 +287,7 @@ private final class ChatRowCanvas: UIView {
         case .circle:
             break
         }
-        badgeRects.append((frame, badge.content))
+        badgeRects.append((frame, badge.content, badge.anchorToolID))
         return width
     }
 
