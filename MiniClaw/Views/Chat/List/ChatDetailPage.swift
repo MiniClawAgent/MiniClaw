@@ -147,24 +147,96 @@ struct ChatLiveSheetView: View {
         VStack(spacing: 0) {
             switch item {
             case .thinking(let id, let text):
-                let _ = id
                 header(symbol: "wand.and.stars",
                        title: String(localized: "deep_thinking"),
                        subtitle: String(format: String(localized: "char_count_format"), text.count),
                        tone: .success, index: index, total: total)
                 Divider()
                 LiveTailScroll(version: text, followTail: $followTail) {
-                    Text(text)
-                        .font(.system(size: 15))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
+                    VStack(alignment: .leading, spacing: 12) {
+                        thinkingStatusRow(id: id)
+                        thinkingResultCard(text)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                 }
             case .tool(let detail):
                 ToolLivePageView(detail: detail, model: model, index: index,
                                  total: total, followTail: $followTail)
             }
         }
+    }
+
+    /// [S78] 思考状态行——与工具状态行同一套版式：圆点 + 状态 + 右侧耗时。
+    /// 「思考中」判据 = 该段还在 runtime 流式思考里、所属 message 仍在 streaming，
+    /// 且最后一次思考 token 距今 < 2s；否则已完成。
+    private func thinkingStatusRow(id: UUID) -> some View {
+        let timing = model.thinkingTiming(for: id)
+        return TimelineView(.periodic(from: .now, by: 1)) { context in
+            let active = thinkingIsActive(timing, now: context.date)
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(active ? Color.green : Color(uiColor: .secondaryLabel))
+                    .frame(width: 7, height: 7)
+                Text(active ? String(localized: "thinking") : String(localized: "completed"))
+                    .font(.system(size: 12, weight: .medium))
+                Spacer()
+                if let elapsed = thinkingElapsed(timing, active: active, now: context.date) {
+                    HStack(spacing: 4) {
+                        Text(String(localized: "tool_detail_duration"))
+                        Text(thinkingDurationText(elapsed)).monospacedDigit()
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func thinkingIsActive(_ timing: ThinkingTiming, now: Date) -> Bool {
+        guard timing.messageIsStreaming else { return false }
+        guard let ended = timing.endedAt else { return true }
+        return now.timeIntervalSince(ended) < 2
+    }
+
+    private func thinkingElapsed(_ timing: ThinkingTiming, active: Bool, now: Date) -> TimeInterval? {
+        guard let start = timing.startedAt else { return nil }
+        if active { return max(0, now.timeIntervalSince(start)) }
+        if let ended = timing.endedAt { return max(0, ended.timeIntervalSince(start)) }
+        return nil
+    }
+
+    private func thinkingDurationText(_ seconds: TimeInterval) -> String {
+        if seconds < 60 { return String(format: "%.1fs", seconds) }
+        let m = Int(seconds) / 60
+        let s = Int(seconds) % 60
+        return "\(m)m\(s)s"
+    }
+
+    /// 思考内容与工具结果共用同一个「结果框」样式。
+    private func thinkingResultCard(_ text: String) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "wand.and.stars").font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Text(String(localized: "tool_detail_result"))
+                    .font(.system(size: 13, weight: .medium))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(Color(uiColor: .tertiarySystemFill))
+            Divider()
+            Text(text)
+                .font(.system(size: 15))
+                .foregroundStyle(Color(uiColor: .label))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+        }
+        .background(Color(uiColor: .secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
     }
 
     private func header(symbol: String, title: String, subtitle: String?,
@@ -469,14 +541,7 @@ private struct ToolLivePageView: View {
     @ViewBuilder
     private func browserPayload(action: String) -> some View {
         if let browserSnapshot {
-            Image(uiImage: browserSnapshot)
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
-                .padding(.horizontal, 12)
+            LiveImageFrame(image: browserSnapshot)
         } else if let url = browserResultURL {
             LiveImagePreview(url: url)
         } else if isLive {
@@ -702,14 +767,7 @@ private struct LiveImagePreview: View {
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
-                    .textSelection(.enabled)
+                LiveImageFrame(image: image)
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "photo").foregroundStyle(.secondary)
@@ -728,5 +786,26 @@ private struct LiveImagePreview: View {
         ChatImageLoader.load(url) { loaded in
             DispatchQueue.main.async { image = loaded }
         }
+    }
+}
+
+
+/// [S78] 图片固定展示框：宽:高 = 1.6:1。竖图宽度铺满、对齐顶部裁切（只看顶部这一段）；
+/// 横图按同框填满。browser 截图与 apple_image 预览共用同一尺寸口径。
+private struct LiveImageFrame: View {
+    let image: UIImage
+
+    var body: some View {
+        GeometryReader { geo in
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                .clipped()
+        }
+        .aspectRatio(1.6, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
     }
 }

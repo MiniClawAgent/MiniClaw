@@ -317,18 +317,25 @@ struct ReasoningSegment: Codable, Identifiable, Equatable {
     /// 用于渲染时正确交错排列（解决"全部思考堆顶部"问题）。
     /// 旧数据默认 0，会排到最前面（可接受降级）。
     var timelineOrder: Int
+    /// [S78] 思考开始/最后收到思考 token 的时间。SwiftUI live sheet 的状态行用它们显示
+    /// 「思考中 + 耗时」/「已完成 + 耗时」；旧数据为 nil（不显示时间）。
+    var startedAt: Date?
+    var endedAt: Date?
 
-    init(index: Int, text: String, position: Int, timelineOrder: Int = 0) {
+    init(index: Int, text: String, position: Int, timelineOrder: Int = 0,
+         startedAt: Date? = nil, endedAt: Date? = nil) {
         self.id = UUID()
         self.index = index
         self.text = text
         self.position = position
         self.timelineOrder = timelineOrder
+        self.startedAt = startedAt
+        self.endedAt = endedAt
     }
 
-    // 兼容旧数据：旧 ReasoningSegment JSON 无 id/timelineOrder 字段时使用默认值
+    // 兼容旧数据：旧 ReasoningSegment JSON 无 id/timelineOrder/时间字段时使用默认值
     private enum CodingKeys: String, CodingKey {
-        case id, index, text, position, timelineOrder
+        case id, index, text, position, timelineOrder, startedAt, endedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -338,6 +345,8 @@ struct ReasoningSegment: Codable, Identifiable, Equatable {
         text = try c.decode(String.self, forKey: .text)
         position = try c.decodeIfPresent(Int.self, forKey: .position) ?? 0
         timelineOrder = try c.decodeIfPresent(Int.self, forKey: .timelineOrder) ?? 0
+        startedAt = try c.decodeIfPresent(Date.self, forKey: .startedAt)
+        endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
     }
 }
 

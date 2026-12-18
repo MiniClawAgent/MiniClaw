@@ -413,6 +413,7 @@ final class ChatSessionRuntime: ObservableObject, @MainActor Identifiable {
         for (piece, iteration) in pendingReasoning {
             if let idx = segments.firstIndex(where: { $0.index == iteration }) {
                 segments[idx].text += piece
+                segments[idx].endedAt = Date()
             } else {
                 // [2026-09-15 治本] 锚点取**冻结的轮边界** —— 与工具块 position 是同一个值
                 //（`freezeRoundBoundary()` 已在本轮第一个流式事件时冻结）⇒ 三类块同源同时机。
@@ -430,7 +431,9 @@ final class ChatSessionRuntime: ObservableObject, @MainActor Identifiable {
                 AppLogger.shared.info(
                     "[AnchorProbe] iter=\(iteration) order=\(order) pos=\(pos) frozen=\(frozenRoundBoundary != nil ? 1 : 0) sc=\(streamingContent.count) pt=\(pendingText.count)",
                     category: "Timeline", subsystem: "Bridge")
-                segments.append(ReasoningSegment(index: iteration, text: piece, position: pos, timelineOrder: order))
+                let now = Date()
+                segments.append(ReasoningSegment(index: iteration, text: piece, position: pos,
+                                                timelineOrder: order, startedAt: now, endedAt: now))
             }
         }
         streamingReasoningSegments = segments

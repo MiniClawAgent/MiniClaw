@@ -6,6 +6,12 @@ import Combine
 /// 但订阅 ChatSessionRuntime / 每个运行中 AssistantBlock 的 objectWillChange，
 /// 每次变动都用与列表相同的 ChatSnapshot → RowProjection 重算自己的内容。
 /// 这样思考、工具参数流、状态、耗时、输出全是同一条数据链，不另造第二份。
+struct ThinkingTiming {
+    let startedAt: Date?
+    let endedAt: Date?
+    let messageIsStreaming: Bool
+}
+
 @MainActor
 final class ChatLiveSheetModel: ObservableObject {
     @Published private(set) var content: IndicatorContent
@@ -87,6 +93,22 @@ final class ChatLiveSheetModel: ObservableObject {
             let next = details.map { found[$0.id] ?? $0 }
             if next != details { content = .tools(next) }
         }
+    }
+
+    /// [S78] 思考状态行/耗时：优先读 runtime 的流式思考段，没有就回落到已落盘 message 里的思考段。
+    func thinkingTiming(for id: UUID) -> ThinkingTiming {
+        if let rt = runtime, let seg = rt.streamingReasoningSegments.first(where: { $0.id == id }) {
+            let msg = session.messages.first(where: { $0.id == rt.streamingMessageID })
+            return ThinkingTiming(startedAt: seg.startedAt, endedAt: seg.endedAt,
+                                  messageIsStreaming: msg?.isStreaming ?? false)
+        }
+        for message in session.messages {
+            if let seg = message.reasoningSegments.first(where: { $0.id == id }) {
+                return ThinkingTiming(startedAt: seg.startedAt, endedAt: seg.endedAt,
+                                      messageIsStreaming: message.isStreaming)
+            }
+        }
+        return ThinkingTiming(startedAt: nil, endedAt: nil, messageIsStreaming: false)
     }
 
     func liveBlock(for id: UUID) -> AssistantBlock? {
