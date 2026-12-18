@@ -453,7 +453,7 @@ private struct ToolLivePageView: View {
         case .readImageTool: return "image"
         case .memoryTool(let action):
             if !action.isEmpty { return action }
-            return stringArgument("mode") ?? detail.name
+            return partialString("mode") ?? detail.name
         case .subagentTool: return "subagent"
         default: return detail.name
         }
@@ -467,10 +467,11 @@ private struct ToolLivePageView: View {
             return nil
         case .shellTool(let command): return command.isEmpty ? nil : command
         case .fileReadTool(let path), .fileWriteTool(let path), .fileEditTool(let path):
-            return path.isEmpty ? nil : path
+            if !path.isEmpty { return path }
+            return partialString("path", "file_path", "file", "filename")
         case .readImageTool(let path): return path.isEmpty ? nil : path
         case .memoryTool:
-            return stringArgument("target")
+            return partialString("target")
         case .subagentTool(let action):
             return action.isEmpty ? nil : action
         default:
@@ -527,9 +528,18 @@ private struct ToolLivePageView: View {
         case .shellTool(let command):
             TerminalPanelView(command: command, output: sanitized(outputText))
         case .fileEditTool(let path):
-            let pairs = editStrings
-            if let pairs {
-                FileDiffView(path: path, old: pairs.old, new: pairs.new)
+            // [S84] Minis 同款：参数还在流式生成时 JSON 还不完整，用 ToolStreamingParser
+            // 取已到的 old_string/new_string，红减/绿加逐字长出来，不必等完整 JSON。
+            let displayPath = path.isEmpty ? (partialString("path", "file_path", "file", "filename") ?? "") : path
+            let old = partialString("old_string", "oldString", "old_str")
+            let new = partialString("new_string", "newString", "new_str")
+            if old != nil || new != nil {
+                FileDiffView(path: displayPath, old: old ?? "", new: new ?? "")
+                if !detail.resultText.isEmpty {
+                    resultCard(sanitized(detail.resultText), mono: true)
+                }
+            } else if let pairs = editStrings {
+                FileDiffView(path: displayPath, old: pairs.old, new: pairs.new)
                 if !detail.resultText.isEmpty {
                     resultCard(sanitized(detail.resultText), mono: true)
                 }
@@ -537,14 +547,17 @@ private struct ToolLivePageView: View {
                 section(String(localized: "tool_detail_result"), sanitized(outputText), mono: true)
             }
         case .fileWriteTool(let path):
-            let content = stringArgument("content", "new_string", "text")
+            // [S84] 流式中 content 用部分 JSON 提取（不再等参数完整才显示）。
+            let displayPath = path.isEmpty ? (partialString("path", "file_path", "file", "filename") ?? "") : path
+            let content = partialString("content", "new_string", "text") ?? stringArgument("content", "new_string", "text")
             if let content, !content.isEmpty {
-                FileEditorView(path: path, text: content)
+                FileEditorView(path: displayPath, text: content)
             } else {
                 section(String(localized: "tool_detail_result"), sanitized(outputText), mono: true)
             }
         case .fileReadTool(let path):
-            FileEditorView(path: path, text: sanitized(outputText))
+            let displayPath = path.isEmpty ? (partialString("path", "file_path", "file", "filename") ?? path) : path
+            FileEditorView(path: displayPath, text: sanitized(outputText))
         case .browserTool(let action):
             browserPayload(action: action)
         case .readImageTool(let path):
@@ -563,19 +576,36 @@ private struct ToolLivePageView: View {
     /// append = 新内容整段绿色加行；replace = 只显示新文件文本。
     @ViewBuilder
     private func memoryPayload() -> some View {
-        let mode = stringArgument("mode") ?? ""
-        let target = stringArgument("target") ?? "memory"
+        // [S84] 流式参数期用 partial 解析：content / old_string / new_string / mode / target
+        // 都能在 JSON 完整之前显示；append 绿色加行、edit 红减绿加，逐字长出来。
+        let mode = partialString("mode") ?? ""
+        let target = partialString("target") ?? "memory"
         let pathLabel = target.isEmpty ? "memory" : "memory/\(target)"
-        if mode == "edit", let pairs = editStrings {
-            FileDiffView(path: pathLabel, old: pairs.old, new: pairs.new)
-        } else if mode == "append", let content = stringArgument("content"), !content.isEmpty {
-            FileDiffView(path: pathLabel, old: "", new: content)
-        } else if let content = stringArgument("content"), !content.isEmpty {
-            FileEditorView(path: pathLabel, text: content)
+        let old = partialString("old_string", "oldString", "old_str")
+        let new = partialString("new_string", "newString", "new_str")
+        let content = partialString("content")
+        if old != nil || new != nil {
+            FileDiffView(path: pathLabel, old: old ?? "", new: new ?? "")
+        } else if let content, !content.isEmpty {
+            if mode == "replace" {
+                FileEditorView(path: pathLabel, text: content)
+            } else {
+                FileDiffView(path: pathLabel, old: "", new: content)
+            }
         }
         if !detail.resultText.isEmpty {
             resultCard(sanitized(detail.resultText), mono: false, symbol: "brain.head.profile")
         }
+    }
+
+    /// [S84] 从可能未闭合的 arguments 中提取某个字符串字段的已到达部分（完整 JSON 也可用）。
+    private func partialString(_ keys: String...) -> String? {
+        for key in keys {
+            if let value = ToolStreamingParser.partialStringValue(key, from: detail.arguments) {
+                return value
+            }
+        }
+        return nil
     }
 
     @ViewBuilder
