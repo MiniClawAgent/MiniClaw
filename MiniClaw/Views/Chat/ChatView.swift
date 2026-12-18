@@ -49,7 +49,8 @@ struct ChatView: View {
             // 背景层铺满全屏（含顶栏与底部安全区），列表穿透、控制器与 cell 均透明。
             ThemeBackground(slot: .chat)
             ChatListRepresentable(session: session, revision: revision,
-                                  bandHeight: bandHeight, viewport: viewport)
+                                  bandHeight: bandHeight, viewport: viewport,
+                                  experimentalInput: usesAttachmentPanelInput)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
                 // 会话切换必须重建控制器（其 session 是不可变的），否则标题切了列表还是旧会话。
@@ -229,6 +230,7 @@ struct ChatView: View {
             // [S101] 去掉 withAnimation 后 barTop 只是 frame.origin 变，UIViewRepresentable
             // 的 updateUIView/layoutSubviews 不会来 → 主动现量通知滚动权威。
             DispatchQueue.main.async { viewport.renotifyAfterLayout() }
+            viewport.followLayoutAnimation(duration: keyboardAnimationDuration)
         }
     }
 
@@ -499,15 +501,20 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
     let revision: Int
     let bandHeight: CGFloat
     let viewport: ChatViewportMetrics
+    /// [S105] 实验输入下 contentInsetAdjustmentBehavior 改 .never，避免 SwiftUI
+    /// 键盘 safe area 34→0 时 UIScrollView 自动拨 offset 34（面板→键盘“弹一下”）。
+    let experimentalInput: Bool
 
     func makeUIViewController(context: Context) -> ChatListController {
-        let controller = ChatListController(session: session, style: .current())
+        let controller = ChatListController(session: session, style: .current(),
+                                            experimentalInput: experimentalInput)
         controller.lastRevision = revision
         controller.attach(viewport)
         return controller
     }
 
     func updateUIViewController(_ controller: ChatListController, context: Context) {
+        controller.setExperimentalInput(experimentalInput)
         controller.setViewportInsets(bandHeight: bandHeight)
         guard revision != controller.lastRevision else { return }
         controller.lastRevision = revision

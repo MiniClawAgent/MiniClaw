@@ -34,4 +34,24 @@ final class ChatViewportMetrics: ObservableObject {
         guard abs(barTop - before) > 0.5 else { return }
         onChange?()
     }
+
+    private var followGeneration = 0
+
+    /// [S105] 用 withAnimation 改 padding 时 SwiftUI 只让 view 的 origin 在动画里变，
+    /// 不会逐帧调 probe.layoutSubviews（S104 日志：Chrome reserve=340 之后再无 commit，
+    /// 列表不跟）。动画期间主动每帧现量一次 top；结束再补一帧。generation 防旧回调覆盖。
+    func followLayoutAnimation(duration: TimeInterval) {
+        followGeneration &+= 1
+        let generation = followGeneration
+        let start = Date()
+        let total = max(0.05, duration) + 0.10
+        func tick() {
+            guard generation == followGeneration else { return }
+            renotifyAfterLayout()
+            if Date().timeIntervalSince(start) < total {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 120.0) { tick() }
+            }
+        }
+        DispatchQueue.main.async { tick() }
+    }
 }

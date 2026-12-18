@@ -19,10 +19,15 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private var viewport: ChatViewportMetrics?
     /// SwiftUI 侧发送代际；只用于避免重复刷新。
     var lastRevision: Int = 0
+    /// [S105] 开发者实验输入开关：为 true 时 contentInsetAdjustmentBehavior=.never，
+    /// 上下安全区由 currentInsets 手动折算进 inset；避免键盘 safe area 变化时系统
+    /// 自动把 offset 拨 34（从附件面板切回键盘“弹一下”的根）。
+    private var experimentalInput: Bool
 
-    init(session: ChatSession, style: ChatTextStyle) {
+    init(session: ChatSession, style: ChatTextStyle, experimentalInput: Bool = false) {
         self.session = session
         self.style = style
+        self.experimentalInput = experimentalInput
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -35,7 +40,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         collectionView.backgroundColor = .clear
         // [S70] 照 Minis：系统 keyboard safe area 自己改 adjustedContentInset；
         // bottom 只固定放输入栏高度，不再随键盘高度重算。
-        collectionView.contentInsetAdjustmentBehavior = .automatic
+        collectionView.contentInsetAdjustmentBehavior = experimentalInput ? .never : .automatic
         // 系统交互式下滑收键盘：不禁用列表 pan，不另装手势，不与滚动权威打架。
         collectionView.keyboardDismissMode = .interactive
         collectionView.register(ChatRowCell.self, forCellWithReuseIdentifier: ChatRowCell.reuseID)
@@ -211,6 +216,14 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     }
 
     /// inset 只是「意图的输入」，真正的写入由 ChatScrollAuthority 完成。
+    /// 开发者选项切换实验输入形态时同步切换 inset 结算方式，并立即重算一次 inset。
+    func setExperimentalInput(_ enabled: Bool) {
+        guard experimentalInput != enabled else { return }
+        experimentalInput = enabled
+        collectionView.contentInsetAdjustmentBehavior = enabled ? .never : .automatic
+        applyInsets(intentForInsetChange())
+    }
+
     private func currentInsets() -> ChatScrollAuthority.Insets {
         // 键盘动画/几何变化后现量一次：缓存的是视图引用，不是旧坐标。
         viewport?.refresh()
@@ -248,6 +261,12 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
             }
         } else {
             bottom = ChatLayoutMetrics.inputBarHeight + 8
+        }
+        if experimentalInput {
+            // .never 不再由系统加安全区：手动把上下安全区并进内容 inset（与 .automatic
+            // 时的 adjustedContentInset 等值）。
+            return ChatScrollAuthority.Insets(top: view.safeAreaInsets.top,
+                                             bottom: bottom + safeBottom + accessoryBandHeight)
         }
         return ChatScrollAuthority.Insets(top: 0, bottom: bottom + accessoryBandHeight)
     }
