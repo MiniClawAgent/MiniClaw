@@ -40,18 +40,22 @@ struct ChatInputBar: View {
         .gesture(DragGesture(minimumDistance: 20).onEnded { value in
             if value.translation.height > 40 { onDismissKeyboard() }
         })
-        .overlay(alignment: .top) {
+        .overlay(alignment: .bottom) {
             if slashTriggerIndex != nil {
-                SlashCommandOverlay(filter: slashFilter, commands: commands,
-                                    onSelect: onSlashCommand)
-                    // [S111] 以前用 .padding(.bottom, measuredHeight + 8)：measuredHeight 一直
-                    // 停在初始值 46（onPreferenceChange 从未把两行展开后的高度写回来），
-                    // 双行输入时命令面板就压住输入框。改用 alignmentGuide 直接对齐输入栏
-                    // 顶边：把子视图的 top guide 设到「自己的 bottom + 8」，overlay(.top)
-                    // 让父视图顶边对齐这个 guide → 面板底边恒在输入栏顶上方 8pt，不依赖
-                    // 任何测量缓存，单行/双行/附件缩略图/多行文字怎样变都跟得住。
-                    .alignmentGuide(.top) { d in d[.bottom] + 8 }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                GeometryReader { geo in
+                    // [S112] alignmentGuide 版本在真实 overlay 里把方向搞反（面板顶贴到输入栏顶、
+                    // 整个盖下来）。改用最直白的几何：GeometryReader 的 height 就是输入栏当前
+                    // 实测高度（单行/双行/附件/多行文字自动跟上），把底对齐的 VStack 整体上移
+                    // height+8 → 面板底边恒在输入栏顶上方 8pt。
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        SlashCommandOverlay(filter: slashFilter, commands: commands,
+                                            onSelect: onSlashCommand)
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+                    .offset(y: -(geo.size.height + 8))
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.spring(duration: 0.3, bounce: 0.15), value: slashTriggerIndex != nil)
