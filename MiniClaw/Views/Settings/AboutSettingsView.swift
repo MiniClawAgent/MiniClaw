@@ -151,10 +151,22 @@ struct AboutView: View {
 /// 目前只放"把发给模型的提示词落盘"，用于核对实际注入内容，不做任何 UI 提示。
 struct DeveloperOptionsView: View {
     @AppStorage("dev.promptDump") private var promptDumpEnabled = false
+    /// [S103] 新「双行输入 + 键盘等高附件面板」实验开关；默认关闭，旧单行输入保持正常。
+    @AppStorage("dev.attachmentPanelInput") private var attachmentPanelInputEnabled = false
     @State private var dumpFiles: [(name: String, size: Int)] = []
 
     var body: some View {
         List {
+            Section {
+                Toggle(String(localized: "developer_attachment_panel_input_title"),
+                       isOn: $attachmentPanelInputEnabled)
+                Text(String(localized: "developer_attachment_panel_input_desc"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text(String(localized: "developer_attachment_panel_input_section"))
+            }
+
             Section {
                 Toggle("记录每轮提示词", isOn: $promptDumpEnabled)
                 Text("开启后，每次向模型发起请求前，把拼好的 system（稳定段 + 易变段）原样写入 logs/prompt-<时间>.txt，仅保留最近 20 份。")

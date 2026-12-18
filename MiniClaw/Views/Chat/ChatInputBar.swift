@@ -12,6 +12,11 @@ struct ChatInputBar: View {
     /// 命令列表与选中回调由外层提供，输入栏只负责触发与展示。
     let commands: [SlashCommandItem]
     let onSlashCommand: (SlashCommandItem) -> Void
+    /// [S103] 开发者选项：新「双行输入 + 与键盘等高等附件面板」实验开关。
+    /// false（默认）时保持 S94 的正常输入形态：单行胶囊 + 外置「+」小菜单。
+    let usesExperimentalInput: Bool
+    /// 旧版「+」小菜单选中来源后，由外层全屏拉起对应选择器。
+    let onPickAttachments: (ChatAttachmentSource) -> Void
     /// 键盘/附件面板激活时输入框展开为两行（第一行文字，第二行按钮）。
     let isExpanded: Bool
     let isAttachmentPanelShown: Bool
@@ -28,9 +33,11 @@ struct ChatInputBar: View {
     let viewport: ChatViewportMetrics
 
     @State private var measuredHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
+    /// 旧版外置圆按钮按胶囊高度取边长。
+    @State private var pillHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
 
     var body: some View {
-        ChatGlass.apply(pill, cornerRadius: ChatLayoutMetrics.inputBarCornerRadius)
+        inputSurface
         .gesture(DragGesture(minimumDistance: 20).onEnded { value in
             if value.translation.height > 40 { onDismissKeyboard() }
         })
@@ -54,6 +61,7 @@ struct ChatInputBar: View {
             }
         }
         .onPreferenceChange(ChatInputBarHeightKey.self) { measuredHeight = $0 }
+        .onPreferenceChange(ChatPillHeightKey.self) { pillHeight = $0 }
     }
 
     private struct ChatInputBarHeightKey: PreferenceKey {
@@ -61,9 +69,70 @@ struct ChatInputBar: View {
         static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
     }
 
-    /// 输入胶囊：附件缩略图 → 第一行文本 →（聚焦时）第二行「+ … 发送」。
+    private struct ChatPillHeightKey: PreferenceKey {
+        nonisolated(unsafe) static var defaultValue: CGFloat = ChatLayoutMetrics.inputBarHeight
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    }
+
+    @ViewBuilder
+    private var inputSurface: some View {
+        if usesExperimentalInput {
+            ChatGlass.apply(experimentalPill, cornerRadius: ChatLayoutMetrics.inputBarCornerRadius)
+        } else {
+            HStack(alignment: .bottom, spacing: 8) {
+                plusMenu
+                ChatGlass.apply(legacyPill, cornerRadius: ChatLayoutMetrics.inputBarCornerRadius)
+            }
+        }
+    }
+
+    /// 默认（旧）输入胶囊：附件缩略图 + 多行文本 + 发送键。
+    private var legacyPill: some View {
+        VStack(spacing: 8) {
+            if !attachments.isEmpty { attachmentRow }
+            HStack(alignment: .center, spacing: 6) {
+                messageField
+                sendButton
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: ChatLayoutMetrics.inputBarHeight)
+        .background {
+            GeometryReader { geo in
+                Color.clear.preference(key: ChatPillHeightKey.self, value: geo.size.height)
+            }
+        }
+    }
+
+    /// 旧版「+」小菜单：文件 / 照片 / 拍照；不占半屏。
+    private var plusMenu: some View {
+        Menu {
+            Button { onPickAttachments(.files) } label: {
+                Label(String(localized: "files"), systemImage: "doc")
+            }
+            Button { onPickAttachments(.library) } label: {
+                Label(String(localized: "photo_library"), systemImage: "photo")
+            }
+            Button { onPickAttachments(.camera) } label: {
+                Label(String(localized: "take_photo"), systemImage: "camera")
+            }
+            .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
+        } label: {
+            ChatGlass.apply(
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: ChatLayoutMetrics.inputBarButtonSize,
+                           height: ChatLayoutMetrics.inputBarButtonSize)
+                    .frame(width: pillHeight, height: pillHeight),
+                cornerRadius: pillHeight / 2)
+        }
+    }
+
+    /// 实验输入胶囊：附件缩略图 → 第一行文本 →（聚焦时）第二行「+ … 发送」。
     /// TextField 保持同一结构身份，展开/收起只增减同级按钮，不会重建输入框丢焦点。
-    private var pill: some View {
+    private var experimentalPill: some View {
         VStack(spacing: 8) {
             if !attachments.isEmpty { attachmentRow }
             HStack(alignment: .center, spacing: 6) {

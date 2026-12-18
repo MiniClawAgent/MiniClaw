@@ -15519,6 +15519,93 @@
         }
       }
     },
+    "developer_attachment_panel_input_section" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Input bar"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力バー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 바"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入栏"
+          }
+        }
+      }
+    },
+    "developer_attachment_panel_input_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental attachment-panel input"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しい添付パネル入力（実験的）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 첨부 패널 입력 (실험적)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新附件面板输入（实验）"
+          }
+        }
+      }
+    },
+    "developer_attachment_panel_input_desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, focus expands the composer to two lines and + opens an attachment panel the same height as the keyboard. When off, the original single-line composer and + menu remain."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オンにすると、フォーカス時にコンポーザーが 2 行になり、＋ でキーボードと同じ高さの添付パネルが開きます。オフのときは従来の 1 行入力と ＋ メニューのままです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜면 포커스 시 입력창이 두 줄로 바뀌고 + 를 누르면 키보드와 같은 높이의 첨부 패널이 열립니다. 끄면 기존 한 줄 입력과 + 메뉴를 유지합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后，聚焦时输入框变为两行，点 + 弹出与键盘等高的附件面板。关闭时保持原来的单行输入和外置 + 菜单。"
+          }
+        }
+      }
+    },
     "device_identifier_label" : {
       "extractionState" : "manual",
       "localizations" : {

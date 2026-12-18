@@ -25,6 +25,9 @@ struct ChatView: View {
     @State private var keyboardAnimationDuration: Double = 0.25
     @StateObject private var viewport = ChatViewportMetrics()
     @EnvironmentObject private var appState: AppState
+    /// [S103] 开发者选项开关：新「双行输入 + 附件面板」实验输入形态。
+    /// 默认 false → 保持 S94 的正常单行输入 + 外置「+」小菜单；只有开发者选项里打开才走新路径。
+    @AppStorage("dev.attachmentPanelInput") private var usesAttachmentPanelInput = false
 
     /// 排队队列的展示快照；配件带高度由同一组常量算，交给列表侧作为 inset 输入。
     private var queueItems: [PendingUserMessage] {
@@ -66,6 +69,8 @@ struct ChatView: View {
                              onDismissKeyboard: dismissKeyboard,
                              commands: slashCommands,
                              onSlashCommand: handleSlashCommand,
+                             usesExperimentalInput: usesAttachmentPanelInput,
+                             onPickAttachments: { attachmentSource = $0 },
                              isExpanded: isInputBarExpanded,
                              isAttachmentPanelShown: isAttachmentControlActive,
                              onToggleAttachmentPanel: toggleAttachmentPanel,
@@ -99,7 +104,7 @@ struct ChatView: View {
         // 键盘/面板两种状态共用同一个 bottomReserveHeight；ChatView 忽略系统 keyboard
         // safe area，输入框由留白顶起 → 两种态严格同一 y，切换只换下面的一块内容。
         .overlay(alignment: .bottom) {
-            if showAttachmentPanel {
+            if usesAttachmentPanelInput && showAttachmentPanel {
                 ChatAttachmentPanel(
                     selectedPhotoAssetIDs: Set(pendingAttachments.compactMap(\.sourcePhotoAssetID)),
                     onSelectSource: selectAttachmentSource,
@@ -110,7 +115,7 @@ struct ChatView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .modifier(IgnoreKeyboardSafeAreaForAttachmentPanel(enabled: usesAttachmentPanelInput))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -124,7 +129,9 @@ struct ChatView: View {
         .fullScreenCover(isPresented: $showTerminal) {
             TerminalView(initialSessionID: session.id, initialSessionTitle: session.title)
         }
-        .fullScreenCover(item: $attachmentSource, onDismiss: { isInputFocused = true }) { source in
+        .fullScreenCover(item: $attachmentSource, onDismiss: {
+            if usesAttachmentPanelInput { isInputFocused = true }
+        }) { source in
             ChatAttachmentPicker(source: source) { urls in
                 pendingAttachments.append(contentsOf:
                     ChatAttachmentStore.importFiles(urls, sessionID: session.id))
@@ -172,7 +179,7 @@ struct ChatView: View {
             // [S97] 只在聊天页前台、无系统全屏选择器时采键盘高度；照片/文件选择器里
             // 的键盘/转场帧可能把 800 这种离谱高度写进 lastKeyboardHeight（日志见
             // adjBottom=800 → 输入栏被打到屏幕顶端）。附件面板态键盘在退场，也不采。
-            guard isInputFocused, attachmentSource == nil,
+            guard usesAttachmentPanelInput, isInputFocused, attachmentSource == nil,
                   !showTerminal, !showBrowser, !showAttachmentPanel else { return }
             let height = UIScreen.main.bounds.height - value.cgRectValue.minY
             if height > 80 && height <= 480 {
@@ -201,9 +208,11 @@ struct ChatView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             // 面板态屏幕下方仍是同一高度（用 lastKeyboardHeight），这里清空不影响它。
+            guard usesAttachmentPanelInput else { return }
             if keyboardHeight != 0 { keyboardHeight = 0 }
         }
         .onChange(of: bottomReserveHeight) { value in
+            guard usesAttachmentPanelInput else { return }
             AppLogger.shared.info(
                 "[Chrome] reserve=\(String(format: "%.1f", value))"
                     + " kb=\(String(format: "%.1f", keyboardHeight))"
@@ -221,10 +230,12 @@ struct ChatView: View {
     // MARK: - 输入栏双行 / 底部附件面板（S96）
 
     private var isInputBarExpanded: Bool {
+        // [S103] 旧输入形态（默认）：只看 isInputFocused（同 S94）。
+        guard usesAttachmentPanelInput else { return isInputFocused }
         // [S101] 从面板点 × 回键盘时 SwiftUI 会先给一帧 focus=false、panel=false
         // （后续 isInputFocused 才变 true）。此时 keyboardHeight 仍是 last=374，
         // 用它兜住展开态，不然输入栏会先缩回 46、留白掉 0 再弹回。
-        isInputFocused || showAttachmentPanel || keyboardHeight > 0
+        return isInputFocused || showAttachmentPanel || keyboardHeight > 0
     }
 
     private var isAttachmentControlActive: Bool {
@@ -234,6 +245,7 @@ struct ChatView: View {
     /// 键盘或附件面板占用的底部高度：键盘高度 − 底部安全区。
     /// 两种状态共用这一个数 → 输入框顶边不变。
     private var bottomReserveHeight: CGFloat {
+        guard usesAttachmentPanelInput else { return 0 }
         if showAttachmentPanel { return max(0, lastKeyboardHeight - windowBottomSafeArea) }
         if keyboardHeight > 0 { return max(0, keyboardHeight - windowBottomSafeArea) }
         return 0
@@ -495,5 +507,22 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
         guard revision != controller.lastRevision else { return }
         controller.lastRevision = revision
         controller.refresh(intent: .pinBottom)
+    }
+}
+
+
+/// [S103] 只有实验输入形态（双行输入 + 键盘等高附件面板）才忽略系统 keyboard safe area，
+/// 由手动的 bottomReserveHeight 顶起输入栏。默认旧形态（单行 + 外置 + 菜单）继续使用
+/// 系统 keyboard safe area（S93 的已验证行为），不能整体忽略。
+private struct IgnoreKeyboardSafeAreaForAttachmentPanel: ViewModifier {
+    let enabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.ignoresSafeArea(.keyboard, edges: .bottom)
+        } else {
+            content
+        }
     }
 }
