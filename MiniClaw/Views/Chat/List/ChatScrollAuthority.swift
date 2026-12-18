@@ -60,10 +60,31 @@ final class ChatScrollAuthority {
         // ② 唯一 offset 写入：算好目标后一次到位，不做两段式、不交给别人补。
         let target = adjustment(intent: intent, oldTable: oldTable, newTable: resolvedTable,
                                 oldInsets: oldInsets, newInsets: insets, cv: cv)
+        let before = cv.contentOffset.y
+        let intentLabel = intentName(intent)
+        if intentLabel != "none" || abs(target - before) > 0.5 {
+            AppLogger.shared.info(
+                "[Scroll] commit intent=\(intentLabel)"
+                    + " before=\(String(format: "%.1f", before))"
+                    + " target=\(String(format: "%.1f", target))"
+                    + " total=\(String(format: "%.0f", resolvedTable?.total ?? 0))"
+                    + " bounds=\(String(format: "%.0f", cv.bounds.height))"
+                    + " adjBottom=\(String(format: "%.1f", insets.bottom))"
+                    + " tableChanged=\(newTable != nil)",
+                category: "Scroll")
+        }
         if abs(target - cv.contentOffset.y) > 0.5 {
             cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: false)
         }
         layout.invalidateLayout()
+    }
+
+    private func intentName(_ intent: Intent) -> String {
+        switch intent {
+        case .none: return "none"
+        case .pinBottom: return "pinBottom"
+        case .keepAnchor(let rowID): return "keepAnchor(\(rowID.suffix(18)))"
+        }
     }
 
     /// 只读判定：当前是否贴在底部（贴底时流式跟随，否则保持锚点）。
