@@ -79,6 +79,66 @@ private struct LiveBottomYKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
+/// 工具/思考 live sheet 与 ask_user 授权弹窗共用的**唯一**卡片外观。
+/// [S128] 唐唐要求 ask 的弹框复用其他工具指示器的样式：不另立一套白底材质，
+/// 统一 systemGray5 + 20 圆角 + separator 描边 + 黑 0.3 阴影。
+private struct ToolIndicatorCardChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(Color(uiColor: .systemGray5))
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color(uiColor: .separator).opacity(0.8), lineWidth: 1))
+            .shadow(color: .black.opacity(0.3), radius: 10)
+    }
+}
+
+private extension View {
+    func toolIndicatorCardChrome() -> some View {
+        modifier(ToolIndicatorCardChrome())
+    }
+}
+
+/// 工具/思考 live sheet 与 ask_user 共用的头部：30×30 图标 + 标题(17 semibold)
+/// + 可选副标题(12 secondary) + 右上进度;i/N。只传入内容，不另画样式。
+private struct ToolIndicatorSheetHeader: View {
+    let symbol: String
+    let title: String
+    let subtitle: String?
+    let tone: IndicatorBadge.Tone
+    let index: Int
+    let total: Int
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Color(uiColor: tone.uiColor))
+                .frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(1)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 6)
+            if total > 1 {
+                Text("\(index + 1)/\(total)")
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+    }
+}
+
 // MARK: - Live Sheet 根视图
 
 struct ChatLiveSheetView: View {
@@ -146,11 +206,7 @@ struct ChatLiveSheetView: View {
         ZStack {
             ForEach(indices, id: \.self) { idx in
                 pageView(list[idx], index: idx, total: list.count)
-                    .background(Color(uiColor: .systemGray5))
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .stroke(Color(uiColor: .separator).opacity(0.8), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.3), radius: 10)
+                    .toolIndicatorCardChrome()
                     .frame(width: width)
                     .offset(x: CGFloat(idx - page) * step + dragOffset)
             }
@@ -246,10 +302,10 @@ struct ChatLiveSheetView: View {
         VStack(spacing: 0) {
             switch item {
             case .thinking(let id, let text):
-                header(symbol: "wand.and.stars",
-                       title: String(localized: "deep_thinking"),
-                       subtitle: model.thinkingDescriptor.isEmpty ? nil : model.thinkingDescriptor,
-                       tone: .success, index: index, total: total)
+                ToolIndicatorSheetHeader(symbol: "wand.and.stars",
+                                         title: String(localized: "deep_thinking"),
+                                         subtitle: model.thinkingDescriptor.isEmpty ? nil : model.thinkingDescriptor,
+                                         tone: .success, index: index, total: total)
                 Divider()
                 LiveTailScroll(version: text, followTail: $followTail) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -346,35 +402,6 @@ struct ChatLiveSheetView: View {
             .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
     }
 
-    private func header(symbol: String, title: String, subtitle: String?,
-                        tone: IndicatorBadge.Tone, index: Int, total: Int) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Color(uiColor: tone.uiColor))
-                .frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 17, weight: .semibold))
-                    .lineLimit(1)
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 6)
-            if total > 1 {
-                Text("\(index + 1)/\(total)")
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
-    }
 }
 
 // MARK: - 工具 live 页面（按工具类型）
@@ -444,7 +471,10 @@ private struct ToolLivePageView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            ToolIndicatorSheetHeader(symbol: IndicatorPresentation.symbol(for: detail.name),
+                                     title: detail.name,
+                                     subtitle: detail.activity?.isEmpty == false ? detail.activity : nil,
+                                     tone: statusTone, index: index, total: total)
             Divider()
             LiveTailScroll(version: detail, followTail: $followTail) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -490,34 +520,6 @@ private struct ToolLivePageView: View {
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: IndicatorPresentation.symbol(for: detail.name))
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Color(uiColor: statusTone.uiColor))
-                .frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(detail.name)
-                    .font(.system(size: 17, weight: .semibold))
-                    .lineLimit(1)
-                if let activity = detail.activity, !activity.isEmpty {
-                    Text(activity)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 6)
-            if total > 1 {
-                Text("\(index + 1)/\(total)")
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
-    }
 
     private var statusRow: some View {
         HStack(spacing: 7) {
@@ -997,6 +999,9 @@ struct AskUserDialog: View {
     @State private var index = 0
     @State private var selected: [String: Set<String>] = [:]
     @State private var custom: [String: String] = [:]
+    @State private var appeared = false
+    @State private var customFieldFrame: CGRect = .zero
+    @FocusState private var customFieldFocus: String?
 
     private var total: Int { max(1, request.questions.count) }
     private var current: UserQuestion { request.questions[min(index, total - 1)] }
@@ -1004,32 +1009,50 @@ struct AskUserDialog: View {
     private var isMulti: Bool { current.multiSelect ?? false }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.28)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { }  // 遮罩不关闭：只能提交 / 跳过
+        GeometryReader { geo in
+            let cardWidth = max(0, geo.size.width - 36)
+            let cardHeight = max(260, geo.size.height * 0.6)
+            ZStack {
+                Color.black.opacity(0.42)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    // 遮罩不关闭弹窗（仍需显式提交/跳过），但点击空白必须能收键盘。
+                    .onTapGesture { dismissKeyboard() }
 
-            VStack(alignment: .leading, spacing: 14) {
-                header
-                questionBlock
-                footer
+                VStack(spacing: 0) {
+                    header
+                    Divider()
+                    ScrollView(.vertical, showsIndicators: false) {
+                        questionBlock
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    Divider()
+                    footer
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                        .padding(.bottom, 14)
+                }
+                .frame(width: cardWidth, height: cardHeight, alignment: .top)
+                .coordinateSpace(name: "askUserCard")
+                .toolIndicatorCardChrome()
+                .scaleEffect(appeared ? 1 : 0.95)
+                .opacity(appeared ? 1 : 0)
+                // [S128] 卡片内除输入框外的任意位置（问题、选项、留白）都可收键盘。
+                // 用 SpatialTapGesture + 输入框 frame 判断，避免点 TextField 本身时误收。
+                .simultaneousGesture(
+                    SpatialTapGesture(coordinateSpace: .named("askUserCard")).onEnded { value in
+                        if !customFieldFrame.contains(value.location) { dismissKeyboard() }
+                    }
+                )
             }
-            .padding(18)
-            .frame(maxWidth: 420)
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(.regularMaterial)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
-            .padding(.horizontal, 24)
         }
+        .ignoresSafeArea()
+        .onPreferenceChange(AskUserCustomFieldFrameKey.self) { customFieldFrame = $0 }
         .onAppear {
             applyDefaults()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { appeared = true }
             AppLogger.shared.info("[AskUser] dialog shown call=\(callId.suffix(12)) q=\(request.questions.count)", category: "AskUser")
         }
         .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -1038,52 +1061,53 @@ struct AskUserDialog: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "questionmark.bubble.fill")
-                .font(.system(size: 15))
-                .foregroundStyle(Color.accentColor)
-            Text(current.header?.isEmpty == false ? current.header! : String(localized: "ask_user_title"))
-                .font(.system(size: 15, weight: .semibold))
-            Spacer()
-            Text("\(index + 1) / \(total)")
-                .font(.system(size: 12, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-        }
+        // 复用工具/思考 live sheet 的头部：同一个 30pt 图标、17pt 标题、12pt 进度。
+        ToolIndicatorSheetHeader(
+            symbol: "questionmark.bubble.fill",
+            title: current.header?.isEmpty == false ? current.header! : String(localized: "ask_user_title"),
+            subtitle: nil,
+            tone: .running,
+            index: index,
+            total: total
+        )
     }
 
     private var questionBlock: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(current.question)
-                    .font(.system(size: 15, weight: .medium))
+        VStack(alignment: .leading, spacing: 10) {
+            Text(current.question)
+                .font(.system(size: 15, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let detail = current.detail, !detail.isEmpty {
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
 
-                if let detail = current.detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if let options = current.options, !options.isEmpty {
-                    VStack(spacing: 6) {
-                        ForEach(options) { option in
-                            optionRow(option)
-                        }
+            if let options = current.options, !options.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(options) { option in
+                        optionRow(option)
                     }
                 }
+            }
 
-                if current.allowCustom ?? true {
-                    TextField(String(localized: "ask_user_custom_placeholder"),
-                              text: Binding(get: { custom[current.id] ?? "" },
-                                            set: { custom[current.id] = $0 }))
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 13))
-                }
+            if current.allowCustom ?? true {
+                TextField(String(localized: "ask_user_custom_placeholder"),
+                          text: Binding(get: { custom[current.id] ?? "" },
+                                        set: { custom[current.id] = $0 }))
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13))
+                    .focused($customFieldFocus, equals: current.id)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(key: AskUserCustomFieldFrameKey.self,
+                                                   value: geo.frame(in: .named("askUserCard")))
+                        }
+                    )
             }
         }
-        .frame(maxHeight: 360)
     }
 
     private func optionRow(_ option: UserQuestionOption) -> some View {
@@ -1162,6 +1186,10 @@ struct AskUserDialog: View {
         return String(format: "%d:%02d", remain / 60, remain % 60)
     }
 
+    private func dismissKeyboard() {
+        customFieldFocus = nil
+    }
+
     private func applyDefaults() {
         guard selected.isEmpty else { return }
         for q in request.questions {
@@ -1195,6 +1223,7 @@ struct AskUserDialog: View {
     }
 
     private func advance() {
+        dismissKeyboard()
         if !isLast {
             withAnimation(.easeInOut(duration: 0.15)) { index += 1 }
             return
@@ -1213,6 +1242,11 @@ struct AskUserDialog: View {
             )
         }
     }
+}
+
+private struct AskUserCustomFieldFrameKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
 }
 
 /// ask_user 工具详情（live sheet / 历史回看）的唯一摘要：只显示「问题 → 回答」，不摊原始 JSON。
