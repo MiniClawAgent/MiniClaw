@@ -355,23 +355,9 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
 @MainActor
 private enum ChatAttachmentPreview {
     static func present(_ url: URL, from view: UIView) {
-        guard let host = topViewController(from: view) else { return }
-        let preview = UIHostingController(rootView: FilePreviewView(fileURL: url))
-        preview.modalPresentationStyle = .fullScreen
-        host.present(preview, animated: true)
-    }
-
-    private static func topViewController(from view: UIView) -> UIViewController? {
-        var responder: UIResponder? = view
-        while let current = responder {
-            if let controller = current as? UIViewController {
-                var top = controller
-                while let presented = top.presentedViewController { top = presented }
-                return top
-            }
-            responder = current.next
-        }
-        return nil
+        guard let host = FilePreviewPresenter.topViewController(from: view) else { return }
+        // [S148] 同快捷图片预览：overFullScreen + 42% 遮罩，能看到下层会话。
+        FilePreviewPresenter.present(fileURL: url, from: host)
     }
 }
 

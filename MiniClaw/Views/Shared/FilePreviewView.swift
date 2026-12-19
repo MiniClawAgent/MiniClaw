@@ -46,6 +46,8 @@ extension MediaType {
 /// 类型判定与文件预览共用同一来源（MediaType.classify(url:)），不再各自维护清单。
 struct FilePreviewView: View {
     let fileURL: URL
+    /// [S148] UIKit overFullScreen 呈现时的关闭收尾（例如清理临时 JPEG）；普通调用为 nil。
+    var onClose: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var mediaType: MediaType
     @State private var textContent: String?
@@ -144,6 +146,7 @@ struct FilePreviewView: View {
         .sheet(isPresented: $showShare) {
             ActivityView(items: [fileURL])
         }
+        .onDisappear { onClose?() }
     }
 
     /// 下滑关闭:图片向下拖动超过阈值即关闭,否则回弹。
@@ -190,7 +193,9 @@ struct FilePreviewView: View {
     private var imageViewer: some View {
         Group {
             if let image = UIImage(contentsOfFile: fileURL.path) {
-                PreviewZoomableImageView(image: image, onZoomChange: { zoomed in
+                PreviewZoomableImageView(image: image,
+                                        horizontalInset: ChatLayoutMetrics.horizontalInset,
+                                        onZoomChange: { zoomed in
                     isImageZoomed = zoomed
                     // 放大时复位下滑偏移,避免残留的位移影响看图。
                     if zoomed { dragOffset = 0 }
@@ -202,7 +207,6 @@ struct FilePreviewView: View {
                 fileInfoCard
             }
         }
-        .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
     }
 
     /// 视频:AVPlayer 播放器（背景由外层统一遮罩承载；两侧同样留 16pt）。
@@ -339,5 +343,50 @@ struct AudioPlayerView: View {
                 player.seek(to: .zero)
             }
         }
+    }
+}
+
+
+// MARK: - [S148] 快捷预览的透明呈现
+
+/// FilePreviewView 的透明 overFullScreen 入口：与 ChatLiveSheetView 同一呈现口径，
+/// 42% 遮罩可以看到下面的会话内容；SwiftUI fullScreenCover 会把 presenting view 移走
+/// （系统灰底完全不透明），所以图片快捷预览改走这里。其他模态（加载中）不需要改。
+@MainActor
+enum FilePreviewPresenter {
+    static func present(fileURL: URL, onDismiss: (() -> Void)? = nil) {
+        guard let host = topViewController() else { onDismiss?(); return }
+        present(fileURL: fileURL, from: host, onDismiss: onDismiss)
+    }
+
+    static func present(fileURL: URL, from host: UIViewController, onDismiss: (() -> Void)? = nil) {
+        var root = FilePreviewView(fileURL: fileURL)
+        root.onClose = onDismiss
+        let preview = UIHostingController(rootView: root)
+        preview.view.backgroundColor = .clear
+        preview.modalPresentationStyle = .overFullScreen
+        preview.modalTransitionStyle = .crossDissolve
+        host.present(preview, animated: true)
+    }
+
+    /// 从给定 view 的 responder chain 找当前 UIViewController；没有 view 则从 key window 找。
+    static func topViewController(from view: UIView? = nil) -> UIViewController? {
+        var controller: UIViewController?
+        if let view {
+            var responder: UIResponder? = view
+            while let current = responder {
+                if let found = current as? UIViewController { controller = found; break }
+                responder = current.next
+            }
+        }
+        if controller == nil {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            controller = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
+                ?? scenes.flatMap(\.windows).first?.rootViewController
+        }
+        while let presented = controller?.presentedViewController {
+            controller = presented
+        }
+        return controller
     }
 }

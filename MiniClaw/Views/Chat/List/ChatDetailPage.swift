@@ -992,8 +992,6 @@ private struct LiveImageFrame: View {
     let image: UIImage
     /// 原始文件 URL（可选）；有就优先直接交给 FilePreviewView，没就落临时 JPEG 再预览。
     var previewFileURL: URL? = nil
-    @State private var previewFile: LiveImagePreviewFile?
-    @State private var temporaryPreviewURL: URL?
 
     var body: some View {
         GeometryReader { geo in
@@ -1010,36 +1008,23 @@ private struct LiveImageFrame: View {
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onTapGesture(perform: openPreview)
         .accessibilityAddTraits(.isButton)
-        .fullScreenCover(item: $previewFile, onDismiss: cleanupPreviewFile) { file in
-            FilePreviewView(fileURL: file.url)
-        }
     }
 
-    /// 复用既有 FilePreviewView；内存中的 WK 截图没有文件地址时，先写一份临时 JPEG。
+    /// 复用既有 FilePreviewView（[S148] 走 overFullScreen，42% 遮罩可见下层会话）。
+    /// 内存中的 WK 截图没有文件地址时，先写一份临时 JPEG，预览关闭后删除。
     private func openPreview() {
-        let target: URL
         if let previewFileURL, previewFileURL.isFileURL {
-            target = previewFileURL
-        } else {
-            target = FileManager.default.temporaryDirectory
-                .appendingPathComponent("miniclaw-live-image-\(UUID().uuidString).jpg")
-            guard let data = image.jpegData(compressionQuality: 0.92),
-                  (try? data.write(to: target, options: .atomic)) != nil else { return }
-            temporaryPreviewURL = target
+            FilePreviewPresenter.present(fileURL: previewFileURL)
+            return
         }
-        previewFile = LiveImagePreviewFile(url: target)
+        let target = FileManager.default.temporaryDirectory
+            .appendingPathComponent("miniclaw-live-image-\(UUID().uuidString).jpg")
+        guard let data = image.jpegData(compressionQuality: 0.92),
+              (try? data.write(to: target, options: .atomic)) != nil else { return }
+        FilePreviewPresenter.present(fileURL: target) {
+            try? FileManager.default.removeItem(at: target)
+        }
     }
-
-    private func cleanupPreviewFile() {
-        guard let url = temporaryPreviewURL else { return }
-        try? FileManager.default.removeItem(at: url)
-        temporaryPreviewURL = nil
-    }
-}
-
-private struct LiveImagePreviewFile: Identifiable {
-    let id = UUID()
-    let url: URL
 }
 
 
