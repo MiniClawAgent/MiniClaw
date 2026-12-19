@@ -120,10 +120,12 @@ final class ChatScrollAuthority {
     /// [S122] 搜索结果定位：把某一行（命中正文行）滚到视口顶部（顶栏安全区之下）。
     /// 与其他滚动一样，仍是本类唯一写 offset；调用方只给行下标。
     @discardableResult
-    func scroll(toRowAt index: Int, animated: Bool) -> CGFloat? {
+    func scroll(toRowAt index: Int, additionalOffset: CGFloat = 0, animated: Bool) -> CGFloat? {
         guard let cv = collectionView, let table,
               table.offsets.indices.contains(index) else { return nil }
-        let target = min(max(table.offsets[index] - insets.top, -insets.top), maxOffset)
+        // [S126] additionalOffset = 命中行在正文行内部的 y（已含 textVerticalInset）。
+        // 让命中词那行出现在导航栏安全区下约 12pt，而不是只把大段正文的第一行滚到顶部。
+        let target = min(max(table.offsets[index] + additionalOffset - insets.top, -insets.top), maxOffset)
         if abs(target - cv.contentOffset.y) > 0.5 {
             cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: animated)
         }

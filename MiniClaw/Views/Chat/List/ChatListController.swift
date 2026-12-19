@@ -302,8 +302,25 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         // offset 仍是底=oldMax=1191/pinned=true → settleKeyboardChange 立即把定位还原到底
         // （09:54:46.322 定位 → .351 keyboard safeArea offset=1191 的日志实证）。
         // 非动画 setContentOffset 同步改立即值，下一帧 wasPinned=false 就不会被覆盖。
-        let targetY = scroll?.scroll(toRowAt: index, animated: false)
-        AppLogger.shared.info("[Search] scrollToMessage id=\(target.uuidString.prefix(8)) row=\(index) matchText=\(matchedTextRow ? 1 : 0) offset=\(String(format: "%.1f", collectionView.contentOffset.y)) target=\(String(format: "%.1f", targetY ?? -1)) insetTop=\(String(format: "%.1f", scroll?.topInset ?? -1))", category: "Scroll")
+        // [S126] 大段正文一行有几千字符：S125 只把该行行首滚到顶，命中词在 100pt+
+        // 以下才会出现（截图里 2026-12-19 就是这样）。这里在同一份 TextKitLayout 里
+        // 求「命中词所在 lineFragment 的 minY」，把目标变成行内精确位置；userText
+        // 的文本绘制还额外下移 bubblePaddingV，需要一起加。留 12pt 上边距避免贴住顶栏。
+        var insideRowY: CGFloat = 0
+        var hitLineFound = false
+        if matchedTextRow, table.layouts.indices.contains(index),
+           let layout = table.layouts[index],
+           let hit = layout.topOffsetOfFirstMatch(query) {
+            let row = table.rows[index]
+            let userBubblePad: CGFloat
+            if case .userText = row.kind { userBubblePad = ChatLayoutMetrics.bubblePaddingV }
+            else { userBubblePad = 0 }
+            insideRowY = hit + userBubblePad
+            hitLineFound = true
+        }
+        let desiredInside = hitLineFound ? max(0, insideRowY - 12) : 0
+        let targetY = scroll?.scroll(toRowAt: index, additionalOffset: desiredInside, animated: false)
+        AppLogger.shared.info("[Search] scrollToMessage id=\(target.uuidString.prefix(8)) row=\(index) matchText=\(matchedTextRow ? 1 : 0) hitLine=\(hitLineFound ? 1 : 0) insideY=\(String(format: "%.1f", desiredInside)) offset=\(String(format: "%.1f", collectionView.contentOffset.y)) target=\(String(format: "%.1f", targetY ?? -1)) insetTop=\(String(format: "%.1f", scroll?.topInset ?? -1))", category: "Scroll")
         DispatchQueue.main.async { [weak self] in self?.onScrollTargetConsumed?() }
     }
 

@@ -79,6 +79,21 @@ final class TextKitLayout {
         self.height = ceil(used.height) + 2 * ChatLayoutMetrics.textVerticalInset
     }
 
+    /// [S126] 命中文字所在行的顶部 y（相对本 layout 顶，已含绘制时加的 textVerticalInset）。
+    /// 只读同一份 NSLayoutManager 的 lineFragmentRect，不参与高度/绘制（不改排版）。
+    /// 用于搜索定位到**正文行内命中词的那一行**，而不是大段正文的行首（题 2026-12-19）。
+    func topOffsetOfFirstMatch(_ needle: String) -> CGFloat? {
+        let query = needle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return nil }
+        let ns = attributedString.string as NSString
+        let range = ns.range(of: query, options: .caseInsensitive)
+        guard range.location != NSNotFound, range.length > 0 else { return nil }
+        let glyphIndex = manager.glyphIndexForCharacter(at: range.location)
+        guard glyphIndex < manager.numberOfGlyphs else { return nil }
+        let line = manager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        return ChatLayoutMetrics.textVerticalInset + line.minY
+    }
+
     /// 在给定行矩形内绘制（不测量、不回报高度）。
     func draw(in rect: CGRect) {
         guard manager.numberOfGlyphs > 0 else { return }
