@@ -252,8 +252,13 @@ private final class ChatRowCanvas: UIView {
         path.fill()
         let color = badge.tone.uiColor
         color.setStroke()
-        path.lineWidth = 1
-        path.stroke()
+        // [S140] 之前用同一 path.lineWidth=1 + path.stroke()：描边骑在 frame 边缘，
+        // 外侧半条被 canvas 的 drawRect 裁掉，顶部/底部（以及左端圆）只剩半条 → 和
+        // 子代理胶囊一样的发虚/截边问题。用 inset 0.5 的轮廓让 1pt 完整落在 frame 内。
+        let borderFrame = frame.insetBy(dx: 0.5, dy: 0.5)
+        let borderPath = UIBezierPath(roundedRect: borderFrame, cornerRadius: borderFrame.height / 2)
+        borderPath.lineWidth = 1
+        borderPath.stroke()
 
         let symbolSide = ChatLayoutMetrics.indicatorSymbolSize + 2
         if let image = UIImage(systemName: badge.symbol,
