@@ -3,7 +3,7 @@ import UIKit
 /// 会话列表容器：把消息投影成行表，交给只读布局与唯一滚动权威。
 /// 本类不计算高度、不写 contentOffset、不写 contentInset。
 @MainActor
-final class ChatListController: UIViewController, UICollectionViewDataSource {
+final class ChatListController: UIViewController, UICollectionViewDataSource, UIGestureRecognizerDelegate {
     private let session: ChatSession
     private let style: ChatTextStyle
     private let listLayout = ChatListLayout()
@@ -36,6 +36,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private var scrollEpoch: UInt64 = 0
     /// 滚动完成后通知 SwiftUI 清掉 AppState.scrollToMessageID（一次性消费）。
     var onScrollTargetConsumed: (() -> Void)?
+    /// [S146] 挂在 collectionView 的持久指示器点击手势，不随流式 reloadData 重建 cell 而丢。
+    private var indicatorTap: UITapGestureRecognizer?
 
     init(session: ChatSession, style: ChatTextStyle, experimentalInput: Bool = false,
          bindStream: Bool = true) {
@@ -61,6 +63,11 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         collectionView.register(ChatRowCell.self, forCellWithReuseIdentifier: ChatRowCell.reuseID)
         collectionView.dataSource = self
         view.addSubview(collectionView)
+        let indicatorTap = UITapGestureRecognizer(target: self, action: #selector(handleIndicatorTap(_:)))
+        indicatorTap.cancelsTouchesInView = false
+        indicatorTap.delegate = self
+        collectionView.addGestureRecognizer(indicatorTap)
+        self.indicatorTap = indicatorTap
         scroll = ChatScrollAuthority(collectionView: collectionView, layout: listLayout)
         let keyboard = ChatKeyboardMetrics(referenceView: collectionView)
         keyboardMetrics = keyboard
@@ -401,6 +408,38 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         return ChatScrollAuthority.Insets(top: 0, bottom: bottom + accessoryBandHeight)
     }
 
+    // MARK: - [S146] 指示器点击（collectionView 级持久手势）
+
+    @objc private func handleIndicatorTap(_ gesture: UITapGestureRecognizer) {
+        let point = gesture.location(in: collectionView)
+        guard let indexPath = collectionView.indexPathForItem(at: point),
+              let cell = collectionView.cellForItem(at: indexPath) as? ChatRowCell,
+              let hit = cell.indicatorHit(at: point, in: collectionView) else {
+            AppLogger.shared.info("[IndicatorTap] miss at \(Int(point.x)),\(Int(point.y))",
+                                  category: "Chat", subsystem: "Tap")
+            return
+        }
+        AppLogger.shared.info("[IndicatorTap] hit -> present anchor=\(hit.anchorToolID?.uuidString.prefix(8) ?? "-")",
+                              category: "Chat", subsystem: "Tap")
+        ChatDetailFactory.present(hit.content, session: session, from: self,
+                                  anchorToolID: hit.anchorToolID)
+    }
+
+    /// 只有点中徽标才让 collectionView 级 tap 开始识别；普通正文/空白不抢，
+    /// 仍由原来的文字选择宿主/滚动系统处理。
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === indicatorTap else { return true }
+        let point = gestureRecognizer.location(in: collectionView)
+        guard let indexPath = collectionView.indexPathForItem(at: point),
+              let cell = collectionView.cellForItem(at: indexPath) as? ChatRowCell else { return false }
+        if cell.indicatorHit(at: point, in: collectionView) != nil { return true }
+        if let row = table?.rows[indexPath.item], case .indicators = row.kind {
+            AppLogger.shared.info("[IndicatorTap] shouldBegin miss at \(Int(point.x)),\(Int(point.y))",
+                                  category: "Chat", subsystem: "Tap")
+        }
+        return false
+    }
+
     // MARK: - UICollectionViewDataSource
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -417,11 +456,6 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         }
         cell.render(row: table.rows[indexPath.item],
                     layout: table.layouts[indexPath.item], style: style)
-        cell.onIndicatorTap = { [weak self] content, anchorToolID in
-            guard let self else { return }
-            ChatDetailFactory.present(content, session: session, from: self,
-                                      anchorToolID: anchorToolID)
-        }
         return cell
     }
 }

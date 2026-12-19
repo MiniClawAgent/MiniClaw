@@ -5,7 +5,8 @@ private enum CanvasHit {
 }
 
 /// 只负责画的 cell：接受「已算好的行 + 同一次排版的 layout」，不回报高度、不改布局。
-/// 指示器的点击由 contentView 上唯一的手势识别器承接，命中区域由 Canvas 绘制时记录。
+/// [S146] 指示器点击由 ChatListController 挂在 collectionView 上的持久 tap 承接
+/// （cell 的 contentView 手势会在流式 reloadData 时被重配/打断）；这里只提供命中查询。
 final class ChatRowCell: UICollectionViewCell {
     static let reuseID = "ChatRowCell"
 
@@ -16,12 +17,8 @@ final class ChatRowCell: UICollectionViewCell {
     private let attachmentHost = ChatAttachmentHostView()
     private let attachmentPresenter = ChatAttachmentPresenter()
     private let respondingRing = ChatRespondingRing()
-    private let tap = UITapGestureRecognizer()
     private var renderedRow: Row?
     private var renderedLayout: TextKitLayout?
-
-    /// 点击指示器只上抛内容，弹什么卡片由 ChatDetailFactory 决定。
-    var onIndicatorTap: ((IndicatorContent, UUID?) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -30,9 +27,6 @@ final class ChatRowCell: UICollectionViewCell {
         contentView.addSubview(respondingRing)
         // 附件视图在最上层：可点可滚，其余区域仍由透明选择宿主承接。
         contentView.addSubview(attachmentHost)
-        tap.addTarget(self, action: #selector(handleTap))
-        tap.cancelsTouchesInView = false
-        contentView.addGestureRecognizer(tap)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -48,9 +42,11 @@ final class ChatRowCell: UICollectionViewCell {
         updateRespondingRing()
     }
 
-    @objc private func handleTap() {
-        guard case .badge(let content, let anchorToolID)? = canvas.hit(at: tap.location(in: canvas)) else { return }
-        onIndicatorTap?(content, anchorToolID)
+    /// [S146] 给挂在外层 collectionView 的持久 tap 做命中查询（point 为传入 view 坐标系）。
+    func indicatorHit(at point: CGPoint, in view: UIView) -> (content: IndicatorContent, anchorToolID: UUID?)? {
+        guard case .badge(let content, let anchorToolID)? =
+            canvas.hit(at: canvas.convert(point, from: view)) else { return nil }
+        return (content, anchorToolID)
     }
 
     func render(row: Row, layout: TextKitLayout?, style: ChatTextStyle) {
@@ -59,7 +55,6 @@ final class ChatRowCell: UICollectionViewCell {
         canvas.render(row: row, layout: layout, style: style)
         updateRespondingRing()
         let selectable = row.kind == .assistantText || row.kind == .userText
-        tap.isEnabled = !selectable
         selectionHost.isHidden = !selectable
         if selectable, let attributed = layout?.attributedString {
             selectionHost.install(attributed: attributed, containerWidth: layout?.containerWidth ?? bounds.width)
