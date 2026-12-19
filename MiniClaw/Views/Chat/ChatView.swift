@@ -754,6 +754,7 @@ struct SubagentChatView: View {
                                           experimentalInput: false,
                                           scrollToMessageID: nil, onScrollTargetConsumed: {},
                                           preserveScrollOnRevision: true, bindStream: false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
