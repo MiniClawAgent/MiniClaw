@@ -1053,7 +1053,6 @@ struct AskUserDialog: View {
         .ignoresSafeArea()
         .onPreferenceChange(AskUserCustomFieldFrameKey.self) { customFieldFrame = $0 }
         .onAppear {
-            applyDefaults()
             withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { appeared = true }
             AppLogger.shared.info("[AskUser] dialog shown call=\(callId.suffix(12)) q=\(request.questions.count)", category: "AskUser")
         }
@@ -1112,9 +1111,10 @@ struct AskUserDialog: View {
                                                 selected[current.id] = []
                                             }
                                         }))
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 13))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
                     .focused($customFieldFocus, equals: current.id)
+                    .modifier(AskUserChoiceChrome(isOn: false))
                     .background(
                         GeometryReader { geo in
                             Color.clear.preference(key: AskUserCustomFieldFrameKey.self,
@@ -1122,6 +1122,22 @@ struct AskUserDialog: View {
                         }
                     )
             }
+        }
+    }
+
+    /// 题目里所有「可选行」共用的唯一表面：选项行与自定义文本输入框都用它。
+    /// 同宽（撑满）、同最小高 44、同水平/垂直内距、同 10 圆角、同未选中底色。
+    private struct AskUserChoiceChrome: ViewModifier {
+        let isOn: Bool
+        func body(content: Content) -> some View {
+            content
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(isOn ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+                )
         }
     }
 
@@ -1152,13 +1168,7 @@ struct AskUserDialog: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 7)
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isOn ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
-            )
+            .modifier(AskUserChoiceChrome(isOn: isOn))
         }
         .buttonStyle(.plain)
     }
@@ -1205,20 +1215,6 @@ struct AskUserDialog: View {
         customFieldFocus = nil
     }
 
-    private func applyDefaults() {
-        guard selected.isEmpty else { return }
-        for q in request.questions {
-            guard let options = q.options else { continue }
-            let recommended = options.filter {
-                $0.label.contains("推荐") || $0.label.lowercased().contains("recommended")
-            }
-            if q.multiSelect ?? false {
-                if !recommended.isEmpty { selected[q.id] = Set(recommended.map(\.label)) }
-            } else if let first = recommended.first {
-                selected[q.id] = [first.label]
-            }
-        }
-    }
 
     private func toggle(_ label: String) {
         var set = selected[current.id] ?? []
