@@ -274,8 +274,13 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         }
         pendingScrollTarget = nil
         collectionView.layoutIfNeeded()
-        scroll?.scroll(toRowAt: index, animated: true)
-        AppLogger.shared.info("[Search] scrollToMessage id=\(target.uuidString.prefix(8)) row=\(index) offset=\(String(format: "%.1f", collectionView.contentOffset.y))", category: "Scroll")
+        // [S123] 必须即时落位（animated:false）：搜索页收键盘在下一帧把 h840→874，
+        // viewDidLayoutSubviews 的 wasPinned 取的是**画面当前 offset**；动画还没起步时
+        // offset 仍是底=oldMax=1191/pinned=true → settleKeyboardChange 立即把定位还原到底
+        // （09:54:46.322 定位 → .351 keyboard safeArea offset=1191 的日志实证）。
+        // 非动画 setContentOffset 同步改立即值，下一帧 wasPinned=false 就不会被覆盖。
+        let targetY = scroll?.scroll(toRowAt: index, animated: false)
+        AppLogger.shared.info("[Search] scrollToMessage id=\(target.uuidString.prefix(8)) row=\(index) offset=\(String(format: "%.1f", collectionView.contentOffset.y)) target=\(String(format: "%.1f", targetY ?? -1))", category: "Scroll")
         DispatchQueue.main.async { [weak self] in self?.onScrollTargetConsumed?() }
     }
 
