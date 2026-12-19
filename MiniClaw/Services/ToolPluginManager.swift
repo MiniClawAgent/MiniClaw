@@ -18,7 +18,9 @@ struct ToolDefinition: Codable {
     /// shell 命令模板：在会话沙箱 shell 中执行，参数 JSON 经 stdin 传入。
     /// POSIX sh 语法（BusyBox ash）；执行复用 shell_execute 同一运行时与安全面。
     var command: String = ""
-    /// 执行超时（秒），缺省 120（与工具调用铁律一致）。
+    /// 执行超时（秒），缺省 120（与工具默认超时一致）。[S132] 工具自带超时优先：
+    /// DeclarativeShellTool 将它接进 AgentTool.executionTimeout，引擎不再用默认 120 误杀；
+    /// 用户/开发者写插件时填这个字段即可（安装/启用即视为同意，无需逐次申请）。
     var timeout: Int = 120
     /// 执行后端："shell"（默认，声明式脚本）| "builtin"（内置 Swift 工具的插件化声明，
     /// Stage-6b 内置迁移用——包只做声明载体，schema/执行仍在 Swift 侧单一真相源）。
@@ -69,6 +71,13 @@ struct DeclarativeShellTool: AgentTool {
     var resumePolicy: ResumePolicy { .requiresUserConfirmation }
     let definition: ToolDefinition
     let currentSessionID: UUID?
+
+    /// [S132] 插件 JSON 的 `timeout` 就是工具自带超时。ShellRuntime 先按
+    /// definition.timeout 抛自己的超时结果；引擎再加 5s 看门狗等它先收尾，
+    /// 不再让默认 120 秒抢在工具自带超时之前误杀。
+    var executionTimeout: TimeInterval? {
+        max(1, TimeInterval(definition.timeout)) + ToolTimeout.watchdogGraceSeconds
+    }
 
     /// [2026-11-21 命名统一·下划线] 插件声明的名字可能是旧写法（连字符），
     /// 这里统一成规范名，保证「schema 里告诉模型的名字」==「注册表里的键」。

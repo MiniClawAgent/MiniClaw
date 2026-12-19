@@ -2361,7 +2361,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
             emitToolExecutionBegin(exec)
         }
 
-        // ── 带超时可取消的工具执行：默认单工具 120s，长时编排工具（dispatch_subagent）不限时 ──
+        // ── 带超时可取消的工具执行：工具覆写 executionTimeout 优先；没覆写用 ToolTimeout.defaultSeconds=120s ──
         // 工具与超时竞速 + 用户取消/暂停三方竞争，任一触发立即返回。
         // [Fix 2026-08-11 并发工具崩溃] execTask 按 callID 注册进 ToolTaskBag
         // （NSLock 保护），确保 pause/cancel 能取消真正的工作（枚举全部 in-flight）。

@@ -42,8 +42,9 @@ final class AskUserBroker: ObservableObject {
     private var slots: [String: Slot] = [:]
     private var sessionByCall: [String: UUID] = [:]
 
-    /// 默认等待时长：用户离开太久就别把引擎挂死了。
-    static let timeoutSeconds: TimeInterval = 5 * 60
+    /// ask_user 自带的等待时长（工具自带超时；用户开发/批准安装即同意）。
+    /// nonisolated 让 AgentTool.executionTimeout 能在非主线程上下文读取同一个值。
+    nonisolated static let timeoutSeconds: TimeInterval = 5 * 60
 
     func request(_ request: UserQuestionRequest, sessionID: UUID) async -> Outcome {
         let callId = request.callId

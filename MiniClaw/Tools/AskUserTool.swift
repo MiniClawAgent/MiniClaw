@@ -14,6 +14,13 @@ struct AskUserTool: AgentTool {
         self.currentSessionID = currentSessionID
     }
 
+    /// [S132] ask_user 自带 5 分钟等待（AskUserBroker.timeoutSeconds=300）。
+    /// 默认 120 秒不得打断它；引擎按 300 + 5s 看门狗等，正常超时仍由 Broker
+    /// 先给出 `.timedOut`（state=expired / no_answer），看门狗只防 Broker 异常。
+    var executionTimeout: TimeInterval? {
+        AskUserBroker.timeoutSeconds + ToolTimeout.watchdogGraceSeconds
+    }
+
     let schema = ToolSchema(
         type: "function",
         function: ToolSchema.FunctionDef(

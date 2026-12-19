@@ -1,5 +1,16 @@
 import Foundation
 
+/// [S132] 工具执行超时的公共口径（唐唐 2026-12-19 定）。
+/// 默认 120 秒；工具自带的超时（实现 `executionTimeout`）优先，不逐次向用户申请——
+/// 用户开发/批准安装该工具即视为同意它声明的时长。工具内部自有时限时，
+/// `executionTimeout` 返回“内部时限 + watchdogGraceSeconds”，让工具先给出语义化结果，
+/// 引擎只做最后看门狗；nil = 引擎不设外层超时（由工具自行治理）。
+enum ToolTimeout {
+    static let defaultSeconds: TimeInterval = 120
+    /// 仅作最外层看门狗余量，不是工具自己的超时值。
+    static let watchdogGraceSeconds: TimeInterval = 5
+}
+
 // MARK: - Tool Protocol
 
 /// 工具在「暂停后恢复 / 重试」场景下的幂等策略。
@@ -28,15 +39,17 @@ protocol AgentTool {
     /// MiniClaw 注入到模型参数中的本地活动描述字段。
     /// 远端协议工具可覆盖为不会与服务端 schema 冲突的保留名。
     var activityParameterName: String { get }
-    /// 单次执行超时（秒），nil = 不限时长。默认 120；长时编排工具（如 dispatch_subagent）
-    /// 覆盖为 nil——子代理整轮回复可达分钟级，120s 竞速会误杀正常任务。
+    /// 单次执行超时（秒）。**默认 120；工具实现此属性即按工具自带值执行**（不需要运行时申请/
+    /// 审批：用户开发或批准安装该工具即同意它声明的时长）。工具内部已有自己的超时流程时，
+    /// 此处返回「内部时限 + ToolTimeout.watchdogGraceSeconds」，让内部结果先返回、引擎只兜底；
+    /// nil = 引擎不设外层超时（由工具自行治理，例如 dispatch_subagent / shell_execute）。
     var executionTimeout: TimeInterval? { get }
 }
 
 extension AgentTool {
     var resumePolicy: ResumePolicy { .retryable }
     var activityParameterName: String { "activity" }
-    var executionTimeout: TimeInterval? { 120 }
+    var executionTimeout: TimeInterval? { ToolTimeout.defaultSeconds }
 }
 
 struct ToolSchema: Codable {
@@ -244,7 +257,7 @@ final class ToolRouter {
     /// 「工具存在但显式返回 nil」与「工具不存在」变成同一个 nil 后再被 `?? 120` 吞掉，
     /// 导致 `dispatch_subagent` 的「不限时」与 `shell_execute` 的 900s 全部失效。
     func executionTimeout(for name: String) -> TimeInterval? {
-        guard let tool = tools[Self.canonical(name)] else { return 120 }
+        guard let tool = tools[Self.canonical(name)] else { return ToolTimeout.defaultSeconds }
         return tool.executionTimeout
     }
 }
