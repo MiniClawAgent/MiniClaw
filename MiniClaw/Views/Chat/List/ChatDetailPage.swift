@@ -169,7 +169,7 @@ struct ChatLiveSheetView: View {
             // 静止时邻卡起点在屏幕外（18+390>402），拖动时才从屏幕外进入。
             let cardStep = cardWidth + 24
             ZStack {
-                Color.black.opacity(0.42).ignoresSafeArea()
+                Color.black.opacity(ChatGlass.scrimOpacity).ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { dismiss() }
                 VStack(spacing: 12) {
@@ -1071,7 +1071,7 @@ struct AskUserDialog: View {
             let cardWidth = max(0, geo.size.width - 36)
             let cardHeight = max(260, geo.size.height * 0.6)
             ZStack {
-                Color.black.opacity(0.42)
+                Color.black.opacity(ChatGlass.scrimOpacity)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     // 遮罩不关闭弹窗（仍需显式提交/跳过），但点击空白必须能收键盘。

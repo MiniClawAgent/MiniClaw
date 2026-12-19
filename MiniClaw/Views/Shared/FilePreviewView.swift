@@ -98,56 +98,51 @@ struct FilePreviewView: View {
         _modifiedAt = State(initialValue: date)
     }
 
+    private var isDarkMediaPreview: Bool { mediaType == .image || mediaType == .video }
+
     var body: some View {
-        ZStack {
-            // 图片/视频 = 微信式黑色 80% 透明背景;其余(文档/文本/office/音频)= 系统默认背景。
-            if mediaType == .image || mediaType == .video {
-                Color.black.opacity(0.8).ignoresSafeArea()
-            } else {
-                Color(.systemBackground).ignoresSafeArea()
+        // [S147] 顶栏用系统 NavigationStack + toolbar 的「分享 / 关闭」按钮（和会话页顶栏同一种
+        // 系统圆玻璃按钮），不再自绘 32pt 白底圆 + 蓝图标。标题留空，图片快捷预览不加文件名。
+        NavigationStack {
+            ZStack {
+                // 图片/视频 = 工具卡同款 42% 黑遮罩（ChatGlass.scrimOpacity 唯一来源）；
+                // 其余(文档/文本/office/音频)= 系统默认背景。
+                if isDarkMediaPreview {
+                    Color.black.opacity(ChatGlass.scrimOpacity).ignoresSafeArea()
+                } else {
+                    Color(.systemBackground).ignoresSafeArea()
+                }
+                Group {
+                    switch mediaType {
+                    case .image: imageViewer
+                    case .video: videoPlayer
+                    case .audio: audioPlayer
+                    case .pdf: pdfViewer
+                    case .code: textViewer
+                    default:
+                        // office / html / file（含压缩包、未知格式）→ 元信息卡片 + 分享
+                        fileInfoCard
+                    }
+                }
+                // 内容区强制占满并左上对齐：否则内容垂直居中。
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            Group {
-                switch mediaType {
-                case .image: imageViewer
-                case .video: videoPlayer
-                case .audio: audioPlayer
-                case .pdf: pdfViewer
-                case .code: textViewer
-                default:
-                    // office / html / file（含压缩包、未知格式）→ 元信息卡片 + 分享
-                    fileInfoCard
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { showShare = true } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                    }
                 }
             }
-            // 内容区强制占满并左上对齐：否则内容垂直居中。
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // 右上角:分享 + 关闭(样式参考会话页选项按钮)。
-            VStack {
-                HStack(spacing: 12) {
-                    Spacer()
-                    previewButton("square.and.arrow.up") { showShare = true }
-                    previewButton("xmark") { dismiss() }
-                }
-                Spacer()
-            }
-            .padding(.top, 12)
-            .padding(.trailing, 12)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarColorScheme(isDarkMediaPreview ? .dark : nil, for: .navigationBar)
         }
         .sheet(isPresented: $showShare) {
             ActivityView(items: [fileURL])
-        }
-    }
-
-    /// 右上角按钮:圆形 secondarySystemBackground 底 + primary 图标 32×32。
-    private func previewButton(_ systemName: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            ZStack {
-                Circle().fill(Color(.secondarySystemBackground))
-                Image(systemName: systemName)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
-            }
-            .frame(width: 32, height: 32)
-            .contentShape(Circle())
         }
     }
 
@@ -191,6 +186,7 @@ struct FilePreviewView: View {
     }
 
     /// 图片:原比例 + 双指捏合放大 + 双击恢复/放大 + 下滑关闭。
+    /// [S147] 两侧留 16pt（全局 horizontalInset 口径），不再贴屏幕边。
     private var imageViewer: some View {
         Group {
             if let image = UIImage(contentsOfFile: fileURL.path) {
@@ -206,12 +202,14 @@ struct FilePreviewView: View {
                 fileInfoCard
             }
         }
+        .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
     }
 
-    /// 视频:AVPlayer 播放器(背景由外层 80% 黑承载)。
+    /// 视频:AVPlayer 播放器（背景由外层统一遮罩承载；两侧同样留 16pt）。
     private var videoPlayer: some View {
         VideoPlayer(player: AVPlayer(url: fileURL))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
     }
 
     /// 音频：统一音频播放器（与会话消息内同一组件）。
