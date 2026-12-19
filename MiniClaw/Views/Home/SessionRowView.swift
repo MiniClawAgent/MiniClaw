@@ -264,9 +264,23 @@ struct SessionRowView: View {
             .content
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if let matched, !matched.isEmpty {
-            return matched
+            // [S125] 只显示整条消息开头时，命中词若在 200+ 字之后会被 lineLimit(1) 截掉 →
+            // 搜索结果看起来完全没有高亮。对齐到命中词附近的小片段，前后保留少量上下文。
+            return Self.snippet(around: highlight, in: matched)
         }
         return lastAssistantContent
+    }
+
+    /// 以命中词为中心取一段单行预览：前 6 个字符 + 命中词 + 后 60 字符（不足截断），
+    /// 两端加省略号。保证单行 `.lineLimit(1)` 下高亮一定在可见范围内。
+    private static func snippet(around keyword: String, in source: String) -> String {
+        let flat = source.replacingOccurrences(of: "\n", with: " ")
+        guard let range = flat.range(of: keyword, options: .caseInsensitive) else { return flat }
+        let start = flat.index(range.lowerBound, offsetBy: -6, limitedBy: flat.startIndex) ?? flat.startIndex
+        let end = flat.index(range.upperBound, offsetBy: 60, limitedBy: flat.endIndex) ?? flat.endIndex
+        return (start > flat.startIndex ? "…" : "")
+            + String(flat[start..<end])
+            + (end < flat.endIndex ? "…" : "")
     }
 
     /// 校验 SF Symbol 名称是否有效；无效（或 macOS 无 UIKit）时回退默认图标，避免渲染空白/崩溃。

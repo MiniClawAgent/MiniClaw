@@ -277,21 +277,22 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
             DispatchQueue.main.async { [weak self] in self?.onScrollTargetConsumed?() }
             return
         }
+        // [S125] 只在**可见正文行**里匹配搜索词。.indicators 行的 markdown 存的是
+        // 思考全文（隐藏，只给 live sheet 用）——若把 thinking 的命中当正文，就会滚到
+        // 深度思考胶囊行（10:04:52 FD36A5FF 的 sample 正是这样：thinking 里命中、但用户
+        // 看不到那段文字）。HomeView 搜的是 message.content，故正文行必须同口径。
+        let textCandidates = candidates.filter {
+            if case .assistantText = $0.element.kind { return true }
+            if case .userText = $0.element.kind { return true }
+            return false
+        }
         let query = pendingScrollQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         var matchedTextRow = false
-        var index = candidates[0].offset
+        var index = textCandidates.first?.offset ?? candidates[0].offset
         if !query.isEmpty,
-           let hit = candidates.first(where: { $0.element.markdown.localizedCaseInsensitiveContains(query) }) {
+           let hit = textCandidates.first(where: { $0.element.markdown.localizedCaseInsensitiveContains(query) }) {
             index = hit.offset
             matchedTextRow = true
-        } else {
-            // 没有搜索词（或旧调用）时取第一条正文行，而不是 assistant header；
-            // 无正文行再兜底到候选首行。header 会加 20~40pt，且长消息的正文可能远在下方。
-            if let textRow = candidates.first(where: {
-                if case .assistantText = $0.element.kind { return true }
-                if case .userText = $0.element.kind { return true }
-                return false
-            }) { index = textRow.offset }
         }
         pendingScrollTarget = nil
         pendingScrollQuery = nil
