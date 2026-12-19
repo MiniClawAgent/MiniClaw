@@ -1098,7 +1098,20 @@ struct AskUserDialog: View {
             if current.allowCustom ?? true {
                 TextField(String(localized: "ask_user_custom_placeholder"),
                           text: Binding(get: { custom[current.id] ?? "" },
-                                        set: { custom[current.id] = $0 }))
+                                        set: { newValue in
+                                            let hadText = !(custom[current.id] ?? "")
+                                                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                            let hasText = !newValue
+                                                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                            custom[current.id] = newValue
+                                            // [S130] 「也可以直接输入」= 输入自定义文本时，该题改为
+                                            // 纯自定义答案（selected=[]）；不再带着默认勾选的推荐项
+                                            // 一起提交，避免 AI 又去执行用户没选的选项。仅在
+                                            // 空→非空时清一次，用户之后主动点选项仍可组合。
+                                            if !hadText && hasText {
+                                                selected[current.id] = []
+                                            }
+                                        }))
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 13))
                     .focused($customFieldFocus, equals: current.id)
@@ -1208,13 +1221,17 @@ struct AskUserDialog: View {
     }
 
     private func toggle(_ label: String) {
-        if isMulti {
-            var set = selected[current.id] ?? []
-            if set.contains(label) { set.remove(label) } else { set.insert(label) }
-            selected[current.id] = set
+        var set = selected[current.id] ?? []
+        if set.contains(label) {
+            // [S130] 再点已选项 = 取消的选择（单选也要能取消），
+            // 这样只填写自定义文字时 selected 可以为空，不误带默认推荐项。
+            set.remove(label)
+        } else if isMulti {
+            set.insert(label)
         } else {
-            selected[current.id] = [label]
+            set = [label]
         }
+        selected[current.id] = set
     }
 
     /// 跳过当前题：清掉本题已选/已输入内容再前进；最后一题则提交全部已答内容。

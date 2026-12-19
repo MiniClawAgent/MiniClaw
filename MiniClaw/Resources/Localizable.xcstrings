@@ -4107,25 +4107,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\nAsk the user with `ask_user` only when the decision is genuinely theirs (which file, which option, what value) or when an ambiguity cannot be resolved by inspecting files, logs or the web.\nDo NOT ask for facts you can find yourself; do NOT ask for confirmation of ordinary steps.\nRules: at most 4 questions per call; at most 6 options each; put the recommended option first and append (Recommended) to its label; keep questions short and concrete.\nIf the user already said \"decide yourself / don't ask\", do not call it. A skipped answer means: continue with your best judgment and state the assumption in your reply.\nSubagents cannot ask the user; if a subagent needs a decision, it must report the question in its final result so the parent can ask."
+            "value" : "\nAsk the user with `ask_user` only when the decision is genuinely theirs (which file, which option, what value) or when an ambiguity cannot be resolved by inspecting files, logs or the web.\nDo NOT ask for facts you can find yourself; do NOT ask for confirmation of ordinary steps.\nRules: at most 4 questions per call; at most 6 options each; put the recommended option first and append (Recommended) to its label; keep questions short and concrete.\nIf the user already said \"decide yourself / don't ask\", do not call it. A skipped answer means: continue with your best judgment and state the assumption in your reply.\nSubagents cannot ask the user; if a subagent needs a decision, it must report the question in its final result so the parent can ask.\nAn answer with selected=[] and non-empty custom means the user answered ONLY with custom text: use custom and do not pick, execute, or assume any listed option."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\nユーザー自身の決定（どのファイル／どの案／どの値）や、ファイル・ログ・Web の調査では解消できない曖昧さがある場合にのみ `ask_user` を使います。\n自分で調べられる事実や、通常の手順の確認は質問しません。\n1 回につき最大 4 問、各問の選択肢は最大 6 個。推奨の選択肢を先頭に置き、ラベルに（推奨）と付けます。\n「自分で決めて」と言われた場合は呼び出しません。スキップされた場合は最善の判断で続行し、仮定を明記します。\n子エージェントはユーザーに質問できません。必要な決定は最終結果に含めて親に渡します。"
+            "value" : "\nユーザー自身の決定（どのファイル／どの案／どの値）や、ファイル・ログ・Web の調査では解消できない曖昧さがある場合にのみ `ask_user` を使います。\n自分で調べられる事実や、通常の手順の確認は質問しません。\n1 回につき最大 4 問、各問の選択肢は最大 6 個。推奨の選択肢を先頭に置き、ラベルに（推奨）と付けます。\n「自分で決めて」と言われた場合は呼び出しません。スキップされた場合は最善の判断で続行し、仮定を明記します。\n子エージェントはユーザーに質問できません。必要な決定は最終結果に含めて親に渡します。\nselected が空で custom が空でない場合、ユーザーはカスタム入力のみで回答しています。custom に従い、一覧の選択肢を選んだり実行したり仮定したりしないでください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\n사용자가 직접 결정해야 하는 일(어떤 파일/어떤 안/어떤 값)이나 파일·로그·웹으로 해소할 수 없는 모호함이 있을 때만 `ask_user` 를 사용합니다.\n스스로 확인할 수 있는 사실이나 일반적인 단계 확인은 묻지 않습니다.\n호출당 최대 4개 질문, 질문당 최대 6개 선택지. 추천 항목을 첫 번째에 두고 라벨에 (추천)을 붙입니다.\n\"알아서 결정해\"라고 했다면 호출하지 않습니다. 건너뛴 답은 최선의 판단으로 계속하고 가정을 밝힙니다.\n하위 에이전트는 사용자에게 질문할 수 없으며, 필요한 결정은 최종 결과에 담아 상위에 전달합니다."
+            "value" : "\n사용자가 직접 결정해야 하는 일(어떤 파일/어떤 안/어떤 값)이나 파일·로그·웹으로 해소할 수 없는 모호함이 있을 때만 `ask_user` 를 사용합니다.\n스스로 확인할 수 있는 사실이나 일반적인 단계 확인은 묻지 않습니다.\n호출당 최대 4개 질문, 질문당 최대 6개 선택지. 추천 항목을 첫 번째에 두고 라벨에 (추천)을 붙입니다.\n\"알아서 결정해\"라고 했다면 호출하지 않습니다. 건너뛴 답은 최선의 판단으로 계속하고 가정을 밝힙니다.\n하위 에이전트는 사용자에게 질문할 수 없으며, 필요한 결정은 최종 결과에 담아 상위에 전달합니다.\nselected가 비어 있고 custom이 비어 있지 않으면 사용자가 사용자 지정 입력만으로 답한 것입니다. custom을 따르고 나열된 선택지를 선택·실행하거나 가정하지 마세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\n只有在**决定权确实属于用户**（选哪个文件、哪个方案、填什么值），或歧义**无法通过查文件/日志/网页消除**时，才用 `ask_user` 提问。\n能自己查清的事实不要问；普通步骤不要问是否继续。\n纪律：一次最多 4 个问题、每题最多 6 个选项；推荐项放第一个并在标签里写（推荐）；问题要短、要具体。\n用户说过\"你自己决定/别问我\"时不要调用。用户跳过某题 = 按你最佳判断继续，并在回复里说明你的假设。\n子代理不能直接问用户；子代理需要决定时，必须把问题写进最终结果，由父级来问。"
+            "value" : "\n只有在**决定权确实属于用户**（选哪个文件、哪个方案、填什么值），或歧义**无法通过查文件/日志/网页消除**时，才用 `ask_user` 提问。\n能自己查清的事实不要问；普通步骤不要问是否继续。\n纪律：一次最多 4 个问题、每题最多 6 个选项；推荐项放第一个并在标签里写（推荐）；问题要短、要具体。\n用户说过\"你自己决定/别问我\"时不要调用。用户跳过某题 = 按你最佳判断继续，并在回复里说明你的假设。\n子代理不能直接问用户；子代理需要决定时，必须把问题写进最终结果，由父级来问。\n若某题 selected 为空且 custom 非空，表示用户只给了自定义回答：只按 custom 的内容执行，不要采用、执行或假设任何选项。"
           }
         }
       }
