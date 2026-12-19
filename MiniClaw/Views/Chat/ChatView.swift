@@ -7,6 +7,10 @@ struct ChatView: View {
     @ObservedObject var session: ChatSession
 
     @State private var inputText = ""
+    /// [S142] 草稿保存防抖任务（300ms）：每次输入取消上一任务，停笔才落盘。
+    @State private var draftSaveTask: Task<Void, Never>?
+    /// 本视图已经为哪个会话回填过草稿（防止 sheet/fullScreen 返回重跑 onAppear 覆盖输入）。
+    @State private var draftRestoredSessionID: UUID?
     /// 唯一焦点源：UIKit responder 跟随它，不再有两套焦点状态。
     @FocusState private var isInputFocused: Bool
     /// 每次发送 +1，驱动列表重建（不做隐式观察，数据流单向）。
@@ -195,6 +199,12 @@ struct ChatView: View {
             }
         }
         .onAppear {
+            // [S142] 第二档草稿持久化：为该会话首次出现时回填未发送草稿。
+            // 用 draftRestoredSessionID 防 sheet/fullScreen 返回重跑 onAppear 时把当前已改文本覆盖回旧草稿。
+            if draftRestoredSessionID != session.id {
+                draftRestoredSessionID = session.id
+                inputText = PendingMessageStore.shared.loadDraft(for: session.id) ?? ""
+            }
             BrowserEngineAdapter.shared.setSession(session.id)
             // [S121] 进会话：MCP 发现预热 + 无快照时估算上下文占用（选项菜单「上下文占用」数据源）。
             Task { await AgentRunService.shared.prepareContextOnSessionOpen(session) }
@@ -211,6 +221,8 @@ struct ChatView: View {
                 }
             }
         }
+        // [S142] 草稿防抖：只由用户文本变化触发；300ms 后落盘（空白即清空）。
+        .onChange(of: inputText) { newValue in scheduleDraftSave(newValue) }
         // [S118] 设置页改「显示思考过程」后，列表行投影必须重算（思考指示器行
         // 的显示/隐藏会改行数与高度→必须走同一 revision/rebuild 通道）。
         .onChange(of: settingsStore.settings.chat.showThinking) { _ in
@@ -532,6 +544,17 @@ struct ChatView: View {
         }
     }
 
+    /// [S142] 300ms 防抖后把未发送文本落进 PendingMessageStore（空白自动删 blob）。
+    private func scheduleDraftSave(_ text: String) {
+        draftSaveTask?.cancel()
+        let sid = session.id
+        draftSaveTask = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            PendingMessageStore.shared.saveDraft(text, for: sid)
+        }
+    }
+
     /// 发送的唯一分流：内置命令 → 技能剥离 → 普通文本，之后才进 ChatSendPipeline。
     private func send(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -573,6 +596,8 @@ struct ChatView: View {
             attachmentNotice = String(localized: "err_no_model_configured")
             return false
         }
+        // [S142] 真正消费（发送/入队）成功：草稿即刻清空，不等输入清空后的防抖。
+        PendingMessageStore.shared.clearDraft(for: session.id)
         if !outcome.droppedNames.isEmpty {
             attachmentNotice = String(format: String(localized: "attachments_modal_notice"),
                                       outcome.droppedNames.count)
