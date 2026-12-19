@@ -114,7 +114,10 @@ final class ChatScrollAuthority {
         return max(-insets.top, table.total + insets.bottom - cv.bounds.height)
     }
 
-    /// [S122] 搜索结果定位：把某一行（消息首行）滚到视口顶部（顶栏安全区之下）。
+    /// [S124] 当前实际生效的 top inset（只读，搜索定位日志/诊断用）。
+    var topInset: CGFloat { insets.top }
+
+    /// [S122] 搜索结果定位：把某一行（命中正文行）滚到视口顶部（顶栏安全区之下）。
     /// 与其他滚动一样，仍是本类唯一写 offset；调用方只给行下标。
     @discardableResult
     func scroll(toRowAt index: Int, animated: Bool) -> CGFloat? {

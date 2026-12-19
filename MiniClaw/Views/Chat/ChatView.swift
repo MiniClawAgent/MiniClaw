@@ -75,7 +75,11 @@ struct ChatView: View {
                                   bandHeight: bandHeight, viewport: viewport,
                                   experimentalInput: usesAttachmentPanelInput,
                                   scrollToMessageID: appState.scrollToMessageID,
-                                  onScrollTargetConsumed: { appState.scrollToMessageID = nil })
+                                  searchQuery: appState.scrollToSearchText,
+                                  onScrollTargetConsumed: {
+                                      appState.scrollToMessageID = nil
+                                      appState.scrollToSearchText = nil
+                                  })
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
                 // 会话切换必须重建控制器（其 session 是不可变的），否则标题切了列表还是旧会话。
@@ -752,7 +756,8 @@ struct SubagentChatView: View {
                     ChatListRepresentable(session: model.session, revision: model.revision,
                                           bandHeight: 0, viewport: viewport,
                                           experimentalInput: false,
-                                          scrollToMessageID: nil, onScrollTargetConsumed: {},
+                                          scrollToMessageID: nil, searchQuery: nil,
+                                          onScrollTargetConsumed: {},
                                           preserveScrollOnRevision: true, bindStream: false)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -837,6 +842,8 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
     let experimentalInput: Bool
     /// [S122] 首页搜索命中的消息 ID：首帧建表后滚到该消息；nil = 普通从底部进入。
     let scrollToMessageID: UUID?
+    /// [S124] 首页搜索词：在目标消息的若干行里优先选「正文包含搜索词」的那一行。
+    let searchQuery: String?
     /// 定位完成或目标不存在时回调（ChatView 清 AppState.scrollToMessageID，防复滚）。
     let onScrollTargetConsumed: () -> Void
     /// [S122] 被动 revision（子代理详情每批流式）用：贴底才跟随，上滑阅读时保锚点。
@@ -860,7 +867,7 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
         controller.onScrollTargetConsumed = { [weak coordinator = context.coordinator] in
             coordinator?.onScrollTargetConsumed?()
         }
-        controller.setScrollTarget(scrollToMessageID)
+        controller.setScrollTarget(scrollToMessageID, searchQuery: searchQuery)
         return controller
     }
 
@@ -871,7 +878,7 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
         controller.onScrollTargetConsumed = { [weak coordinator = context.coordinator] in
             coordinator?.onScrollTargetConsumed?()
         }
-        controller.setScrollTarget(scrollToMessageID)
+        controller.setScrollTarget(scrollToMessageID, searchQuery: searchQuery)
         guard revision != controller.lastRevision else { return }
         controller.lastRevision = revision
         if preserveScrollOnRevision {

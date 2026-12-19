@@ -541,6 +541,9 @@ final class AppState: ObservableObject {
     /// 搜索结果点击后，要求 ChatView 打开时滚动到的消息 ID（一次性，消费后清空）。
     /// 仅由首页搜索结果点击设置；普通进入会话时为 nil。
     @Published var scrollToMessageID: UUID?
+    /// [S124] 与 scrollToMessageID 同一次消费：首页搜索词，让列表定位到**包含搜索词的正文行**，
+    /// 而不是只定位到该消息的 assistant header（长消息可能正文在几千 pt 之后，看不到命中）。
+    @Published var scrollToSearchText: String?
 
     // MARK: - UI 状态
     @Published var showSettings: Bool = false

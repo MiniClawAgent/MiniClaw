@@ -27,6 +27,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private let bindStream: Bool
     /// [S122] 搜索结果点击带来的目标 messageID（等待表就绪后一次性滚动）。
     private var pendingScrollTarget: UUID?
+    /// [S124] 同一跳转的搜索词：优先定位到正文包含搜索词的行（否则 header 会把正文甩屏外）。
+    private var pendingScrollQuery: String?
     /// 滚动完成后通知 SwiftUI 清掉 AppState.scrollToMessageID（一次性消费）。
     var onScrollTargetConsumed: (() -> Void)?
 
@@ -258,21 +260,41 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
 
     /// [S122] 接收首页搜索结果的目标消息；表就绪后定位到该消息首行。
     /// 与旧实现同语义：点搜索结果是「用户开始浏览」，不能让初始 pinBottom 把它拽回底部。
-    func setScrollTarget(_ messageID: UUID?) {
+    func setScrollTarget(_ messageID: UUID?, searchQuery: String? = nil) {
         pendingScrollTarget = messageID
+        pendingScrollQuery = searchQuery
         attemptPendingScroll()
     }
 
     private func attemptPendingScroll() {
         guard let target = pendingScrollTarget else { return }
         guard let table, !table.rows.isEmpty, !collectionView.bounds.isEmpty else { return }
-        guard let index = table.rows.firstIndex(where: { $0.messageID == target }) else {
+        let candidates = table.rows.enumerated().filter { $0.element.messageID == target }
+        guard !candidates.isEmpty else {
             AppLogger.shared.warn("[Search] scrollToMessage miss id=\(target.uuidString.prefix(8)) rows=\(table.rows.count)", category: "Scroll")
             pendingScrollTarget = nil
+            pendingScrollQuery = nil
             DispatchQueue.main.async { [weak self] in self?.onScrollTargetConsumed?() }
             return
         }
+        let query = pendingScrollQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var matchedTextRow = false
+        var index = candidates[0].offset
+        if !query.isEmpty,
+           let hit = candidates.first(where: { $0.element.markdown.localizedCaseInsensitiveContains(query) }) {
+            index = hit.offset
+            matchedTextRow = true
+        } else {
+            // 没有搜索词（或旧调用）时取第一条正文行，而不是 assistant header；
+            // 无正文行再兜底到候选首行。header 会加 20~40pt，且长消息的正文可能远在下方。
+            if let textRow = candidates.first(where: {
+                if case .assistantText = $0.element.kind { return true }
+                if case .userText = $0.element.kind { return true }
+                return false
+            }) { index = textRow.offset }
+        }
         pendingScrollTarget = nil
+        pendingScrollQuery = nil
         collectionView.layoutIfNeeded()
         // [S123] 必须即时落位（animated:false）：搜索页收键盘在下一帧把 h840→874，
         // viewDidLayoutSubviews 的 wasPinned 取的是**画面当前 offset**；动画还没起步时
@@ -280,7 +302,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         // （09:54:46.322 定位 → .351 keyboard safeArea offset=1191 的日志实证）。
         // 非动画 setContentOffset 同步改立即值，下一帧 wasPinned=false 就不会被覆盖。
         let targetY = scroll?.scroll(toRowAt: index, animated: false)
-        AppLogger.shared.info("[Search] scrollToMessage id=\(target.uuidString.prefix(8)) row=\(index) offset=\(String(format: "%.1f", collectionView.contentOffset.y)) target=\(String(format: "%.1f", targetY ?? -1))", category: "Scroll")
+        AppLogger.shared.info("[Search] scrollToMessage id=\(target.uuidString.prefix(8)) row=\(index) matchText=\(matchedTextRow ? 1 : 0) offset=\(String(format: "%.1f", collectionView.contentOffset.y)) target=\(String(format: "%.1f", targetY ?? -1)) insetTop=\(String(format: "%.1f", scroll?.topInset ?? -1))", category: "Scroll")
         DispatchQueue.main.async { [weak self] in self?.onScrollTargetConsumed?() }
     }
 

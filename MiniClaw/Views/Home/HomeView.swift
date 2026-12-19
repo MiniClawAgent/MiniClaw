@@ -480,8 +480,11 @@ struct HomeView: View {
             if isSelectionMode {
                 toggleSelection(session)
             } else {
-                // 搜索结果点击：记录首个命中关键字的消息，供 ChatView 打开后滚动定位
-                appState.scrollToMessageID = firstMatchedMessageID(in: session)
+                // 搜索结果点击：记录首个命中关键字的消息 + 搜索词，供 ChatView 打开后
+                // 定位到该消息里**包含搜索词的正文行**（不是只滚到 assistant header）。
+                let matchedID = firstMatchedMessageID(in: session)
+                appState.scrollToMessageID = matchedID
+                appState.scrollToSearchText = matchedID == nil ? nil : searchText
                 appState.selectedSession = session
             }
         }
