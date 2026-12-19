@@ -29,6 +29,11 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     private var pendingScrollTarget: UUID?
     /// [S124] 同一跳转的搜索词：优先定位到正文包含搜索词的行（否则 header 会把正文甩屏外）。
     private var pendingScrollQuery: String?
+    /// [S127] 搜索定位成功时 +1。viewport.onChange 的 async applyInsets 若是在
+    /// 搜索定位**之前**捕获的 intent=pinBottom，会在定位之后把 offset 静默拉回底部
+    /// （10:16:47 日志：.327 Search→332.3，随后无 commit 日志，.466 Keyboard oldOffset 已 4038）。
+    /// 回调携带捕获时的 epoch；epoch 变了且 intent 是 pinBottom 时改用“当下”的 keepAnchor。
+    private var scrollEpoch: UInt64 = 0
     /// 滚动完成后通知 SwiftUI 清掉 AppState.scrollToMessageID（一次性消费）。
     var onScrollTargetConsumed: (() -> Void)?
 
@@ -151,11 +156,20 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
             // 的，延时到 async 再判 isPinnedToBottom 必然 false → keepAnchor，消息不跟随。
             // 在 onChange（barTop 已变、但 scroll 的 inset/offset 仍是旧状态）先拍意图。
             let intent = self.intentForInsetChange()
+            let capturedEpoch = self.scrollEpoch
             // 延后一拍：SwiftUI 调 safe area 时 viewDidLayoutSubviews 会先按新高度提交，
             // 这里再补同一目标不会重复动画。
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.applyInsets(intent)
+                if self.scrollEpoch != capturedEpoch, case .pinBottom = intent {
+                    // [S127] 捕获 pinBottom 后发生了搜索定位：不能把用户拉回底部。
+                    // 用此刻的 intent（当前在搜索命中处→keepAnchor）补 inset。
+                    let fresh = self.intentForInsetChange()
+                    AppLogger.shared.info("[Search] protectAfterJump stale=pinBottom → fresh=\(String(describing: fresh))", category: "Scroll")
+                    self.applyInsets(fresh)
+                } else {
+                    self.applyInsets(intent)
+                }
             }
         }
         // [S108] CADisplayLink tick 里同步应用（不在 layout 中，没有重入风险）：
@@ -320,6 +334,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         }
         let desiredInside = hitLineFound ? max(0, insideRowY - 12) : 0
         let targetY = scroll?.scroll(toRowAt: index, additionalOffset: desiredInside, animated: false)
+        scrollEpoch &+= 1
         AppLogger.shared.info("[Search] scrollToMessage id=\(target.uuidString.prefix(8)) row=\(index) matchText=\(matchedTextRow ? 1 : 0) hitLine=\(hitLineFound ? 1 : 0) insideY=\(String(format: "%.1f", desiredInside)) offset=\(String(format: "%.1f", collectionView.contentOffset.y)) target=\(String(format: "%.1f", targetY ?? -1)) insetTop=\(String(format: "%.1f", scroll?.topInset ?? -1))", category: "Scroll")
         DispatchQueue.main.async { [weak self] in self?.onScrollTargetConsumed?() }
     }
