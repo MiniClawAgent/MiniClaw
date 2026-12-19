@@ -94,6 +94,12 @@ final class ChatScrollAuthority {
         }
     }
 
+    /// [S144] 用户手指正在拖/减速中：流式帧与终态刷新都要先让位，不抢回底部。
+    var isUserInteracting: Bool {
+        guard let cv = collectionView else { return false }
+        return cv.isDragging || cv.isTracking
+    }
+
     /// 只读判定：当前是否贴在底部（贴底时流式跟随，否则保持锚点）。
     var isPinnedToBottom: Bool {
         guard let cv = collectionView, let table else { return true }

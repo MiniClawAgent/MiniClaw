@@ -70,7 +70,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         if bindStream {
             let binding = ChatStreamBinding(sessionID: session.id,
                                             onFrame: { [weak self] in self?.rebuildTail() },
-                                            onTerminal: { [weak self] in self?.rebuild(intent: .pinBottom) })
+                                            onTerminal: { [weak self] in self?.rebuildAtTerminal() })
             streamBinding = binding
             binding.start()
         }
@@ -242,6 +242,20 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         attemptPendingScroll()
     }
 
+    /// [S144] 终态刷新不能再无条件 pinBottom——回调每轮开始/结束/runtime 载入都会到。
+    /// 遵循「手势打断即停跟随」：用户已上滑阅读（或正拖着）时保留当前锚点；
+    /// 只有仍贴着底时才显式贴底（普通完成场景观感不变）。
+    private func rebuildAtTerminal() {
+        let following = (scroll?.isPinnedToBottom ?? true) && !(scroll?.isUserInteracting ?? false)
+        if following {
+            rebuild(intent: .pinBottom)
+        } else if let table, let scroll, let anchor = scroll.anchorRowID(in: table) {
+            rebuild(intent: .keepAnchor(rowID: anchor))
+        } else {
+            rebuild(intent: .none)
+        }
+    }
+
     /// 流式合批帧：只让 HeightAuthority 重算变化行，锚点/贴底意图交给唯一滚动权威。
     private func rebuildTail() {
         guard let old = table else {
@@ -251,7 +265,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         let runtime = AppState.shared?.chatRuntimes[session.id]
         let rows = RowProjection.rows(from: ChatSnapshot.sources(session: session, runtime: runtime), showThinking: SettingsStore.shared.settings.chat.showThinking)
         let anchorID = scroll?.anchorRowID(in: old)
-        let pinned = scroll?.isPinnedToBottom ?? true
+        // [S144] 用户正在拖动/已离开底部时不能 pin：手指拖动期间的新帧不再抢回底部。
+        let pinned = (scroll?.isPinnedToBottom ?? true) && !(scroll?.isUserInteracting ?? false)
         let newTable = HeightAuthority.patch(table: old, rows: rows, style: style,
                                              sessionID: session.id)
         table = newTable
