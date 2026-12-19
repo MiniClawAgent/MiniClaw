@@ -142,6 +142,7 @@ struct FilePreviewView: View {
             }
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbarColorScheme(isDarkMediaPreview ? .dark : nil, for: .navigationBar)
+            .modifier(NavigationContainerClearBackground())
         }
         .sheet(isPresented: $showShare) {
             ActivityView(items: [fileURL])
@@ -347,6 +348,38 @@ struct AudioPlayerView: View {
 }
 
 
+/// [S149] NavigationStack 的 UINavigationController 容器默认带不透明 systemBackground：
+/// 仅把 UIHostingController.view 设为 clear 还不够，0.42 罩层下面仍是白底 → 仍是一整块灰。
+/// iOS18+ 用 containerBackground(.clear, for:.navigation) 清掉导航容器底色；旧系统走
+/// 透明的 UIViewControllerRepresentable 兜底（清 UINavigationController.view.backgroundColor）。
+private struct NavigationContainerClearBackground: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.containerBackground(.clear, for: .navigation)
+                .background(NavigationControllerBackgroundClearer())
+        } else {
+            content.background(NavigationControllerBackgroundClearer())
+        }
+    }
+}
+
+private struct NavigationControllerBackgroundClearer: UIViewControllerRepresentable {
+    final class Controller: UIViewController {
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            var p = parent
+            while let current = p {
+                if let nav = current as? UINavigationController {
+                    nav.view.backgroundColor = .clear
+                }
+                p = current.parent
+            }
+        }
+    }
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+}
+
 // MARK: - [S148] 快捷预览的透明呈现
 
 /// FilePreviewView 的透明 overFullScreen 入口：与 ChatLiveSheetView 同一呈现口径，
@@ -364,6 +397,7 @@ enum FilePreviewPresenter {
         root.onClose = onDismiss
         let preview = UIHostingController(rootView: root)
         preview.view.backgroundColor = .clear
+        preview.view.isOpaque = false
         preview.modalPresentationStyle = .overFullScreen
         preview.modalTransitionStyle = .crossDissolve
         host.present(preview, animated: true)
