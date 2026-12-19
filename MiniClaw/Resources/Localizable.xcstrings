@@ -34613,25 +34613,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage MiniClaw plugins: list installed plugins, install a .mpk package you have packed (path under /var/MiniClaw/...), enable or disable a plugin by id or name."
+            "value" : "Manage MiniClaw plugins: list installed plugins, install a .mpk package you have packed (path under /var/MiniClaw/...), enable or disable a plugin by id or name. Tool plugins may declare their own tool timeout in tools/<name>.json with \"timeout\" (seconds; default 120). A declared value is honored without any separate request."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MiniClaw プラグインの管理：インストール済みプラグインの一覧、パッケージ済み .mpk（/var/MiniClaw/... 配下）のインストール、id または名前による有効化/無効化。"
+            "value" : "MiniClaw プラグインの管理：インストール済みプラグインの一覧、パッケージ済み .mpk（/var/MiniClaw/... 配下）のインストール、id または名前による有効化/無効化。 ツールプラグインは tools/<name>.json の \"timeout\"（秒、既定 120）で独自のタイムアウトを宣言できます。宣言した値は追加の申請なしでそのまま使われます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MiniClaw 플러그인 관리: 설치된 플러그인 목록, 패키징한 .mpk(/var/MiniClaw/... 하위) 설치, id 또는 이름으로 활성화/비활성화."
+            "value" : "MiniClaw 플러그인 관리: 설치된 플러그인 목록, 패키징한 .mpk(/var/MiniClaw/... 하위) 설치, id 또는 이름으로 활성화/비활성화. 도구 플러그인은 tools/<name>.json의 \"timeout\"(초, 기본값 120)으로 자체 타임아웃을 선언할 수 있습니다. 선언한 값은 별도 신청 없이 그대로 적용됩니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "管理 MiniClaw 插件：列出已安装插件、安装你打包好的 .mpk 插件包（路径在 /var/MiniClaw/... 下）、按 id 或名称启用/停用插件。"
+            "value" : "管理 MiniClaw 插件：列出已安装插件、安装你打包好的 .mpk 插件包（路径在 /var/MiniClaw/... 下）、按 id 或名称启用/停用插件。 工具插件可在 tools/<name>.json 中用 \"timeout\" 声明自带超时（秒；缺省 120）；写了就按该值执行，无需另行申请。"
           }
         }
       }
