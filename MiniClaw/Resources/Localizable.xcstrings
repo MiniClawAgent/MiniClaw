@@ -12094,6 +12094,35 @@
         }
       }
     },
+    "context_message_overhead" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message structure overhead"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージ構造のオーバーヘッド"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지 구조 오버헤드"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息结构开销"
+          }
+        }
+      }
+    },
     "context_usage_label" : {
       "extractionState" : "manual",
       "localizations" : {

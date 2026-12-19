@@ -935,8 +935,11 @@ extension AgentRunService {
                                                  responseMessageID: UUID()).messages)
         let schemas = router.allSchemas()
         let breakdown = await Task.detached(priority: .userInitiated) {
+            // 进入空闲会话只是按历史估「下轮上下文」：没有本轮新输入，
+            // 不能把历史里最后一条旧 user 消息标成「本轮输入」（S138）。
             ContextUsageEstimator.breakdown(messages: messages,
-                                            tools: schemas.isEmpty ? nil : schemas)
+                                            tools: schemas.isEmpty ? nil : schemas,
+                                            hasCurrentUserTurn: false)
         }.value
         guard !Task.isCancelled,
               AppState.shared?.chatRuntimes[session.id] == nil,

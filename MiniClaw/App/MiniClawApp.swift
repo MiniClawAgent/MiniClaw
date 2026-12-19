@@ -12,6 +12,8 @@ struct MiniClawApp: App {
         // 早期置位 AppState.shared，缩短 AppIntent（Siri/快捷指令）在冷启动后
         // 立刻派发任务时的竞态窗口（原先只在 WindowGroup 的 .task 里置位）。
         AppState.shared = appState
+        // [S138] 一次性修复旧版把 iterations 当步数累加导致的 1889步等膨胀数据。
+        TokenUsageTracker.repairInflatedAgentLoopCountsIfNeeded()
         // [S119] S118 的 UA 迁移原来只在 MiniClawTabPool.init 里跑（懒加载，没开浏览器
         // 就不执行）→ 刚装完拉设置看到 uaMode 还是旧 mobile 且迁移标记不存在。
         // 提到 App 启动第一件事：在用户打开通用设置/创建浏览器池之前，把旧实际 UA

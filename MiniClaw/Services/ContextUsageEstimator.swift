@@ -173,7 +173,8 @@ enum ContextUsageEstimator {
     }
 
     /// 估算一次完整请求的上下文占用（这就是真正发给模型的那一份）。
-    static func breakdown(messages: [ChatCompletionMessage], tools: [ToolSchema]?) -> ContextUsageBreakdown {
+    static func breakdown(messages: [ChatCompletionMessage], tools: [ToolSchema]?,
+                          hasCurrentUserTurn: Bool = true) -> ContextUsageBreakdown {
         var result = ContextUsageBreakdown()
         result.tools = estimate(tools: tools)
         result.overhead = messages.count * perMessageOverhead
@@ -185,7 +186,7 @@ enum ContextUsageEstimator {
             result.media += media
             if message.role == "system" || message.role == "developer" {
                 result.system += text
-            } else if index == lastUserIndex {
+            } else if hasCurrentUserTurn && index == lastUserIndex {
                 result.current += text
             } else {
                 result.history += text

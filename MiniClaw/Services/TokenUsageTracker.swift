@@ -105,6 +105,29 @@ enum TokenUsageTracker {
         }
     }
 
+    /// [S138] 修复历史 step 膨胀数据（旧代码每调用一次都累加 iterations=1,2,3…，把 108 次调用记成 1889步）。
+    /// 旧值无法精确回算；ttftSteps 是当时实际收到有效计时样本的调用数，用作一次性重建的最接近上界。
+    /// 迁移只做一次：以后不带计时样本的调用 agentLoops+1 / ttftSteps 不增，不能再拿这个不等式重算。
+    static func repairInflatedAgentLoopCountsIfNeeded() {
+        let flag = "miniclaw.tokenUsage.agentLoopsRepair.v1"
+        guard !UserDefaults.standard.bool(forKey: flag) else { return }
+        defer { UserDefaults.standard.set(true, forKey: flag) }
+        guard let original = SettingsStore.shared.settings.sessionTokenUsage, !original.isEmpty else { return }
+        var repairs: [(id: String, data: SessionTokenUsageData)] = []
+        for (id, value) in original where value.agentLoops > value.ttftSteps {
+            var fixed = value
+            fixed.agentLoops = value.ttftSteps
+            repairs.append((id, fixed))
+        }
+        guard !repairs.isEmpty else { return }
+        var map = original
+        for (id, fixed) in repairs { map[id] = fixed }
+        SettingsStore.shared.settings.sessionTokenUsage = map
+        SettingsStore.shared.save()
+        AppLogger.shared.info("[TokenUsage] repaired inflated agentLoops on \(repairs.count) sessions via ttftSteps",
+                              category: "Cache", subsystem: "Context")
+    }
+
     /// 读取指定会话的累计用量（无记录时返回 nil）。
     static func sessionUsage(_ id: UUID) -> SessionTokenUsageData? {
         SettingsStore.shared.settings.sessionTokenUsage?[id.uuidString]

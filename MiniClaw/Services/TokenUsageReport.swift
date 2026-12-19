@@ -14,7 +14,8 @@ struct TokenUsageReport {
     let ttftMs: Double?
     /// [2026-09-15 DSH 对齐] 本步解码窗口（首个生成 token → 该步完成，毫秒）；无样本为 nil。
     let decodeMs: Double?
-    /// Agent 循环总次数（本轮 run 内的模型调用轮次）。
+    /// [S138] 本次调用对会话「步」的贡献：每发生一次模型调用=1（会话级累加）。
+    /// 不是当前 run 的迭代序号——旧代码传 iterations 会平方级膨胀实际步数。
     let agentLoops: Int
 }
 

@@ -284,9 +284,16 @@ struct SessionTokenUsageView: View {
             UsageRow(label: String(localized: "system_prompt"), value: compact(s.breakdown.system), color: .purple)
             UsageRow(label: String(localized: "tool_definitions"), value: compact(s.breakdown.tools), color: .indigo)
             UsageRow(label: String(localized: "history_chats"), value: compact(s.breakdown.history), color: .blue)
-            UsageRow(label: String(localized: "this_turn_input"), value: compact(s.breakdown.current), color: .teal)
+            if s.breakdown.current > 0 {
+                UsageRow(label: String(localized: "this_turn_input"), value: compact(s.breakdown.current), color: .teal)
+            }
             if s.breakdown.media > 0 {
                 UsageRow(label: String(localized: "images_attachments"), value: compact(s.breakdown.media), color: .pink)
+            }
+            if s.breakdown.overhead > 0 {
+                // [S138] total = system+tools+history+current+media+overhead；此前漏掉 overhead
+                // 这一行导致明细相加比「当前占用」少 20 等数值。
+                UsageRow(label: String(localized: "context_message_overhead"), value: compact(s.breakdown.overhead), color: .gray)
             }
             if !s.isUnlimited {
                 UsageRow(label: String(localized: "remaining"), value: compact(max(0, s.window - s.tokens)), color: .gray)

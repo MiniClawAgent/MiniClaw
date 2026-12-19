@@ -1629,7 +1629,9 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
             cachedWrite: cachedWrite,
             ttftMs: ttftMs,
             decodeMs: decodeMs,
-            agentLoops: iterations
+            // [S138] 这里必须是「本次调用的步数贡献=1」。TokenUsageTracker.applySession 是累加语义；
+            // 旧代码传 iterations（1,2,3…），会话步数被累加成 1+2+…，打招呼会话实为108次调用却显示1889步。
+            agentLoops: 1
         )
         // [2026-11-27 步数归因] 一次 run 的完整账：模型调用次数、工具次数、最大并发批。
         // 「步 = 模型调用」这条口径下，判断浪费只需看两个比值：
