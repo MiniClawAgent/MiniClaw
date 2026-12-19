@@ -21,10 +21,12 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
         linkTextAttributes = [.foregroundColor: UIColor.clear, .underlineStyle: 0]
         textContainerInset = UIEdgeInsets(top: ChatLayoutMetrics.textVerticalInset,
                                           left: 0, bottom: ChatLayoutMetrics.textVerticalInset, right: 0)
-        if let container = textContainer {
-            container.lineFragmentPadding = 0
-            container.lineBreakMode = .byWordWrapping
-        }
+        // [S137] 这里以前写 `if let container = textContainer`，拿到的是本 init 的入参（nil），
+        // 不是 self.textContainer → lineFragmentPadding 从未设为 0，UITextView 默认 5pt 内边距
+        // 让选区整体右偏、每行少 10pt 换行早，选区自然对不上绘制的字。必须改 self 的容器。
+        let container = self.textContainer
+        container.lineFragmentPadding = 0
+        container.lineBreakMode = .byWordWrapping
         layoutManager.allowsNonContiguousLayout = false
         delegate = self
     }
@@ -32,7 +34,10 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     /// 用同一份 attributedString，仅把前景改透明，避免画两遍字。
-    func install(attributed: NSAttributedString) {
+    /// [S137] containerWidth 必须与 TextKitLayout 排版时的容器宽一致：附件透明占位的
+    /// attachmentBounds 会按 proposedLineFragment.width 算尺寸，不能拿 install 当下的旧
+    /// bounds（首次为 0 / 复用为上一行宽度），否则块级内容后面的行列也对不齐。
+    func install(attributed: NSAttributedString, containerWidth: CGFloat) {
         let copy = NSMutableAttributedString(attributedString: attributed)
         let range = NSRange(location: 0, length: copy.length)
         copy.addAttribute(.foregroundColor, value: UIColor.clear, range: range)
@@ -50,7 +55,7 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
             if let block = original as? ChatBlockAttachment {
                 blank.bounds = block.attachmentBounds(
                     for: nil,
-                    proposedLineFragment: CGRect(x: 0, y: 0, width: bounds.width, height: 0),
+                    proposedLineFragment: CGRect(x: 0, y: 0, width: containerWidth, height: 0),
                     glyphPosition: .zero, characterIndex: 0)
             } else {
                 blank.bounds = original.bounds

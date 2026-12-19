@@ -62,7 +62,7 @@ final class ChatRowCell: UICollectionViewCell {
         tap.isEnabled = !selectable
         selectionHost.isHidden = !selectable
         if selectable, let attributed = layout?.attributedString {
-            selectionHost.install(attributed: attributed)
+            selectionHost.install(attributed: attributed, containerWidth: layout?.containerWidth ?? bounds.width)
         }
         attachmentPresenter.sync(host: attachmentHost, layout: layout, rect: contentView.bounds)
         setNeedsLayout()

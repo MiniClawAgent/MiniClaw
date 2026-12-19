@@ -28,6 +28,8 @@ final class TextKitLayout {
     let height: CGFloat
     /// 这次排版实际用到的文本宽度（用户气泡按它收窄，不另做测量）。
     let usedWidth: CGFloat
+    /// [S137] 建排版时的 NSTextContainer 宽；选中宿主复制同一排版时附件占位也读这份。
+    let containerWidth: CGFloat
 
     private let storage: NSTextStorage
     private let manager: ChatTextLayoutManager
@@ -75,6 +77,7 @@ final class TextKitLayout {
         self.storage = storage
         self.manager = manager
         self.container = container
+        self.containerWidth = width
         self.usedWidth = ceil(used.width)
         self.height = ceil(used.height) + 2 * ChatLayoutMetrics.textVerticalInset
     }
