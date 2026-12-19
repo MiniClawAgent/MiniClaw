@@ -46,6 +46,8 @@ struct ChatView: View {
     /// [S122] 标题栏点按入口：会话标题 → 灵魂设置；模型名 → 模型管理（GroupsSettingsView）。
     @State private var showSoulSettings = false
     @State private var showModelManagement = false
+    /// [S143] 未配置服务商密钥时的输入栏上方引导条 → 打开服务商设置。
+    @State private var showProviderSettings = false
     /// [S103] 开发者选项开关：新「双行输入 + 附件面板」实验输入形态。
     /// 默认 false → 保持 S94 的正常单行输入 + 外置「+」小菜单；只有开发者选项里打开才走新路径。
     @AppStorage("dev.attachmentPanelInput") private var usesAttachmentPanelInput = false
@@ -67,6 +69,7 @@ struct ChatView: View {
         let accessoryCount = visibleQueueRows
             + (attachmentNotice == nil ? 0 : 1)
             + (subagentAvatars.isEmpty ? 0 : 1)   // [S122] 子代理悬浮条与排队行同高（36pt）
+            + (appState.hasAnyConfiguredProvider ? 0 : 1)   // [S143] 添加密钥引导条，同 queueRowHeight
         return CGFloat(accessoryCount)
             * (ChatLayoutMetrics.queueRowHeight + ChatLayoutMetrics.queueRowSpacing)
     }
@@ -92,6 +95,9 @@ struct ChatView: View {
         .overlay(alignment: .bottom) {
             // 输入栏外层不加任何背景：底部安全区由列表与背景层穿透。
             VStack(spacing: ChatLayoutMetrics.queueRowSpacing) {
+                if !appState.hasAnyConfiguredProvider {
+                    ChatProviderKeyBanner { openProviderSettings() }
+                }
                 if let attachmentNotice {
                     ChatAttachmentNotice(text: attachmentNotice) { self.attachmentNotice = nil }
                 }
@@ -171,6 +177,15 @@ struct ChatView: View {
             ToolbarItem(placement: .navigationBarTrailing) { sessionMenu }
         }
         .sheet(isPresented: $showTokenUsage) { SessionTokenUsageView(session: session) }
+        // [S143] 添加密钥横幅 → 与设置页同一套 ProviderSettingsView（不另造选择界面）。
+        .sheet(isPresented: $showProviderSettings) {
+            NavigationStack {
+                ProviderSettingsView()
+                    .navigationTitle(String(localized: "providers"))
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $showBrowser, onDismiss: { browserStartURL = nil }) {
             BrowserView(startURL: browserStartURL).presentationDetents([.large])
         }
@@ -608,6 +623,13 @@ struct ChatView: View {
         return true
     }
 
+    /// [S143] 点添加密钥横幅：照旧打开服务商页并申请网络/本地网络权限（拒绝不闪退）。
+    private func openProviderSettings() {
+        showProviderSettings = true
+        PermissionManager.shared.requestNetworkAccess()
+        PermissionManager.shared.requestLocalNetwork()
+    }
+
     // MARK: - 运行控制（S61 第一档7）：停止 / 软暂停 / 恢复
 
     private func pauseGeneration() { AgentRunService.shared.pauseGeneration(session: session) }
@@ -930,5 +952,38 @@ private struct IgnoreKeyboardSafeAreaForAttachmentPanel: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+
+/// [S143] 「添加密钥」引导条：复用排队行的固定行高 + 磨砂底 + 12pt 圆角，橙色虚线边（旧版样式）。
+/// 未配置任意服务商密钥时在输入栏上方出现；点击由 ChatView 打开 ProviderSettingsView。
+private struct ChatProviderKeyBanner: View {
+    let onTap: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "key.fill")
+                .font(.system(size: 15))
+                .foregroundStyle(.orange)
+            Text(String(localized: "add_api_key"))
+                .font(.system(size: 14))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: ChatLayoutMetrics.queueRowHeight)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color.orange.opacity(0.5),
+                              style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture(perform: onTap)
     }
 }

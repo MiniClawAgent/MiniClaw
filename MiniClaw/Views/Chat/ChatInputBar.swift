@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 /// 输入栏：一块玻璃胶囊，形态参考液态玻璃风格；只负责取文字、展示附件缩略图、触发命令面板。
 /// 聚焦（或下方附件面板打开）时变两行：第一行输入内容，第二行附件按钮 + 发送键。
@@ -24,8 +25,11 @@ struct ChatInputBar: View {
     let onToggleAttachmentPanel: () -> Void
     /// 返回 true 才清空输入框：发送失败时文字必须留着。
     let onSend: (String) -> Bool
-    /// 当前活跃回复的 runtime；nil = 空闲。主按钮四态的唯一事实源。
+    /// 当前活跃回复的 runtime；nil = 空闲。主按钮四态 + 占位文案的唯一事实源。
     let runtime: ChatSessionRuntime?
+    /// [S143] 占位文案的显示镜像：runtime 是可选（不能直接 @ObservedObject），
+    /// 由 runtime.objectWillChange 触发更新，避免整个 TextField 换分支丢焦点。
+    @State private var inputPlaceholder: String = String(localized: "type_a_message")
     let onPause: () -> Void
     let onResume: () -> Void
     let onStop: () -> Void
@@ -65,6 +69,13 @@ struct ChatInputBar: View {
             ChatBarAnchorProbe(viewport: viewport)
         }
         .onPreferenceChange(ChatPillHeightKey.self) { pillHeight = $0 }
+        .onAppear { refreshInputPlaceholder() }
+        .onChange(of: runtime?.phase) { _ in refreshInputPlaceholder() }
+        .onReceive(runtime?.objectWillChange.eraseToAnyPublisher()
+                   ?? Empty<Void, Never>().eraseToAnyPublisher()) { _ in
+            // ObservableObject.objectWillChange 在 @Published 写入前同步发出，下一轮再读才是新 phase。
+            DispatchQueue.main.async { refreshInputPlaceholder() }
+        }
     }
 
     private struct ChatPillHeightKey: PreferenceKey {
@@ -155,13 +166,32 @@ struct ChatInputBar: View {
         // 开：单行+发送键；关：多行等宽 1...6 行+回车换行（与旧版 ChatInputBar 语义一致）。
         // 外接键盘与软键盘的 return 都走 onSubmit，因此两种情况都能覆盖。
         let enterToSend = settingsStore.settings.chat.enterToSend
-        return TextField(String(localized: "type_a_message"), text: $text,
+        return TextField(inputPlaceholder, text: $text,
                          axis: enterToSend ? .horizontal : .vertical)
             .font(.body)
             .lineLimit(enterToSend ? 1...1 : 1...6)
             .submitLabel(enterToSend ? .send : .return)
             .focused(focus)
             .onSubmit { if enterToSend { send() } }
+    }
+
+    /// [S143] 占位文案随对话状态变化（恢复旧版语义）：
+    /// 回复中=可继续输入进队列；已暂停=输入并发送以加入队列；空闲=普通提示。
+    private var messageFieldPlaceholder: String {
+        if let runtime {
+            if runtime.isPaused {
+                return String(localized: "paused_type_a_message_and_tap_send_to_join_the_queue")
+            }
+            if runtime.isResponding {
+                return String(localized: "the_agent_is_replying_you_can_keep_typing_to_queue_more_messages")
+            }
+        }
+        return String(localized: "type_a_message")
+    }
+
+    private func refreshInputPlaceholder() {
+        let next = messageFieldPlaceholder
+        if inputPlaceholder != next { inputPlaceholder = next }
     }
 
     /// 第二行的附件按钮：不做外置圆按钮，直接放进输入框；面板打开时变 x（再点回键盘）。
