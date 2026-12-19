@@ -269,14 +269,14 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         guard let index = table.rows.firstIndex(where: { $0.messageID == target }) else {
             AppLogger.shared.warn("[Search] scrollToMessage miss id=\(target.uuidString.prefix(8)) rows=\(table.rows.count)", category: "Scroll")
             pendingScrollTarget = nil
-            onScrollTargetConsumed?()
+            DispatchQueue.main.async { [weak self] in self?.onScrollTargetConsumed?() }
             return
         }
         pendingScrollTarget = nil
         collectionView.layoutIfNeeded()
         scroll?.scroll(toRowAt: index, animated: true)
         AppLogger.shared.info("[Search] scrollToMessage id=\(target.uuidString.prefix(8)) row=\(index) offset=\(String(format: "%.1f", collectionView.contentOffset.y))", category: "Scroll")
-        onScrollTargetConsumed?()
+        DispatchQueue.main.async { [weak self] in self?.onScrollTargetConsumed?() }
     }
 
     private func currentInsets() -> ChatScrollAuthority.Insets {

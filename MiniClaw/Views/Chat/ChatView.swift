@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 struct ChatView: View {
     /// [S121] 观察 session：modelName 等变化时才能触发上下文估算刷新。
@@ -685,6 +686,9 @@ private final class SubagentDetailModel: ObservableObject {
     let conversation: SubagentConversation
     let session: ChatSession
     @Published private(set) var revision = 0
+    /// SubagentStore 的流式提交是直接改 SubagentMsg 的 @Published 字段，不会发
+    /// conversation.objectWillChange（messages 数组本身没换）。必须逐个消息订阅，否则详情不刷新。
+    private var messageObservers: [ObjectIdentifier: AnyCancellable] = [:]
 
     init(conversation: SubagentConversation, sessionID: UUID) {
         self.conversation = conversation
@@ -703,6 +707,14 @@ private final class SubagentDetailModel: ObservableObject {
                 c.wasInterrupted = m.wasInterrupted
             }
             return c
+        }
+        for m in conversation.messages {
+            let key = ObjectIdentifier(m)
+            if messageObservers[key] == nil {
+                messageObservers[key] = m.objectWillChange
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] _ in self?.sync() }
+            }
         }
         revision &+= 1
     }
