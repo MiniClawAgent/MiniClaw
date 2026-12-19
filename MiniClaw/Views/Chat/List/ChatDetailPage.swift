@@ -663,6 +663,9 @@ private struct ToolLivePageView: View {
             imagePayload(path: path)
         case .memoryTool:
             memoryPayload()
+        case .question:
+            // [S120] ask_user 在 live sheet 里只展示「问题 → 回答」摘要，不摊原始 JSON。
+            AskUserSummaryView(detail: detail)
         case .subagentTool(let action):
             if !action.isEmpty { section("Subagent", action, mono: false) }
             section(String(localized: "tool_detail_result"), outputText, mono: false)
@@ -976,5 +979,412 @@ private struct LiveImageFrame: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
+    }
+}
+
+
+// MARK: - [S120] ask_user 授权式弹窗（待答）+ 工具详情摘要（历史/完成）
+
+/// AI 提问的授权式弹窗：不占会话流，居中盖在会话页上。
+/// - 一次一题、右上角进度；单选/多选；可自由输入；可「跳过」当前题；
+/// - 点遮罩不关闭，必须显式提交或跳过；5 分钟不答由 AskUserBroker 超时按跳过处理；
+/// - 所有答案都经 AskUserBroker.submit 回填给挂起的 ask_user 工具（之前这里没有调用方）。
+struct AskUserDialog: View {
+    @ObservedObject private var broker = AskUserBroker.shared
+    let callId: String
+    let request: UserQuestionRequest
+
+    @State private var index = 0
+    @State private var selected: [String: Set<String>] = [:]
+    @State private var custom: [String: String] = [:]
+
+    private var total: Int { max(1, request.questions.count) }
+    private var current: UserQuestion { request.questions[min(index, total - 1)] }
+    private var isLast: Bool { index >= total - 1 }
+    private var isMulti: Bool { current.multiSelect ?? false }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.28)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { }  // 遮罩不关闭：只能提交 / 跳过
+
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                questionBlock
+                footer
+            }
+            .padding(18)
+            .frame(maxWidth: 420)
+            .background(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(.regularMaterial)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
+            .padding(.horizontal, 24)
+        }
+        .onAppear {
+            applyDefaults()
+            AppLogger.shared.info("[AskUser] dialog shown call=\(callId.suffix(12)) q=\(request.questions.count)", category: "AskUser")
+        }
+        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ask_user_dialog")
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "questionmark.bubble.fill")
+                .font(.system(size: 15))
+                .foregroundStyle(Color.accentColor)
+            Text(current.header?.isEmpty == false ? current.header! : String(localized: "ask_user_title"))
+                .font(.system(size: 15, weight: .semibold))
+            Spacer()
+            Text("\(index + 1) / \(total)")
+                .font(.system(size: 12, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var questionBlock: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(current.question)
+                    .font(.system(size: 15, weight: .medium))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let detail = current.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let options = current.options, !options.isEmpty {
+                    VStack(spacing: 6) {
+                        ForEach(options) { option in
+                            optionRow(option)
+                        }
+                    }
+                }
+
+                if current.allowCustom ?? true {
+                    TextField(String(localized: "ask_user_custom_placeholder"),
+                              text: Binding(get: { custom[current.id] ?? "" },
+                                            set: { custom[current.id] = $0 }))
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 13))
+                }
+            }
+        }
+        .frame(maxHeight: 360)
+    }
+
+    private func optionRow(_ option: UserQuestionOption) -> some View {
+        let isOn = selected[current.id]?.contains(option.label) ?? false
+        let symbol: String
+        if isMulti {
+            symbol = isOn ? "checkmark.square.fill" : "square"
+        } else {
+            symbol = isOn ? "largecircle.fill.circle" : "circle"
+        }
+        return Button {
+            toggle(option.label)
+        } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 14))
+                    .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.label)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.primary)
+                    if let d = option.description, !d.isEmpty {
+                        Text(d)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 7)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isOn ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(String(localized: "ask_user_timeout_hint"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(remainingText(now: context.date))
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            HStack {
+                Button(String(localized: "ask_user_skip")) { skipCurrent() }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 14))
+                Spacer()
+                Button(isLast ? String(localized: "ask_user_submit")
+                              : String(localized: "ask_user_next")) { advance() }
+                    .buttonStyle(.borderedProminent)
+                    .font(.system(size: 14, weight: .semibold))
+                    .disabled(!hasAnswer)
+            }
+        }
+    }
+
+    private var hasAnswer: Bool {
+        !(selected[current.id] ?? []).isEmpty
+            || !(custom[current.id] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private func remainingText(now: Date) -> String {
+        let deadline = request.createdAt.addingTimeInterval(AskUserBroker.timeoutSeconds)
+        let remain = max(0, Int(deadline.timeIntervalSince(now).rounded(.up)))
+        return String(format: "%d:%02d", remain / 60, remain % 60)
+    }
+
+    private func applyDefaults() {
+        guard selected.isEmpty else { return }
+        for q in request.questions {
+            guard let options = q.options else { continue }
+            let recommended = options.filter {
+                $0.label.contains("推荐") || $0.label.lowercased().contains("recommended")
+            }
+            if q.multiSelect ?? false {
+                if !recommended.isEmpty { selected[q.id] = Set(recommended.map(\.label)) }
+            } else if let first = recommended.first {
+                selected[q.id] = [first.label]
+            }
+        }
+    }
+
+    private func toggle(_ label: String) {
+        if isMulti {
+            var set = selected[current.id] ?? []
+            if set.contains(label) { set.remove(label) } else { set.insert(label) }
+            selected[current.id] = set
+        } else {
+            selected[current.id] = [label]
+        }
+    }
+
+    /// 跳过当前题：清掉本题已选/已输入内容再前进；最后一题则提交全部已答内容。
+    private func skipCurrent() {
+        selected[current.id] = []
+        custom[current.id] = ""
+        advance()
+    }
+
+    private func advance() {
+        if !isLast {
+            withAnimation(.easeInOut(duration: 0.15)) { index += 1 }
+            return
+        }
+        let answers = collectAnswers()
+        AppLogger.shared.info("[AskUser] submit call=\(callId.suffix(12)) answers=\(answers.count)", category: "AskUser")
+        broker.submit(callId: callId, answers: answers)
+    }
+
+    private func collectAnswers() -> [UserQuestionAnswer] {
+        request.questions.map { q in
+            UserQuestionAnswer(
+                id: q.id,
+                selected: Array(selected[q.id] ?? []),
+                custom: (custom[q.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }
+    }
+}
+
+/// ask_user 工具详情（live sheet / 历史回看）的唯一摘要：只显示「问题 → 回答」，不摊原始 JSON。
+/// - 运行中 resultText 是 pending `UserQuestionRequest` -> 直接解析；
+/// - 完成后 resultText 是 modelFacingJSON(`answers`) 而问题在 arguments.questions ->
+///   两边合并还原成可展示的请求。
+struct AskUserSummaryView: View {
+    let detail: ToolDetail
+
+    var body: some View {
+        let resolved = resolve()
+        VStack(alignment: .leading, spacing: 12) {
+            if let request = resolved.request {
+                ForEach(Array(request.questions.enumerated()), id: \.element.id) { idx, q in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(idx + 1). \(q.question)")
+                            .font(.system(size: 15, weight: .medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let detail = q.detail, !detail.isEmpty {
+                            Text(detail)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        answerLine(request, q)
+                        if let opts = q.options, !opts.isEmpty {
+                            Text(opts.map(\.label).joined(separator: " · "))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color(uiColor: .secondarySystemBackground))
+                    )
+                }
+                if request.state != .answered && request.state != .skipped {
+                    Text(stateLabel(request.state))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text(resolved.fallback ?? String(localized: "ask_user_failed"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private func answerLine(_ request: UserQuestionRequest, _ q: UserQuestion) -> some View {
+        let answer = request.answers?.first(where: { $0.id == q.id })
+        let hasAnswer = !(answer?.selected.isEmpty ?? true)
+            || !((answer?.custom ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        let pending = request.state == .pending
+        let text: String
+        if pending {
+            text = String(localized: "ask_user_waiting")
+        } else if hasAnswer {
+            var parts = answer?.selected ?? []
+            if let c = answer?.custom, !c.isEmpty { parts.append(c) }
+            text = parts.joined(separator: " · ")
+        } else {
+            text = skippedLabel(request.state)
+        }
+        return HStack(alignment: .top, spacing: 6) {
+            Image(systemName: pending ? "hourglass" : (hasAnswer ? "checkmark.circle.fill" : "arrow.turn.down.right"))
+                .font(.system(size: 12))
+                .foregroundStyle(pending ? Color.secondary : (hasAnswer ? Color.green : Color.secondary))
+            Text(text)
+                .font(.system(size: 14))
+                .foregroundStyle((hasAnswer && !pending) ? Color.primary : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func skippedLabel(_ state: UserQuestionState) -> String {
+        switch state {
+        case .cancelled: return String(localized: "ask_user_cancelled")
+        case .expired: return String(localized: "ask_user_expired")
+        case .failed: return String(localized: "ask_user_failed")
+        case .pending: return String(localized: "ask_user_waiting")
+        default: return String(localized: "ask_user_skipped")
+        }
+    }
+
+    private func stateLabel(_ state: UserQuestionState) -> String {
+        switch state {
+        case .answered: return String(localized: "ask_user_answered")
+        case .skipped: return String(localized: "ask_user_skipped")
+        case .cancelled: return String(localized: "ask_user_cancelled")
+        case .expired: return String(localized: "ask_user_expired")
+        case .failed: return String(localized: "ask_user_failed")
+        case .pending: return String(localized: "ask_user_waiting")
+        }
+    }
+
+    /// 合并 resultText（pending request 或 最终 answers JSON）+ arguments（问题本体）。
+    private func resolve() -> (request: UserQuestionRequest?, fallback: String?) {
+        if let pending = UserQuestionRequest.decode(from: detail.resultText) {
+            return (pending, nil)
+        }
+        guard let data = detail.arguments.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let qRaw = obj["questions"] else {
+            return (nil, detail.resultText.isEmpty ? nil : detail.resultText)
+        }
+        let questions: [UserQuestion]
+        if let qData = try? JSONSerialization.data(withJSONObject: qRaw),
+           let decoded = try? JSONDecoder().decode([UserQuestion].self, from: qData) {
+            questions = decoded
+        } else if let rawList = qRaw as? [[String: Any]] {
+            // 模型容错：options 若为纯字符串数组，JSONDecoder 的 UserQuestionOption 会失败，
+            // 用同一份归一化结果重试。
+            var normalized: [[String: Any]] = []
+            for (i, raw) in rawList.enumerated() {
+                var copy = raw
+                if copy["id"] == nil { copy["id"] = "q\(i + 1)" }
+                if let opts = raw["options"] as? [String] {
+                    copy["options"] = opts.map { ["label": $0] }
+                }
+                normalized.append(copy)
+            }
+            if let nd = try? JSONSerialization.data(withJSONObject: normalized),
+               let decoded = try? JSONDecoder().decode([UserQuestion].self, from: nd) {
+                questions = decoded
+            } else {
+                return (nil, summaryFallback())
+            }
+        } else {
+            return (nil, summaryFallback())
+        }
+
+        let parsed = parseResult()
+        let request = UserQuestionRequest(
+            callId: "",
+            questions: questions,
+            answers: parsed.answers,
+            state: parsed.state,
+            createdAt: detail.startedAt
+        )
+        return (request, nil)
+    }
+
+    private func summaryFallback() -> String? {
+        detail.resultText.isEmpty ? nil : detail.resultText
+    }
+
+    /// 解析 ask_user 工具的 modelFacingJSON：`{"answers":[...],"skipped":N}` 或 `{"error":"..."}`。
+    private func parseResult() -> (answers: [UserQuestionAnswer]?, state: UserQuestionState) {
+        let text = detail.resultText
+        guard let data = text.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            if detail.isRunning { return (nil, .pending) }
+            return (nil, detail.wasInterrupted ? .cancelled : (detail.success ? .skipped : .failed))
+        }
+        if let err = obj["error"] as? String {
+            switch err {
+            case "no_answer": return (nil, .expired)
+            case "cancelled": return (nil, .cancelled)
+            default: return (nil, .failed)
+            }
+        }
+        guard let arr = obj["answers"] as? [[String: Any]],
+              let ad = try? JSONSerialization.data(withJSONObject: arr),
+              let answers = try? JSONDecoder().decode([UserQuestionAnswer].self, from: ad) else {
+            return (nil, detail.success ? .skipped : .failed)
+        }
+        let any = answers.contains { !$0.selected.isEmpty || !($0.custom ?? "").isEmpty }
+        return (answers, any ? .answered : .skipped)
     }
 }

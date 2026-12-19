@@ -23,11 +23,19 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     /// 上下安全区由 currentInsets 手动折算进 inset；避免键盘 safe area 变化时系统
     /// 自动把 offset 拨 34（从附件面板切回键盘“弹一下”的根）。
     private var experimentalInput: Bool
+    /// [S122] 子代理详情复用同一个列表渲染器时关闭主会话流式订阅（它有自己的 conversation 更新源）。
+    private let bindStream: Bool
+    /// [S122] 搜索结果点击带来的目标 messageID（等待表就绪后一次性滚动）。
+    private var pendingScrollTarget: UUID?
+    /// 滚动完成后通知 SwiftUI 清掉 AppState.scrollToMessageID（一次性消费）。
+    var onScrollTargetConsumed: (() -> Void)?
 
-    init(session: ChatSession, style: ChatTextStyle, experimentalInput: Bool = false) {
+    init(session: ChatSession, style: ChatTextStyle, experimentalInput: Bool = false,
+         bindStream: Bool = true) {
         self.session = session
         self.style = style
         self.experimentalInput = experimentalInput
+        self.bindStream = bindStream
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -52,11 +60,13 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         // [S69] 键盘的 safe area 交给 SwiftUI：它在键盘动画里压缩本控制器 view 的高度。
         // 不再监听 keyboard willChange 的瞬间直接改 inset（那是旧双轨冲突的来源）。
         keyboard.start()
-        let binding = ChatStreamBinding(sessionID: session.id,
-                                        onFrame: { [weak self] in self?.rebuildTail() },
-                                        onTerminal: { [weak self] in self?.rebuild(intent: .pinBottom) })
-        streamBinding = binding
-        binding.start()
+        if bindStream {
+            let binding = ChatStreamBinding(sessionID: session.id,
+                                            onFrame: { [weak self] in self?.rebuildTail() },
+                                            onTerminal: { [weak self] in self?.rebuild(intent: .pinBottom) })
+            streamBinding = binding
+            binding.start()
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -122,6 +132,12 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
     /// 外部状态变化（发送、流式帧、终态）统一走这里刷新，意图由调用方给出。
     func refresh(intent: ChatScrollAuthority.Intent) {
         rebuild(intent: intent)
+    }
+
+    /// [S122] 子代理详情/被动刷新：贴底时继续跟随，用户上滑阅读时保持当前锚点，
+    /// 不因为每批流式词元就把人拖回底部。
+    func refreshPreservingReading() {
+        rebuild(intent: intentForInsetChange())
     }
 
     /// 绑定几何事实源：输入栏每次移动都直接触发一次 inset 重算，不经 SwiftUI 往返。
@@ -206,6 +222,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
                     category: "Scroll")
             }
         }
+        // [S122] 若来自搜索结果：初始内容建好后一次性滚到命中消息（优先于贴底）。
+        attemptPendingScroll()
     }
 
     /// 流式合批帧：只让 HeightAuthority 重算变化行，锚点/贴底意图交给唯一滚动权威。
@@ -236,6 +254,29 @@ final class ChatListController: UIViewController, UICollectionViewDataSource {
         experimentalInput = enabled
         collectionView.contentInsetAdjustmentBehavior = enabled ? .never : .automatic
         applyInsets(intentForInsetChange())
+    }
+
+    /// [S122] 接收首页搜索结果的目标消息；表就绪后定位到该消息首行。
+    /// 与旧实现同语义：点搜索结果是「用户开始浏览」，不能让初始 pinBottom 把它拽回底部。
+    func setScrollTarget(_ messageID: UUID?) {
+        pendingScrollTarget = messageID
+        attemptPendingScroll()
+    }
+
+    private func attemptPendingScroll() {
+        guard let target = pendingScrollTarget else { return }
+        guard let table, !table.rows.isEmpty, !collectionView.bounds.isEmpty else { return }
+        guard let index = table.rows.firstIndex(where: { $0.messageID == target }) else {
+            AppLogger.shared.warn("[Search] scrollToMessage miss id=\(target.uuidString.prefix(8)) rows=\(table.rows.count)", category: "Scroll")
+            pendingScrollTarget = nil
+            onScrollTargetConsumed?()
+            return
+        }
+        pendingScrollTarget = nil
+        collectionView.layoutIfNeeded()
+        scroll?.scroll(toRowAt: index, animated: true)
+        AppLogger.shared.info("[Search] scrollToMessage id=\(target.uuidString.prefix(8)) row=\(index) offset=\(String(format: "%.1f", collectionView.contentOffset.y))", category: "Scroll")
+        onScrollTargetConsumed?()
     }
 
     private func currentInsets() -> ChatScrollAuthority.Insets {

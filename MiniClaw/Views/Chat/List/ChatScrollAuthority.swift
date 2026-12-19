@@ -114,6 +114,17 @@ final class ChatScrollAuthority {
         return max(-insets.top, table.total + insets.bottom - cv.bounds.height)
     }
 
+    /// [S122] 搜索结果定位：把某一行（消息首行）滚到视口顶部（顶栏安全区之下）。
+    /// 与其他滚动一样，仍是本类唯一写 offset；调用方只给行下标。
+    func scroll(toRowAt index: Int, animated: Bool) {
+        guard let cv = collectionView, let table,
+              table.offsets.indices.contains(index) else { return }
+        let target = min(max(table.offsets[index] - insets.top, -insets.top), maxOffset)
+        if abs(target - cv.contentOffset.y) > 0.5 {
+            cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: animated)
+        }
+    }
+
     /// [S70] 键盘动画走完后才调一次：UIScrollView 自带滚到底动画。
     func scrollToBottom(animated: Bool) {
         guard let cv = collectionView else { return }

@@ -894,3 +894,62 @@ extension AgentRunService {
         }
     }
 }
+
+// MARK: - [S121] 进会话上下文估算 + MCP 预热
+
+extension AgentRunService {
+    /// 进入会话后调用：
+    /// 1. **MCP 预热**：先走 `registerRemoteMCPTools` 把远端 MCP 工具表发现/缓存热起来
+    ///    （与发送路径同一入口、同一缓存；无服务器时零开销）。
+    /// 2. **空闲态上下文估算**：没有引擎快照时，用「同一份 system prompt + 历史 + 工具 schema」
+    ///    计算 `ContextUsageSnapshot` 写进 `ContextUsageStore`，让选项菜单里的「上下文占用」
+    ///    在尚未发消息/重进会话时也有数据（与引擎压缩判定遵循同一 ContextPolicy 阈值）。
+    /// - 只在无活跃 runtime 时写快照；引擎一旦启动，`onContextUsage` 会接管（真值优先）。
+    /// - `force`: 已在快照存在时仍重算（切模型等窗口/提示变化后）。
+    func prepareContextOnSessionOpen(_ session: ChatSession, force: Bool = false) async {
+        let baseline = ContextUsageStore.shared.snapshot(for: session.id)
+        // 工具路由 + MCP 发现必须先于 prompt/占用估算：否则估算漏 tools schema（系统性低估）。
+        let router = buildToolRouter(sessionID: session.id)
+        await registerRemoteMCPTools(in: router, sessionID: session.id)
+        guard !Task.isCancelled else { return }
+        guard force || baseline == nil else { return }
+        // 转场/首帧已基本稳定，再做可能较重的 prompt 构建 + token 扫描（老版本同样延迟 1.2s）。
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        guard !Task.isCancelled else { return }
+        guard AppState.shared?.chatRuntimes[session.id] == nil else { return }
+        guard let endpoint = AppState.shared?.resolveModelRoutingPlan(for: .main)?.endpoints.first else { return }
+        // 等待期间若有真实引擎跑完并写入快照，不要用旧估算覆盖它。
+        let after = ContextUsageStore.shared.snapshot(for: session.id)
+        if after != baseline { return }
+        let (stable, volatile) = await buildSystemPrompt(with: router, sessionID: session.id)
+        guard !Task.isCancelled,
+              AppState.shared?.chatRuntimes[session.id] == nil,
+              ContextUsageStore.shared.snapshot(for: session.id) == baseline else { return }
+        var messages: [ChatCompletionMessage] = []
+        var systemMessage = ChatCompletionMessage(role: "system", content: stable)
+        systemMessage.volatileSuffix = volatile
+        messages.append(systemMessage)
+        messages.append(contentsOf: buildHistory(session: session,
+                                                 userMessageID: UUID(),
+                                                 responseMessageID: UUID()).messages)
+        let schemas = router.allSchemas()
+        let breakdown = await Task.detached(priority: .userInitiated) {
+            ContextUsageEstimator.breakdown(messages: messages,
+                                            tools: schemas.isEmpty ? nil : schemas)
+        }.value
+        guard !Task.isCancelled,
+              AppState.shared?.chatRuntimes[session.id] == nil,
+              ContextUsageStore.shared.snapshot(for: session.id) == baseline else { return }
+        let policy = ContextPolicy(window: endpoint.contextLimitTokens,
+                                   reservedOutputTokens: endpoint.maxOutputTokens ?? 0)
+        let snapshot = ContextUsageSnapshot(
+            tokens: breakdown.total,
+            window: endpoint.contextLimitTokens,
+            compactThreshold: policy.compactThreshold,
+            measured: false,
+            breakdown: breakdown,
+            updatedAt: Date())
+        ContextUsageStore.shared.update(snapshot, for: session.id)
+        AppLogger.shared.info("[ContextUsage] enter estimate sid=\(session.id.uuidString.prefix(8)) tokens=\(breakdown.total) window=\(endpoint.contextLimitTokens) system=\(breakdown.system) tools=\(breakdown.tools) history=\(breakdown.history)", category: "Context")
+    }
+}

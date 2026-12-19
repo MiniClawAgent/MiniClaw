@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 struct ChatView: View {
-    let session: ChatSession
+    /// [S121] 观察 session：modelName 等变化时才能触发上下文估算刷新。
+    @ObservedObject var session: ChatSession
 
     @State private var inputText = ""
     /// 唯一焦点源：UIKit responder 跟随它，不再有两套焦点状态。
@@ -29,6 +30,17 @@ struct ChatView: View {
     @EnvironmentObject private var appState: AppState
     /// 设置→通用→「显示思考过程」等聊天设置即时驱动界面（SettingsStore 是唯一源）。
     @ObservedObject private var settingsStore = SettingsStore.shared
+    /// [S120] AI ask_user 的等待/提交中枢；本会话有 active 提问时弹授权式对话框。
+    @ObservedObject private var askUserBroker = AskUserBroker.shared
+    /// [S122] 子代理头像/详情来自会话级 Store（服务层写入，UI 只读）。
+    @ObservedObject private var subagentStore = SubagentStore.shared
+    /// 点开的子代理对话（由 Store 取出的引用类型，详情页直接观察它做流式）。
+    @State private var activeSubagentConversation: SubagentConversation?
+    /// 长按待关闭确认的子代理。
+    @State private var pendingRemoveSubagent: SubagentCard?
+    /// [S122] 标题栏点按入口：会话标题 → 灵魂设置；模型名 → 模型管理（GroupsSettingsView）。
+    @State private var showSoulSettings = false
+    @State private var showModelManagement = false
     /// [S103] 开发者选项开关：新「双行输入 + 附件面板」实验输入形态。
     /// 默认 false → 保持 S94 的正常单行输入 + 外置「+」小菜单；只有开发者选项里打开才走新路径。
     @AppStorage("dev.attachmentPanelInput") private var usesAttachmentPanelInput = false
@@ -38,12 +50,18 @@ struct ChatView: View {
         appState.pendingUserMessages[session.id] ?? []
     }
 
+    /// [S122] 本会话的子代理头像列表（完成/取消也常驻，直到用户长按关闭）。
+    private var subagentAvatars: [SubagentCard] {
+        subagentStore.avatars(for: session.id)
+    }
+
     /// 配件带高度的**唯一规则**：VStack 中 N 个配件项 + 输入栏共有 N 个 spacing，
     /// 所以输入栏上方的带高 = N × (行高 + 间距)。与 body 的 VStack 用同一组常量。
     private var bandHeight: CGFloat {
         let visibleQueueRows = min(queueItems.count, ChatLayoutMetrics.queueMaxVisibleRows)
         let accessoryCount = visibleQueueRows
             + (attachmentNotice == nil ? 0 : 1)
+            + (subagentAvatars.isEmpty ? 0 : 1)   // [S122] 子代理悬浮条与排队行同高（36pt）
         return CGFloat(accessoryCount)
             * (ChatLayoutMetrics.queueRowHeight + ChatLayoutMetrics.queueRowSpacing)
     }
@@ -54,7 +72,9 @@ struct ChatView: View {
             ThemeBackground(slot: .chat)
             ChatListRepresentable(session: session, revision: revision,
                                   bandHeight: bandHeight, viewport: viewport,
-                                  experimentalInput: usesAttachmentPanelInput)
+                                  experimentalInput: usesAttachmentPanelInput,
+                                  scrollToMessageID: appState.scrollToMessageID,
+                                  onScrollTargetConsumed: { appState.scrollToMessageID = nil })
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
                 // 会话切换必须重建控制器（其 session 是不可变的），否则标题切了列表还是旧会话。
@@ -68,6 +88,10 @@ struct ChatView: View {
                 }
                 if !queueItems.isEmpty {
                     ChatQueueBand(items: queueItems, session: session)
+                }
+                // [S122] 子代理悬浮条：输入框上方、已完成也常驻的胶囊头像；点开详情、长按关闭。
+                if !subagentAvatars.isEmpty {
+                    subagentFloatingAvatars(subagentAvatars)
                 }
                 ChatInputBar(text: $inputText, attachments: $pendingAttachments,
                              focus: $isInputFocused,
@@ -122,6 +146,14 @@ struct ChatView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        // [S120] ask_user 授权式弹窗：只盖当前会话；必须显式提交/跳过/超时才消失。
+        // 它挂在最上层 overlay，遮住输入栏，出现时由 onChange 收掉键盘。
+        .overlay {
+            if let active = askUserBroker.active, active.sessionID == session.id {
+                AskUserDialog(callId: active.callId, request: active.request)
+                    .id(active.callId)
+            }
+        }
         .modifier(IgnoreKeyboardSafeAreaForAttachmentPanel(enabled: usesAttachmentPanelInput))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -132,6 +164,19 @@ struct ChatView: View {
         .sheet(isPresented: $showTokenUsage) { SessionTokenUsageView(session: session) }
         .sheet(isPresented: $showBrowser, onDismiss: { browserStartURL = nil }) {
             BrowserView(startURL: browserStartURL).presentationDetents([.large])
+        }
+        // [S122] 子代理详情：底部 sheet，内容复用主会话同一套新列表渲染。
+        .sheet(item: $activeSubagentConversation) { conv in
+            SubagentChatView(conversation: conv, sessionID: session.id)
+                .presentationDragIndicator(.visible)
+                .background(Color(.systemBackground))
+        }
+        // [S122] 标题栏点按：会话标题 → 灵魂设置（Soul），模型名 → 模型管理（Groups）。
+        .fullScreenCover(isPresented: $showSoulSettings) {
+            NavigationStack { SoulSettingsView(dismissAction: { showSoulSettings = false }) }
+        }
+        .fullScreenCover(isPresented: $showModelManagement) {
+            NavigationStack { GroupsSettingsView(dismissAction: { showModelManagement = false }) }
         }
         .fullScreenCover(isPresented: $showTerminal) {
             TerminalView(initialSessionID: session.id, initialSessionTitle: session.title)
@@ -146,6 +191,8 @@ struct ChatView: View {
         }
         .onAppear {
             BrowserEngineAdapter.shared.setSession(session.id)
+            // [S121] 进会话：MCP 发现预热 + 无快照时估算上下文占用（选项菜单「上下文占用」数据源）。
+            Task { await AgentRunService.shared.prepareContextOnSessionOpen(session) }
             // [S60 冷恢复] 必须在 drain 排队消息之前：有检查点时先认领/重建 runtime，
             // 否则队列会抢跑成全新一轮，把被杀掉的那轮续跑丢了。
             AgentRunService.shared.recoverIfNeeded(session: session)
@@ -163,6 +210,16 @@ struct ChatView: View {
         // 的显示/隐藏会改行数与高度→必须走同一 revision/rebuild 通道）。
         .onChange(of: settingsStore.settings.chat.showThinking) { _ in
             revision += 1
+        }
+        // [S121] 换模型 = 换上下文窗口/压缩阈值 → 重算空闲态估算（有 runtime 时引擎会接管）。
+        .onChange(of: session.modelName) { _ in
+            Task { await AgentRunService.shared.prepareContextOnSessionOpen(session, force: true) }
+        }
+        // [S120] ask_user 弹窗出现时收起键盘，避免键盘顶起弹窗；弹窗消失不抢焦点。
+        .onChange(of: askUserBroker.active?.callId) { newCallId in
+            if newCallId != nil, askUserBroker.active?.sessionID == session.id {
+                dismissKeyboard()
+            }
         }
         // [S118] 聊天文字里点链接（MiniClawOpenURLHandler.openLinksInline()==true）：
         // 带 URL 打开内置浏览器 sheet。普通 http 链接沿用 BrowserView.startURL 的新标签路径。
@@ -353,9 +410,16 @@ struct ChatView: View {
     /// 标题栏交给系统渲染，不自绘背景/渐变（滚到顶部由系统给透明 scrollEdgeAppearance）。
     private var header: some View {
         VStack(spacing: 1) {
-            Text(session.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+            // [S122] 标题 → 灵魂设置；模型名 → 模型管理（回到旧版入口语义）。
+            Text(session.title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .contentShape(Rectangle())
+                .onTapGesture { showSoulSettings = true }
             Text(AppState.shared?.currentModelDisplayName ?? "")
                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                .contentShape(Rectangle())
+                .onTapGesture { showModelManagement = true }
         }
         .transaction { $0.animation = nil }
     }
@@ -521,6 +585,234 @@ struct ChatView: View {
     private func stopGeneration() { _ = AgentRunService.shared.stopGeneration(session: session) }
 }
 
+// MARK: - [S122] 子代理浮层与详情页
+
+extension ChatView {
+    /// 子代理悬浮条：紫色首字母圆头像 + 名称，状态用 0.5pt 描边圈（与工具/思考指示器同语言）。
+    /// 整条与排队消息行同高（36pt）；水平可滚；点开详情、长按二次确认关闭。
+    private func subagentFloatingAvatars(_ subs: [SubagentCard]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(subs) { sub in
+                    subagentCapsule(sub)
+                }
+            }
+            .padding(.horizontal, 2)
+        }
+        .frame(height: ChatLayoutMetrics.queueRowHeight)
+        .confirmationDialog(
+            String(localized: "subagent_close_confirm_title"),
+            isPresented: Binding(
+                get: { pendingRemoveSubagent != nil },
+                set: { if !$0 { pendingRemoveSubagent = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "subagent_close_button"), role: .destructive) {
+                if let sub = pendingRemoveSubagent { closeSubagent(sub) }
+                pendingRemoveSubagent = nil
+            }
+            Button(String(localized: "cancel"), role: .cancel) {
+                pendingRemoveSubagent = nil
+            }
+        } message: {
+            Text(String(localized: "subagent_close_confirm_message"))
+        }
+    }
+
+    private func subagentCapsule(_ sub: SubagentCard) -> some View {
+        HStack(spacing: 8) {
+            ZStack {
+                Circle()
+                    .fill(Color(red: 0.38, green: 0.32, blue: 0.80))
+                    .frame(width: 24, height: 24)
+                Text(String(sub.name.prefix(1)).uppercased())
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            Text(sub.name)
+                .font(.system(size: 14))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color(UIColor.systemGray6))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            if let ring = subagentCapsuleRing(sub.status) {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(ring, lineWidth: 0.5)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture {
+            if let conv = subagentStore.conversation(for: session.id, subagentID: sub.id) {
+                activeSubagentConversation = conv
+            }
+        }
+        .onLongPressGesture { pendingRemoveSubagent = sub }
+        .accessibilityLabel(Text(sub.name))
+    }
+
+    private func subagentCapsuleRing(_ status: SubagentStatus) -> Color? {
+        switch status {
+        case .completed: return .green
+        case .error: return .red
+        case .cancelled: return .gray
+        case .running: return nil
+        }
+    }
+
+    /// 与智能体侧 close_subagent 同一 SubagentLifecycle.close 路径（取消运行 → 清 Registry → 移除卡片/对话）。
+    private func closeSubagent(_ sub: SubagentCard) {
+        _ = SubagentLifecycle.close(
+            sessionID: session.id,
+            subagentID: sub.id,
+            cancel: { [weak appState] id in
+                appState?.chatRuntimes[session.id]?.cancelSubagent(subagentID: id)
+            }
+        )
+        if activeSubagentConversation?.id == sub.id { activeSubagentConversation = nil }
+    }
+}
+
+/// [S122] 子代理对话的只读渲染模型：把 SubagentConversation（任务/回复/工具/思考/流式）
+/// 映射成 ChatSession，复用的正是主会话的 RowProjection→HeightAuthority→ChatListController 新渲染栈。
+/// 不接输入、不接主会话 runtime 流（bindStream=false）。
+@MainActor
+private final class SubagentDetailModel: ObservableObject {
+    let conversation: SubagentConversation
+    let session: ChatSession
+    @Published private(set) var revision = 0
+
+    init(conversation: SubagentConversation, sessionID: UUID) {
+        self.conversation = conversation
+        self.session = ChatSession(id: sessionID, title: conversation.name)
+        sync()
+    }
+
+    func sync() {
+        session.title = conversation.name
+        session.messages = conversation.messages.map { m in
+            let role: MessageRole = (m.role == .task) ? .user : .assistant
+            let c = ChatMessage(id: m.id, role: role, content: m.text, isStreaming: m.isStreaming)
+            if m.role == .response {
+                c.toolCalls = m.toolCalls
+                c.reasoningSegments = m.reasoningSegments
+                c.wasInterrupted = m.wasInterrupted
+            }
+            return c
+        }
+        revision &+= 1
+    }
+}
+
+/// 「智能体 ↔ 子代理」对话详情页：底部 sheet，无输入框（子代理只接主智能体任务）。
+/// 任务按用户气泡、回复按助手正文（含思考/工具指示器）渲染；流式时随 conversation 更新。
+struct SubagentChatView: View {
+    @ObservedObject var conversation: SubagentConversation
+    let sessionID: UUID
+    @StateObject private var model: SubagentDetailModel
+    @StateObject private var viewport = ChatViewportMetrics()
+    @Environment(\.dismiss) private var dismiss
+
+    init(conversation: SubagentConversation, sessionID: UUID) {
+        self.conversation = conversation
+        self.sessionID = sessionID
+        _model = StateObject(wrappedValue: SubagentDetailModel(conversation: conversation, sessionID: sessionID))
+    }
+
+    var body: some View {
+        ZStack {
+            Color(.systemBackground).ignoresSafeArea()
+            VStack(spacing: 0) {
+                header
+                Divider()
+                if conversation.messages.isEmpty {
+                    Spacer()
+                    ProgressView(String(localized: "preparing_subagent"))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                } else {
+                    // 复用主会话同一套新列表渲染（RowProjection/HeightAuthority/ChatListController）。
+                    // bindStream=false：不被父会话 runtime 的 token 驱动；conversation 自己驱动 revision。
+                    ChatListRepresentable(session: model.session, revision: model.revision,
+                                          bandHeight: 0, viewport: viewport,
+                                          experimentalInput: false,
+                                          scrollToMessageID: nil, onScrollTargetConsumed: {},
+                                          preserveScrollOnRevision: true, bindStream: false)
+                }
+            }
+        }
+        // @Published 的 objectWillChange 在赋值前发出，延后一拍再同步，拿到的才是新文本/消息。
+        .onReceive(conversation.objectWillChange) { _ in
+            DispatchQueue.main.async { model.sync() }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill((conversation.status == .error) ? Color.red.opacity(0.15) : Color.accentColor.opacity(0.15))
+                    .frame(width: 36, height: 36)
+                Image(systemName: statusIcon(conversation.status))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(statusColor(conversation.status))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(conversation.name)
+                    .font(.headline)
+                    .fontWeight(.semibold)
+                HStack(spacing: 4) {
+                    Text(statusText(conversation.status))
+                        .font(.caption)
+                        .foregroundStyle(statusColor(conversation.status))
+                    if !conversation.modelDisplay.isEmpty {
+                        Text("\(conversation.modelDisplay) · \(conversation.thinkingDisplay)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Spacer()
+            Button(String(localized: "done")) { dismiss() }
+                .font(.callout)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
+
+    private func statusText(_ s: SubagentStatus) -> String {
+        switch s {
+        case .running: return String(localized: "processing_status")
+        case .error: return String(localized: "error_title")
+        case .completed: return String(localized: "completed")
+        case .cancelled: return String(localized: "cancelled")
+        }
+    }
+
+    private func statusIcon(_ s: SubagentStatus) -> String {
+        switch s {
+        case .running: return "cpu"
+        case .error: return "exclamationmark.triangle"
+        case .completed: return "checkmark.circle.fill"
+        case .cancelled: return "xmark.circle.fill"
+        }
+    }
+
+    private func statusColor(_ s: SubagentStatus) -> Color {
+        switch s {
+        case .running: return .accentColor
+        case .error: return .red
+        case .completed: return .green
+        case .cancelled: return .secondary
+        }
+    }
+}
+
 /// SwiftUI 只做宿主，列表与滚动全部由 UIKit 侧按单一权威消费 RowTable。
 private struct ChatListRepresentable: UIViewControllerRepresentable {
     let session: ChatSession
@@ -530,21 +822,50 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
     /// [S105] 实验输入下 contentInsetAdjustmentBehavior 改 .never，避免 SwiftUI
     /// 键盘 safe area 34→0 时 UIScrollView 自动拨 offset 34（面板→键盘“弹一下”）。
     let experimentalInput: Bool
+    /// [S122] 首页搜索命中的消息 ID：首帧建表后滚到该消息；nil = 普通从底部进入。
+    let scrollToMessageID: UUID?
+    /// 定位完成或目标不存在时回调（ChatView 清 AppState.scrollToMessageID，防复滚）。
+    let onScrollTargetConsumed: () -> Void
+    /// [S122] 被动 revision（子代理详情每批流式）用：贴底才跟随，上滑阅读时保锚点。
+    var preserveScrollOnRevision: Bool = false
+    /// [S122] 子代理详情关掉主会话 runtime 的流式订阅，避免父会话 token 驱动子代理列表。
+    var bindStream: Bool = true
+
+    final class Coordinator {
+        var onScrollTargetConsumed: (() -> Void)?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIViewController(context: Context) -> ChatListController {
         let controller = ChatListController(session: session, style: .current(),
-                                            experimentalInput: experimentalInput)
+                                            experimentalInput: experimentalInput,
+                                            bindStream: bindStream)
         controller.lastRevision = revision
         controller.attach(viewport)
+        context.coordinator.onScrollTargetConsumed = onScrollTargetConsumed
+        controller.onScrollTargetConsumed = { [weak coordinator = context.coordinator] in
+            coordinator?.onScrollTargetConsumed?()
+        }
+        controller.setScrollTarget(scrollToMessageID)
         return controller
     }
 
     func updateUIViewController(_ controller: ChatListController, context: Context) {
         controller.setExperimentalInput(experimentalInput)
         controller.setViewportInsets(bandHeight: bandHeight)
+        context.coordinator.onScrollTargetConsumed = onScrollTargetConsumed
+        controller.onScrollTargetConsumed = { [weak coordinator = context.coordinator] in
+            coordinator?.onScrollTargetConsumed?()
+        }
+        controller.setScrollTarget(scrollToMessageID)
         guard revision != controller.lastRevision else { return }
         controller.lastRevision = revision
-        controller.refresh(intent: .pinBottom)
+        if preserveScrollOnRevision {
+            controller.refreshPreservingReading()
+        } else {
+            controller.refresh(intent: .pinBottom)
+        }
     }
 }
 
