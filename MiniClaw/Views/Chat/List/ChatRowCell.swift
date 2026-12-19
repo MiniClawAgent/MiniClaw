@@ -260,20 +260,29 @@ private final class ChatRowCanvas: UIView {
         borderPath.lineWidth = 1
         borderPath.stroke()
 
-        let symbolSide = ChatLayoutMetrics.indicatorSymbolSize + 2
+        let symbolBox = ChatLayoutMetrics.indicatorSymbolBox
         if let image = UIImage(systemName: badge.symbol,
                                withConfiguration: UIImage.SymbolConfiguration(
                                 pointSize: ChatLayoutMetrics.indicatorSymbolSize, weight: .semibold)) {
             let centered: Bool
             if case .capsule = badge.layout { centered = false } else { centered = true }
-            let symbolX = centered ? x + (size - symbolSide) / 2 : x + 8
-            image.withTintColor(color, renderingMode: .alwaysOriginal)
-                .draw(in: CGRect(x: symbolX, y: (size - symbolSide) / 2,
-                                 width: symbolSide, height: symbolSide))
+            // [S141] 所有 SF 图标同一 15pt 字号、同一17pt槽；保持 UIImage 原始纵横比 aspect-fit。
+            // 旧代码把 image 硬 draw 进 17×17 方形：person.2.fill 这类宽符号被压扁/变形，
+            // 不同 SF 字形看起来大小不一。现在槽宽照旧（胶囊标签位置不变），图标按比例居中。
+            let tinted = image.withTintColor(color, renderingMode: .alwaysOriginal)
+            let natural = tinted.size
+            if natural.width > 0, natural.height > 0 {
+                let scale = min(symbolBox / natural.width, symbolBox / natural.height)
+                let drawSize = CGSize(width: natural.width * scale, height: natural.height * scale)
+                let slotX = centered ? x + (size - symbolBox) / 2 : x + 8
+                tinted.draw(in: CGRect(x: slotX + (symbolBox - drawSize.width) / 2,
+                                       y: (size - drawSize.height) / 2,
+                                       width: drawSize.width, height: drawSize.height))
+            }
         }
         switch badge.layout {
         case .capsule(let count):
-            let labelX = x + 8 + symbolSide + 4
+            let labelX = x + 8 + symbolBox + 4
             (badge.label as NSString).draw(
                 in: CGRect(x: labelX, y: (size - 16) / 2, width: 62, height: 16),
                 withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold),
