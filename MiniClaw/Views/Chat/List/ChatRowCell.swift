@@ -11,7 +11,9 @@ final class ChatRowCell: UICollectionViewCell {
 
     private let canvas = ChatRowCanvas()
     private let selectionHost = ChatSelectionTextView()
-    private let attachmentHost = UIView()
+    // [S136] 整层 host 会盖在 selectionHost 上吞掉所有触摸（S40 起的选择宿主角落被挡住）。
+    // 只有实际命中附件子视图才返回 hit，其余区域返回 nil 穿透给下层文字选择宿主。
+    private let attachmentHost = ChatAttachmentHostView()
     private let attachmentPresenter = ChatAttachmentPresenter()
     private let respondingRing = ChatRespondingRing()
     private let tap = UITapGestureRecognizer()
@@ -349,5 +351,15 @@ private final class ChatRowCanvas: UIView {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         return paragraph
+    }
+}
+
+
+/// [S136] 附件层只承接自己子视图的触摸；空白区必须穿透，不能挡住下面 ChatSelectionTextView 的
+/// 长按选中/系统菜单。附件本身（代码块滚动/复制、表格滚动、图片文件点击）保持原样。
+private final class ChatAttachmentHostView: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === self ? nil : hit
     }
 }
