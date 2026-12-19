@@ -646,8 +646,10 @@ extension ChatView {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay {
             if let ring = subagentCapsuleRing(sub.status) {
+                // [S139] 对齐工具/思考指示器外框的统一 1pt 描边：0.5pt 落在 3x 屏是1.5px，
+                // 圆角抗锯齿会显得断断续续（唐唐反馈子代理浮层外框有视觉问题）。
                 RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(ring, lineWidth: 0.5)
+                    .strokeBorder(ring, lineWidth: 1)
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: 12))
