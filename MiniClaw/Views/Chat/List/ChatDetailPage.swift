@@ -668,9 +668,11 @@ private struct ToolLivePageView: View {
         case .question:
             // [S120] ask_user 在 live sheet 里只展示「问题 → 回答」摘要，不摊原始 JSON。
             AskUserSummaryView(detail: detail)
-        case .subagentTool(let action):
-            if !action.isEmpty { section("Subagent", action, mono: false) }
-            section(String(localized: "tool_detail_result"), outputText, mono: false)
+        case .subagentTool:
+            // [S129] 唐唐：子代理工具指示器展开的卡片未按标准工具卡格式。旧版这里用
+            // 自造的两个 section（标题 "Subagent" + 裸结果框），和别的工具 live sheet
+            // 的「结果卡」（整宽标题栏+分隔线+可选文本+图标）不一致。改回同一 resultCard。
+            resultCard(sanitized(outputText), mono: false, symbol: "person.2.fill")
         default:
             section(String(localized: "tool_detail_result"), outputText, mono: false)
         }
