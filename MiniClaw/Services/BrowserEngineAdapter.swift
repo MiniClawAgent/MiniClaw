@@ -310,7 +310,8 @@ final class BrowserEngineAdapter: ObservableObject {
     /// [2026-09-15 体系统一] **去掉了「引擎失败回退旧实现」分支**：旧实现操作的是另一套
     /// 从不上屏的标签（旧 `BrowserContext.tabs`），回退只会让智能体在错误的标签上拿到结果；
     /// 引擎 action 全集（`MiniClawBrowserAction`，22 个）与工具侧支持的 action 完全一致，无缺口。
-    func run(action: String, paramsData: Data, tabIndex: Int?, tabID: String?, sessionID: UUID?) async throws -> String {
+    func run(action: String, paramsData: Data, tabIndex: Int?, tabID: String?, sessionID: UUID?,
+             callID: String? = nil) async throws -> String {
         // 用户已取消托管（点「取消托管」按钮）：智能体的浏览器操作立即被拒，工具把错误文本给模型。
         guard !agentControlRevoked else {
             throw ToolError.executionFailed(String(localized: "err_browser_user_took_over"))
@@ -343,6 +344,21 @@ final class BrowserEngineAdapter: ObservableObject {
             }
             NotificationCenter.default.post(name: .browserVisualActionDidFinish, object: nil,
                                             userInfo: ["sessionID": sessionID as Any])
+        }
+        // [S145] 工具完成前顺手缓存一张预览图：live sheet 点开时直接同步显示，
+        // 不再让「结果框先出、0.3s 后截图突然插入」发生。截图只用于本地 UI，
+        // 不进模型结果；按 callID 绑定具体这次工具调用。
+        if result.success, let callID {
+            let browserPool = pool(for: sessionID)
+            let webView = result.tabId.flatMap { id in
+                browserPool.tabs.first(where: { $0.id == id })?.manager.webView
+            } ?? browserPool.activeManager?.webView
+            if let webView,
+               let shot = try? await webView.takeSnapshot(configuration: WKSnapshotConfiguration()) {
+                BrowserVisualSnapshotCache.shared.store(image: shot,
+                                                       url: webView.url?.absoluteString,
+                                                       callID: callID)
+            }
         }
         // 引擎截图/fetch 产物落盘到会话 browser/ 目录，返回 miniclaw://browser/<file> 链接。
         if input.action == .screenshot, let path = result.imageFilePath {
@@ -660,4 +676,41 @@ private final class BrowserSerialGate: @unchecked Sendable {
 extension Notification.Name {
     /// [S81] browser 视觉类 action 成功后的即时快照信号（只刷新 live sheet 的截图，不是给模型的工具结果）。
     static let browserVisualActionDidFinish = Notification.Name("MiniClaw.browserVisualActionDidFinish")
+}
+
+
+/// [S145] 本地 UI 用的 browser 工具预览截图（不是模型工具结果，不落盘、不持久化）。
+/// 按 model 的 tool_call.id（ToolDetail.callID）关联：打开详情时同步/立即用这张；
+/// 同一 callID 的后续 live 抓图也可以更新它。上限 16 张，旧的自动淘汰。
+@MainActor
+final class BrowserVisualSnapshotCache {
+    static let shared = BrowserVisualSnapshotCache()
+    private struct Entry {
+        let image: UIImage
+        let url: String?
+    }
+    private var entries: [String: Entry] = [:]
+    private var order: [String] = []
+    private let capacity = 16
+
+    func store(image: UIImage, url: String?, callID: String?) {
+        guard let callID, !callID.isEmpty else { return }
+        entries[callID] = Entry(image: image, url: url)
+        order.removeAll { $0 == callID }
+        order.append(callID)
+        while order.count > capacity {
+            let old = order.removeFirst()
+            entries.removeValue(forKey: old)
+        }
+    }
+
+    func image(for callID: String?) -> UIImage? {
+        guard let callID else { return nil }
+        return entries[callID]?.image
+    }
+
+    func url(for callID: String?) -> String? {
+        guard let callID else { return nil }
+        return entries[callID]?.url
+    }
 }

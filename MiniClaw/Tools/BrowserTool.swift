@@ -156,7 +156,7 @@ struct BrowserTool: AgentTool {
             // 引擎作用域（子代理引擎经 TaskLocal 携带自身 subID → 独立 BrowserContext/标签组；
             // 主引擎为 nil → 回落 currentSessionID（父会话），行为与之前一致）。
             let scopeSessionID = EngineBrowserScope.sessionID ?? currentSessionID
-            let result = try await BrowserEngineAdapter.shared.run(action: action, paramsData: paramsData, tabIndex: tabIndex, tabID: tabID, sessionID: scopeSessionID)
+            let result = try await BrowserEngineAdapter.shared.run(action: action, paramsData: paramsData, tabIndex: tabIndex, tabID: tabID, sessionID: scopeSessionID, callID: ToolEngineScope.callID)
             return ToolResult(success: true, text: result)
         } catch {
             return ToolResult(success: false, text: String(format: String(localized: "browser_action_failed"), action, error.localizedDescription))

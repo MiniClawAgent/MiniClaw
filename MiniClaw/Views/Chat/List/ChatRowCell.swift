@@ -115,6 +115,12 @@ private final class ChatRowCanvas: UIView {
     private var style: ChatTextStyle?
     /// 唯一的命中登记表：不区分思考/工具，内容由 IndicatorContent 携带。
     private var badgeRects: [(CGRect, IndicatorContent, UUID?)] = []
+    /// [S145] 同一份徽标布局供 draw 与 hit 共用；不能等 draw 时才登记 hitRect。
+    private struct BadgeSlot {
+        let badge: IndicatorBadge
+        let x: CGFloat
+        let width: CGFloat
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -129,7 +135,18 @@ private final class ChatRowCanvas: UIView {
         self.row = row
         self.textLayout = layout
         self.style = style
-        self.badgeRects = []
+        // [S145] 在 render 当场算好 hitRect，不让它等下一次 draw 才登记。
+        // 流式每次 reloadData 都会 render→(setNeedsDisplay)；旧实现先清空 badgeRects，
+        // 若用户恰在这段空窗点指示器，hit(at:) 返回 nil → 「有时点了不弹」。
+        if case .indicators(let indicators) = row.kind {
+            badgeRects = badgeSlots(for: indicators).map { slot in
+                (CGRect(x: slot.x, y: 0, width: slot.width,
+                        height: ChatLayoutMetrics.indicatorSize),
+                 slot.badge.content, slot.badge.anchorToolID)
+            }
+        } else {
+            badgeRects = []
+        }
         setNeedsDisplay()
     }
 
@@ -215,8 +232,8 @@ private final class ChatRowCanvas: UIView {
                                                  .foregroundColor: UIColor.label])
     }
 
-    /// 本轮全部指示器统一经 IndicatorPresentation 转成同一种 badge，再逐个用 drawBadge 画。
-    private func drawIndicators(_ indicators: [Indicator]) {
+    /// [S145] 指示器布局/命中共用的唯一槽位计算：drawIndicators 与 render(hitRect) 都调它。
+    private func badgeSlots(for indicators: [Indicator]) -> [BadgeSlot] {
         // [S86] 同一轮的所有工具共用「这一个 badge → 整组工具」的 content：
         // 点任意一颗工具球打开后左右滑动可翻看同一轮其它工具。
         let groupTools: [ToolDetail] = indicators.compactMap {
@@ -226,26 +243,41 @@ private final class ChatRowCanvas: UIView {
         let badges = indicators.map { IndicatorPresentation.badge(for: $0, groupTools: groupTools) }
         let visible = Array(badges.prefix(ChatLayoutMetrics.indicatorMaxVisible))
         let remaining = Array(badges.dropFirst(ChatLayoutMetrics.indicatorMaxVisible))
+        var slots: [BadgeSlot] = []
         var x: CGFloat = 0
         for badge in visible {
-            x += drawBadge(badge, at: x) + ChatLayoutMetrics.indicatorSpacing
+            let width = badgeWidth(badge)
+            slots.append(BadgeSlot(badge: badge, x: x, width: width))
+            x += width + ChatLayoutMetrics.indicatorSpacing
         }
         if !remaining.isEmpty {
             // 每个 tool badge 的 content 已是整组，不能 flatMap（会重复）；overflow 也指向整组。
             var seen = Set<UUID>()
             let details = groupTools.filter { seen.insert($0.id).inserted }
-            _ = drawBadge(IndicatorPresentation.overflow(details), at: x)
+            let badge = IndicatorPresentation.overflow(details)
+            slots.append(BadgeSlot(badge: badge, x: x, width: badgeWidth(badge)))
+        }
+        return slots
+    }
+
+    private func badgeWidth(_ badge: IndicatorBadge) -> CGFloat {
+        switch badge.layout {
+        case .capsule: return ChatLayoutMetrics.indicatorCapsuleWidth
+        case .circle, .overflow: return ChatLayoutMetrics.indicatorSize
+        }
+    }
+
+    /// 本轮全部指示器统一经 IndicatorPresentation 转成同一种 badge，再逐个用 drawBadge 画。
+    private func drawIndicators(_ indicators: [Indicator]) {
+        for slot in badgeSlots(for: indicators) {
+            _ = drawBadge(slot.badge, at: slot.x)
         }
     }
 
     /// **所有指示器共用的唯一绘制函数**：改这里，思考/工具/+N 一起变。
     private func drawBadge(_ badge: IndicatorBadge, at x: CGFloat) -> CGFloat {
         let size = ChatLayoutMetrics.indicatorSize
-        let width: CGFloat
-        switch badge.layout {
-        case .capsule: width = ChatLayoutMetrics.indicatorCapsuleWidth
-        case .circle, .overflow: width = size
-        }
+        let width = badgeWidth(badge)
         let frame = CGRect(x: x, y: 0, width: width, height: size)
         let path = UIBezierPath(roundedRect: frame, cornerRadius: size / 2)
         UIColor.secondarySystemBackground.setFill()
@@ -303,7 +335,6 @@ private final class ChatRowCanvas: UIView {
         case .circle:
             break
         }
-        badgeRects.append((frame, badge.content, badge.anchorToolID))
         return width
     }
 

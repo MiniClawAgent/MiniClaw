@@ -9,6 +9,8 @@ enum RowRole: String, Equatable {
 /// 工具详情所需的最小数据（值类型，随行投影一起走，不回读 UI）。
 struct ToolDetail: Equatable {
     let id: UUID
+    /// [S145] 模型工具调用 id（tool_call.id）：把 browser 完成时提前抓的截图精确关联回这张卡。
+    let callID: String?
     let name: String
     let success: Bool
     let arguments: String
@@ -138,7 +140,7 @@ struct RowSource: Equatable {
             tools: message.toolCalls.map {
                 Tool(id: $0.id, name: $0.name, success: $0.success,
                      position: $0.position, order: $0.timelineOrder,
-                     detail: ToolDetail(id: $0.id, name: $0.name, success: $0.success,
+                     detail: ToolDetail(id: $0.id, callID: $0.callID, name: $0.name, success: $0.success,
                                         arguments: $0.arguments, resultText: $0.resultText,
                                         duration: $0.duration,
                                         wasInterrupted: $0.wasInterrupted,

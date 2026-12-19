@@ -318,6 +318,7 @@ struct ChatLiveSheetView: View {
             case .tool(let detail):
                 ToolLivePageView(detail: detail, model: model, index: index,
                                  total: total, followTail: $followTail)
+                    .id(detail.id)   // [S145] screenshot state per tool call, not per page slot
             }
         }
     }
@@ -415,6 +416,10 @@ private struct ToolLivePageView: View {
 
     @State private var browserSnapshot: UIImage?
     @State private var browserURL: String?
+    /// [S145] browser 完成后已缓存/刚抓到的快照；打开 sheet 首帧即用，不再等 0.3s 抓图。
+    private var visibleBrowserSnapshot: UIImage? {
+        browserSnapshot ?? BrowserVisualSnapshotCache.shared.image(for: detail.callID)
+    }
 
     private var kind: AssistantBlockKind {
         MiniClawChatAdapter.toolKind(detail.name, arguments: detail.arguments)
@@ -503,8 +508,18 @@ private struct ToolLivePageView: View {
     @MainActor
     private func watchBrowserSnapshots() async {
         guard case .browserTool = kind else { return }
+        // [S145] BrowserEngineAdapter.run 完成时已按 callID 预抓过截图；打开 sheet
+        // 第一帧就同步读它，不再先渲染结果、0.3s 后抓图插入造成位移。
+        if let cached = BrowserVisualSnapshotCache.shared.image(for: detail.callID) {
+            browserSnapshot = cached
+            if let cachedURL = BrowserVisualSnapshotCache.shared.url(for: detail.callID) {
+                browserURL = cachedURL
+            }
+        }
         while !Task.isCancelled {
+            if !isLive, browserSnapshot != nil { break }
             await captureBrowserSnapshot()
+            if !isLive { break }
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
     }
@@ -517,6 +532,8 @@ private struct ToolLivePageView: View {
         browserURL = manager.webView.url?.absoluteString
         if let image = try? await manager.webView.takeSnapshot(configuration: WKSnapshotConfiguration()) {
             browserSnapshot = image
+            BrowserVisualSnapshotCache.shared.store(image: image, url: browserURL,
+                                                     callID: detail.callID)
         }
     }
 
@@ -564,6 +581,8 @@ private struct ToolLivePageView: View {
         switch kind {
         case .browserTool:
             if let browserURL, !browserURL.isEmpty { return browserURL }
+            if let cached = BrowserVisualSnapshotCache.shared.url(for: detail.callID),
+               !cached.isEmpty { return cached }
             if let arg = browserArgumentURL { return arg }
             return nil
         case .shellTool(let command): return command.isEmpty ? nil : command
@@ -716,8 +735,8 @@ private struct ToolLivePageView: View {
 
     @ViewBuilder
     private func browserPayload(action: String) -> some View {
-        if let browserSnapshot {
-            LiveImageFrame(image: browserSnapshot)
+        if let snapshot = visibleBrowserSnapshot {
+            LiveImageFrame(image: snapshot)
         } else if let url = browserResultURL {
             LiveImagePreview(url: url)
         } else if isLive {
@@ -943,7 +962,7 @@ private struct LiveImagePreview: View {
     var body: some View {
         Group {
             if let image {
-                LiveImageFrame(image: image)
+                LiveImageFrame(image: image, previewFileURL: url)
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "photo").foregroundStyle(.secondary)
@@ -968,8 +987,13 @@ private struct LiveImagePreview: View {
 
 /// [S78] 图片固定展示框：宽:高 = 1.6:1。竖图宽度铺满、对齐顶部裁切（只看顶部这一段）；
 /// 横图按同框填满。browser 截图与 apple_image 预览共用同一尺寸口径。
+/// [S145] 点击复用全应用既有 FilePreviewView（图片/视频/文本同一入口），截图也可放大预览。
 private struct LiveImageFrame: View {
     let image: UIImage
+    /// 原始文件 URL（可选）；有就优先直接交给 FilePreviewView，没就落临时 JPEG 再预览。
+    var previewFileURL: URL? = nil
+    @State private var previewFile: LiveImagePreviewFile?
+    @State private var temporaryPreviewURL: URL?
 
     var body: some View {
         GeometryReader { geo in
@@ -983,7 +1007,39 @@ private struct LiveImageFrame: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onTapGesture(perform: openPreview)
+        .accessibilityAddTraits(.isButton)
+        .fullScreenCover(item: $previewFile, onDismiss: cleanupPreviewFile) { file in
+            FilePreviewView(fileURL: file.url)
+        }
     }
+
+    /// 复用既有 FilePreviewView；内存中的 WK 截图没有文件地址时，先写一份临时 JPEG。
+    private func openPreview() {
+        let target: URL
+        if let previewFileURL, previewFileURL.isFileURL {
+            target = previewFileURL
+        } else {
+            target = FileManager.default.temporaryDirectory
+                .appendingPathComponent("miniclaw-live-image-\(UUID().uuidString).jpg")
+            guard let data = image.jpegData(compressionQuality: 0.92),
+                  (try? data.write(to: target, options: .atomic)) != nil else { return }
+            temporaryPreviewURL = target
+        }
+        previewFile = LiveImagePreviewFile(url: target)
+    }
+
+    private func cleanupPreviewFile() {
+        guard let url = temporaryPreviewURL else { return }
+        try? FileManager.default.removeItem(at: url)
+        temporaryPreviewURL = nil
+    }
+}
+
+private struct LiveImagePreviewFile: Identifiable {
+    let id = UUID()
+    let url: URL
 }
 
 
