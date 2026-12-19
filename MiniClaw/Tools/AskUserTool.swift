@@ -3,22 +3,24 @@ import Foundation
 /// `ask_user`：AI 遇到只有用户能决定的事（选项、确认、缺失信息）时向用户提问。
 ///
 /// 行为（P0，按TopFlow 2026-11-16 决策）：
-/// - **阻塞等待**：工具挂起，直到用户提交 / 跳过 / 超时（10 分钟） / 被取消；
+/// - **阻塞等待**：工具挂起，直到用户提交 / 跳过 / 超时（自带插件 timeout，默认 300 秒） / 被取消；
 /// - 一次最多 4 个问题、每题最多 6 个选项；同会话同时只允许 1 个待答；
 /// - 子代理**禁止**调用（它的问题必须写进最终结果，由父级来问）。
 struct AskUserTool: AgentTool {
     let name = "ask_user"
     let currentSessionID: UUID?
+    /// [S135] 工具自带等待上限：由自带插件 tools/ask_user.json 的 `timeout` 注入（300 秒）。
+    let timeoutSeconds: TimeInterval
 
-    init(currentSessionID: UUID? = nil) {
+    init(currentSessionID: UUID? = nil, timeoutSeconds: TimeInterval? = nil) {
         self.currentSessionID = currentSessionID
+        self.timeoutSeconds = max(1, timeoutSeconds ?? AskUserBroker.timeoutSeconds)
     }
 
-    /// [S132] ask_user 自带 5 分钟等待（AskUserBroker.timeoutSeconds=300）。
-    /// 默认 120 秒不得打断它；引擎按 300 + 5s 看门狗等，正常超时仍由 Broker
-    /// 先给出 `.timedOut`（state=expired / no_answer），看门狗只防 Broker 异常。
+    /// [S132/S135] 工具自带超时以插件 JSON 为单一来源；引擎看门狗只多等 5 秒。
+    /// 正常到点由 Broker 先给出 `.timedOut`（state=expired / no_answer）。
     var executionTimeout: TimeInterval? {
-        AskUserBroker.timeoutSeconds + ToolTimeout.watchdogGraceSeconds
+        timeoutSeconds + ToolTimeout.watchdogGraceSeconds
     }
 
     let schema = ToolSchema(
@@ -59,7 +61,6 @@ struct AskUserTool: AgentTool {
                             required: ["id", "question"]
                         )
                     ),
-                    "timeout": JSONSchema.JSONProperty(type: "number", description: String(localized: "ask_user_param_timeout")),
                 ],
                 required: ["questions"]
             )
@@ -190,7 +191,8 @@ struct AskUserTool: AgentTool {
             questions: questions,
             answers: nil,
             state: .pending,
-            createdAt: Date()
+            createdAt: Date(),
+            timeoutSeconds: timeoutSeconds
         )
 
         // 把这次工具调用的块换成"问题卡"，并写入请求载荷。

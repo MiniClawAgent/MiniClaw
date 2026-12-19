@@ -1206,7 +1206,7 @@ struct AskUserDialog: View {
     }
 
     private func remainingText(now: Date) -> String {
-        let deadline = request.createdAt.addingTimeInterval(AskUserBroker.timeoutSeconds)
+        let deadline = request.createdAt.addingTimeInterval(request.effectiveTimeoutSeconds)
         let remain = max(0, Int(deadline.timeIntervalSince(now).rounded(.up)))
         return String(format: "%d:%02d", remain / 60, remain % 60)
     }

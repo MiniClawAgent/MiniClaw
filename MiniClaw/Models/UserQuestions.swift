@@ -46,6 +46,8 @@ struct UserQuestionRequest: Codable, Hashable {
     var answers: [UserQuestionAnswer]?
     var state: UserQuestionState
     var createdAt: Date
+    /// [S135] 这次提问的等待上限（秒，来自工具插件 timeout）；旧数据 nil → 默认 300。
+    var timeoutSeconds: TimeInterval? = nil
 
     /// 给模型看的紧凑结果。
     var modelFacingJSON: String {
@@ -97,5 +99,14 @@ extension UserQuestionRequest {
         encoder.outputFormatting = [.withoutEscapingSlashes]
         guard let data = try? encoder.encode(self) else { return "{}" }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+
+extension UserQuestionRequest {
+    /// [S135] Broker 等待与 UI 倒计时共用的有效时限；旧历史/旧数据缺失时回退默认值。
+    nonisolated var effectiveTimeoutSeconds: TimeInterval {
+        let value = timeoutSeconds ?? AskUserBroker.timeoutSeconds
+        return value.isFinite && value > 0 ? value : AskUserBroker.timeoutSeconds
     }
 }

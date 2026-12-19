@@ -21,7 +21,12 @@ struct ToolDefinition: Codable {
     /// 执行超时（秒），缺省 120（与工具默认超时一致）。[S132] 工具自带超时优先：
     /// DeclarativeShellTool 将它接进 AgentTool.executionTimeout，引擎不再用默认 120 误杀；
     /// 用户/开发者写插件时填这个字段即可（安装/启用即视为同意，无需逐次申请）。
+    /// [S135] builtin 后端同样把该值传给工厂：ask_user 的 tools/ask_user.json 写 timeout:300，
+    /// Broker 等待与 UI 倒计时都读这一份（不再在 Swift 里重复硬编码 300）。
     var timeout: Int = 120
+    /// [S135] `timeout` 是否真的在 JSON 里出现。缺省 120 与显式写 120 语义不同：
+    /// builtin 工厂拿到 nil 时用自己的默认（ask_user=300），只有作者写了 timeout 才覆盖。
+    private(set) var timeoutWasExplicit: Bool = false
     /// 执行后端："shell"（默认，声明式脚本）| "builtin"（内置 Swift 工具的插件化声明，
     /// Stage-6b 内置迁移用——包只做声明载体，schema/执行仍在 Swift 侧单一真相源）。
     var backend: String = "shell"
@@ -53,6 +58,7 @@ struct ToolDefinition: Codable {
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? d.description
         parameters = try c.decodeIfPresent(JSONSchema.self, forKey: .parameters) ?? d.parameters
         command = try c.decodeIfPresent(String.self, forKey: .command) ?? d.command
+        timeoutWasExplicit = c.contains(.timeout)
         timeout = try c.decodeIfPresent(Int.self, forKey: .timeout) ?? d.timeout
         backend = try c.decodeIfPresent(String.self, forKey: .backend) ?? d.backend
     }
@@ -184,52 +190,54 @@ final class ToolPluginManager {
 
     /// 内置工具工厂注册表（Stage-6b 迁移的系统能力类工具）。
     /// name → 工具构造器：包内 `{"name": "...", "backend": "builtin"}` 声明按此映射；
-    /// schema/执行逻辑仍是 Swift 侧单一真相源，包只承载「归属 + 启停」。
+    /// schema/执行逻辑仍是 Swift 侧单一真相源，包承载「归属 + 启停」。
+    /// [S135] 第二参是工具 JSON 显式声明的 `timeout`（秒；nil = 作者没写，用工具自己的默认）；
+    /// 需要自带超时的内置工具（如 ask_user→AskUserTool）从它取值，与插件配置保持单一来源。
     /// 未列出的 builtin 声明按非法项跳过并日志。
-    private static let builtinFactories: [String: (UUID?) -> AgentTool] = [
-        "memory_write": { _ in MemoryWriteTool() },
-        "memory_get": { _ in MemoryGetTool() },
-        "apple_clipboard": { _ in AppleClipboardTool() },
-        "apple_device": { _ in AppleDeviceTool() },
-        "apple_nlp": { _ in AppleNLPTool() },
-        "apple_notification": { _ in AppleNotificationTool() },
-        "apple_open": { _ in AppleOpenTool() },
-        "open_in_safari": { _ in SafariOpenTool() },
-        "apple_speak": { _ in AppleSpeakTool() },
-        "miniclaw_config": { _ in ConfigTool() },
-        "miniclaw_model_use": { _ in MiniClawModelUseTool() },
+    private static let builtinFactories: [String: (UUID?, Int?) -> AgentTool] = [
+        "memory_write": { _, _ in MemoryWriteTool()  },
+        "memory_get": { _, _ in MemoryGetTool()  },
+        "apple_clipboard": { _, _ in AppleClipboardTool()  },
+        "apple_device": { _, _ in AppleDeviceTool()  },
+        "apple_nlp": { _, _ in AppleNLPTool()  },
+        "apple_notification": { _, _ in AppleNotificationTool()  },
+        "apple_open": { _, _ in AppleOpenTool()  },
+        "open_in_safari": { _, _ in SafariOpenTool()  },
+        "apple_speak": { _, _ in AppleSpeakTool()  },
+        "miniclaw_config": { _, _ in ConfigTool()  },
+        "miniclaw_model_use": { _, _ in MiniClawModelUseTool()  },
         // 2026-08-31 新增：健康与定位。二者都是 iOS 原生能力，无法用 shell 后端表达。
         // 2026-09-18：健康/家庭都要吃会话 id —— 能力授权弹窗按会话记账（见 ensureCapability）。
-        "apple_healthkit": { AppleHealthKitTool(currentSessionID: $0) },
-        "apple_location": { _ in AppleLocationTool() },
+        "apple_healthkit": { sessionID, _ in AppleHealthKitTool(currentSessionID: sessionID)  },
+        "apple_location": { _, _ in AppleLocationTool()  },
         // 2026-08-31 新增：日历 / 提醒 / 相册 / HomeKit。
         // 这四个原本是「有 schema、有 i18n、execute 却返回 not_implemented」的占位工具，
         // 与本轮补齐的四个真实现同名，故删占位后在此按同名注册即可。
-        "apple_calendar": { _ in AppleCalendarTool() },
-        "apple_reminders": { _ in AppleRemindersTool() },
-        "apple_photos": { ApplePhotosTool(currentSessionID: $0) },
-        "apple_homekit": { AppleHomeKitTool(currentSessionID: $0) },
+        "apple_calendar": { _, _ in AppleCalendarTool()  },
+        "apple_reminders": { _, _ in AppleRemindersTool()  },
+        "apple_photos": { sessionID, _ in ApplePhotosTool(currentSessionID: sessionID)  },
+        "apple_homekit": { sessionID, _ in AppleHomeKitTool(currentSessionID: sessionID)  },
         // 2026-09-01 新增：通讯录 / 地图 / 媒体播放 / 语音识别。
-        "apple_contacts": { _ in AppleContactsTool() },
-        "apple_maps": { _ in AppleMapsTool() },
-        "apple_media": { _ in AppleMediaTool() },
+        "apple_contacts": { _, _ in AppleContactsTool()  },
+        "apple_maps": { _, _ in AppleMapsTool()  },
+        "apple_media": { _, _ in AppleMediaTool()  },
         // [2026-09-13 路径统一] 语音工具也吃会话 id —— 它内部那套 `resolve` 原先对绝对路径
         // 直接 `URL(fileURLWithPath:)`，可读任意宿主路径（全库第三套同形解析器）。
-        "apple_speech": { AppleSpeechTool(currentSessionID: $0) },
+        "apple_speech": { sessionID, _ in AppleSpeechTool(currentSessionID: sessionID)  },
         // 2026-09-01 新增：图片读取 / 端侧视觉分析。
         // 二者原名 read_image / vision_analyze，从 AgentRunService 的 toolRouter 迁来——
         // 归入 `apple-` 前缀族后应出现在插件列表。它们需要 sessionID 解析会话隔离路径，
         // 工厂闭包的入参就是 sessionID，故直接透传即可。
-        "apple_image": { ReadImageTool(currentSessionID: $0) },
-        "apple_vision": { VisionAnalyzeTool(currentSessionID: $0) },
+        "apple_image": { sessionID, _ in ReadImageTool(currentSessionID: sessionID)  },
+        "apple_vision": { sessionID, _ in VisionAnalyzeTool(currentSessionID: sessionID)  },
         // 2026-09-07 新增：远程主机控制（iSH SSH 通道；setup 引导 / connect 锁定参数 / exec 执行）。
-        "remote_host": { _ in RemoteHostTool() },
+        "remote_host": { _, _ in RemoteHostTool()  },
         // 2026-11-12 新增：DeepSeek 联网搜索（Search API，复用 DeepSeek 服务商 Key）。
-        "web_search": { _ in WebSearchTool() },
+        "web_search": { _, _ in WebSearchTool()  },
         // [S134] 唐唐：所有 AI 能用的工具都要是可开关插件。ask_user 从 AgentRunService
         // 直注册迁到自带 tool 插件包 com.miniclaw.builtin.askuser；关掉该插件后
         // enabledPluginTools 不再返回它 → 模型看不到 schema，也不注入 ask_user 提示。
-        "ask_user": { AskUserTool(currentSessionID: $0) },
+        "ask_user": { sessionID, _ in AskUserTool(currentSessionID: sessionID)  },
     ]
 
     /// [2026-11-25] 该内置工具当前**是否有条件交给模型**。
@@ -258,7 +266,7 @@ final class ToolPluginManager {
                 }
                 // [2026-11-25] 需要凭据的工具：没有可用 Key 就不给（详见 isToolAvailable）。
                 if !Self.isToolAvailable(name) { return nil }
-                return Self.builtinFactories[name]?(sessionID)
+                return Self.builtinFactories[name]?(sessionID, nil)
             }
         }
         // 记忆工具包的启用态取记忆总开关；其余包按插件开关。
@@ -309,7 +317,9 @@ final class ToolPluginManager {
                         )
                         continue
                     }
-                    result.append(factory(sessionID))
+                    // 只有作者显式写了 timeout 才覆盖内置工具自己的默认值。
+                    let configuredTimeout: Int? = def.timeoutWasExplicit ? def.timeout : nil
+                    result.append(factory(sessionID, configuredTimeout))
                 case "shell":
                     guard !def.command.trimmingCharacters(in: .whitespaces).isEmpty else {
                         AppLogger.shared.warn(

@@ -4072,35 +4072,6 @@
         }
       }
     },
-    "ask_user_param_timeout" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Optional wait seconds (0 = wait up to 5 minutes)."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "任意の待機秒数（0 は最大 5 分）。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "선택 대기 초(0=최대 5분)."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可选等待秒数（0 = 最多等 5 分钟）。"
-          }
-        }
-      }
-    },
     "ask_user_prompt_section" : {
       "extractionState" : "stale",
       "localizations" : {

@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// 骨架照抄 `ToolConfirmationBridge`（同一套"必达终态"纪律）：
 /// - 每个会话只允许 **1 个** 待答问题，避免用户在两个卡片之间来回切；
-/// - 有超时兜底（默认 10 分钟）⇒ 到点按"跳过"让模型继续，不会永久挂住引擎；
+/// - 有超时兜底（默认 5 分钟，由请求携带的工具 timeout 决定）⇒ 到点按"跳过"让模型继续，不会永久挂住引擎；
 /// - 停止 / 删除会话 / 引擎销毁时统一 `cancel`，保证 continuation 只恢复一次。
 @MainActor
 final class AskUserBroker: ObservableObject {
@@ -42,8 +42,8 @@ final class AskUserBroker: ObservableObject {
     private var slots: [String: Slot] = [:]
     private var sessionByCall: [String: UUID] = [:]
 
-    /// ask_user 自带的等待时长（工具自带超时；用户开发/批准安装即同意）。
-    /// nonisolated 让 AgentTool.executionTimeout 能在非主线程上下文读取同一个值。
+    /// ask_user 的缺省等待时长（插件 timeout 显式声明时由 UserQuestionRequest.timeoutSeconds 覆盖）。
+    /// nonisolated 让 AgentTool 等非主线程上下文也能读取。
     nonisolated static let timeoutSeconds: TimeInterval = 5 * 60
 
     func request(_ request: UserQuestionRequest, sessionID: UUID) async -> Outcome {
@@ -52,7 +52,7 @@ final class AskUserBroker: ObservableObject {
         guard !sessionByCall.values.contains(sessionID) else { return .skipped }
 
         let timeout = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(Self.timeoutSeconds * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(request.effectiveTimeoutSeconds * 1_000_000_000))
             self.settle(callId: callId, outcome: .timedOut)
         }
         let outcome = await withCheckedContinuation { (cont: CheckedContinuation<Outcome, Never>) in
