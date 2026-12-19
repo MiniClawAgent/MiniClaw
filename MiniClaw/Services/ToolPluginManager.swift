@@ -226,6 +226,10 @@ final class ToolPluginManager {
         "remote_host": { _ in RemoteHostTool() },
         // 2026-11-12 新增：DeepSeek 联网搜索（Search API，复用 DeepSeek 服务商 Key）。
         "web_search": { _ in WebSearchTool() },
+        // [S134] 唐唐：所有 AI 能用的工具都要是可开关插件。ask_user 从 AgentRunService
+        // 直注册迁到自带 tool 插件包 com.miniclaw.builtin.askuser；关掉该插件后
+        // enabledPluginTools 不再返回它 → 模型看不到 schema，也不注入 ask_user 提示。
+        "ask_user": { AskUserTool(currentSessionID: $0) },
     ]
 
     /// [2026-11-25] 该内置工具当前**是否有条件交给模型**。
