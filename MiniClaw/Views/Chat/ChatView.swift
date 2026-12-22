@@ -17,6 +17,7 @@ struct ChatView: View {
     @State private var revision = 0
     @State private var showTokenUsage = false
     @State private var showFileManager = false
+    @State private var showRenderDiagnostics = false
     @State private var showTerminal = false
     @State private var showBrowser = false
     /// [S118] 点聊天链接时带进浏览器的 URL；普通「浏览器」入口为 nil。
@@ -190,6 +191,17 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showBrowser, onDismiss: { browserStartURL = nil }) {
             BrowserView(startURL: browserStartURL).presentationDetents([.large])
+        }
+        // [S152] 诊断页入口：复用现有 RenderDiagnosticsView，不另造诊断 UI。
+        .sheet(isPresented: $showRenderDiagnostics) {
+            NavigationStack {
+                RenderDiagnosticsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(String(localized: "done")) { showRenderDiagnostics = false }
+                        }
+                    }
+            }
         }
         // [S122] 子代理详情：底部 sheet，内容复用主会话同一套新列表渲染。
         .sheet(item: $activeSubagentConversation) { conv in
@@ -503,6 +515,11 @@ struct ChatView: View {
             // AI 的 shell_execute 工具和终端查看页代码保留，仅去掉这个菜单入口。
             Button { showBrowser = true } label: {
                 Label(String(localized: "browser"), systemImage: "safari")
+            }
+            Divider()
+            // [S152] 恢复渲染诊断入口；与开发者选项里的 RenderDiagnosticsView 同一页面。
+            Button { showRenderDiagnostics = true } label: {
+                Label(String(localized: "render_diagnostics"), systemImage: "waveform.path.ecg")
             }
         } label: {
             Image(systemName: "ellipsis")

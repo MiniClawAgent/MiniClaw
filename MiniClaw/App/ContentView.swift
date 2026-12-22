@@ -21,6 +21,10 @@ struct ContentView: View {
         }
         .onChange(of: appState.selectedSession) { newValue in
             if let session = newValue {
+                // [S152] 若在会话页内直接切换到另一会话，先为旧会话走离开编排。
+                if isChatActive, let previous = chatSession, previous.id != session.id {
+                    leaveConversation(previous)
+                }
                 chatSession = session
                 isChatActive = true
             }
@@ -30,6 +34,7 @@ struct ContentView: View {
         // 也会把 ChatView 暂时移出层级并触发 onDisappear，导致误清理。
         .onChange(of: isChatActive) { active in
             if !active {
+                if let leaving = chatSession { leaveConversation(leaving) }
                 chatSession = nil
                 appState.selectedSession = nil
             }
@@ -95,6 +100,20 @@ struct ContentView: View {
                 .transition(.opacity)
                 .animation(.easeInOut(duration: 0.15), value: currentConfirmItem?.id)
             }
+        }
+    }
+
+    /// [S152] 离开会话的唯一编排入口（导航 pop / 在会话页内切到另一会话）：
+    /// 1) 记忆开启时调度复盘分身（服务内部自去重/判忙）；2) 仅对真正无消息、无运行中的
+    /// 空会话清理。不放在 ChatView.onDisappear：全屏 cover 也会触发它。
+    private func leaveConversation(_ session: ChatSession) {
+        if SettingsStore.shared.settings.memory.isEnabled {
+            SessionReviewService.shared.schedule(sessionID: session.id)
+        }
+        if session.messages.isEmpty,
+           appState.chatRuntimes[session.id] == nil,
+           (appState.pendingUserMessages[session.id]?.isEmpty ?? true) {
+            _ = SessionManager.shared.deleteSession(id: session.id)
         }
     }
 }

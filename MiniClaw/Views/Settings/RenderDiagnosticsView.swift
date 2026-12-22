@@ -122,7 +122,7 @@ struct RenderDiagnosticsView: View {
                 Text("逐块类型/状态的完整统计用 tools/matrix_coverage.sh 读测试库；这里只看会话在不在、有多少条。")
             }
         }
-        .navigationTitle("渲染诊断")
+        .navigationTitle(String(localized: "render_diagnostics"))
         .onReceive(timer) { _ in tick &+= 1 }   // 1s 刷新（观察计数器增长）
         .onAppear { health.writeNow() }
     }
