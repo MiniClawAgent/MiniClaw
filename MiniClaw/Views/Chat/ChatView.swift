@@ -441,17 +441,41 @@ struct ChatView: View {
         }
     }
 
+    /// [S151] 占位标题显示首条用户消息前 8 字（超出才补单字符省略号）；
+    /// AI 自动命名或用户手动改名的正式标题完整显示。
+    private var headerTitle: String {
+        func localizedDefault(_ title: String) -> String {
+            title == "NewChat" ? String(localized: "new_chat_title") : title
+        }
+        if session.titleIsPlaceholder,
+           let first = session.messages.first(where: { $0.role == .user })?.content {
+            let trimmed = first.trimmingCharacters(in: .whitespacesAndNewlines)
+            let prefix = String(trimmed.prefix(8))
+            return trimmed.count > 8 ? prefix + "…" : prefix
+        }
+        return localizedDefault(session.title)
+    }
+
+    /// [S151] 回复运行中，标题栏模型名显示本轮实际模型（session.modelName）；
+    /// 其余时候显示当前配置模型。
+    private var headerModelName: String {
+        if session.status == .running && !session.modelName.isEmpty { return session.modelName }
+        return AppState.shared?.currentModelDisplayName ?? ""
+    }
+
     /// 标题栏交给系统渲染，不自绘背景/渐变（滚到顶部由系统给透明 scrollEdgeAppearance）。
     private var header: some View {
         VStack(spacing: 1) {
             // [S122] 标题 → 灵魂设置；模型名 → 模型管理（回到旧版入口语义）。
-            Text(session.title)
+            Text(headerTitle)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .contentShape(Rectangle())
                 .onTapGesture { showSoulSettings = true }
-            Text(AppState.shared?.currentModelDisplayName ?? "")
+            Text(headerModelName)
                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .contentShape(Rectangle())
                 .onTapGesture { showModelManagement = true }
         }
