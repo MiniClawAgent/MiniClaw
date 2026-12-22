@@ -269,12 +269,29 @@ struct ChatView: View {
         }
         // [S118] 聊天文字里点链接（MiniClawOpenURLHandler.openLinksInline()==true）：
         // 带 URL 打开内置浏览器 sheet。普通 http 链接沿用 BrowserView.startURL 的新标签路径。
+        // [S153] miniclaw:// 链接先按当前会话解析为实际文件 → FilePreviewPresenter 统一预览；
+        // 非文件深链回落 UIApplication.open（交给 App.onOpenURL → handleDeepLink）。
         .onReceive(NotificationCenter.default.publisher(for: .miniClawOpenURLRequested)) { note in
-            guard let url = note.object as? URL,
-                  let scheme = url.scheme?.lowercased(),
-                  scheme == "http" || scheme == "https" else { return }
-            browserStartURL = url
-            showBrowser = true
+            guard let url = note.object as? URL else { return }
+            let scheme = url.scheme?.lowercased() ?? ""
+            if scheme == "http" || scheme == "https" {
+                browserStartURL = url
+                showBrowser = true
+                return
+            }
+            if scheme == "miniclaw" {
+                if let fileURL = FileSystemManager.shared.resolveMiniClawResourceURL(
+                    url.absoluteString, sessionID: session.id),
+                   FileManager.default.fileExists(atPath: fileURL.path) {
+                    AppLogger.shared.info("[FileOpen] OK \(url.absoluteString) resolved=\(fileURL.path)", category: "FileOpen")
+                    FilePreviewPresenter.present(fileURL: fileURL)
+                } else {
+                    AppLogger.shared.info("[FileOpen] fallback deep link \(url.absoluteString)", category: "FileOpen")
+                    UIApplication.shared.open(url)
+                }
+                return
+            }
+            if url.isFileURL { FilePreviewPresenter.present(fileURL: url) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .chatInputAppendRequested)) { note in
             if let sid = note.userInfo?["sessionID"] as? String, sid != session.id.uuidString { return }

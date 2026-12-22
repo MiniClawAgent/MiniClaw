@@ -93,7 +93,11 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
                   in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool {
         guard interaction == .invokeDefaultAction else { return false }
         let scheme = URL.scheme?.lowercased() ?? ""
-        if (scheme == "http" || scheme == "https"), MiniClawOpenURLHandler.openLinksInline() {
+        if scheme == "miniclaw" {
+            // [S153] 交给 ChatView 用当前 sessionID 解析成会话文件 URL 后进统一预览；
+            // 非文件型 miniclaw 深链由 ChatView 回落 UIApplication.open。
+            NotificationCenter.default.post(name: .miniClawOpenURLRequested, object: URL)
+        } else if (scheme == "http" || scheme == "https"), MiniClawOpenURLHandler.openLinksInline() {
             NotificationCenter.default.post(name: .miniClawOpenURLRequested, object: URL)
         } else {
             UIApplication.shared.open(URL)
