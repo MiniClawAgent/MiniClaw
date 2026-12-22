@@ -145,11 +145,50 @@ extension AgentRunService {
             toolNames.append(engineReserved)
         }
         toolNames.sort()
-        // 联网工具可用性：提示词前缀是静态的（要进缓存），这里按本轮真实工具清单补一句
-        // 动态提示，避免用户未启用联网插件时模型误以为「没有搜索能力」而拒绝任务。
-        let webSearchAvailabilityNote = toolNames.contains("web_search")
-            ? "需要联网检索时优先用 `web_search`；打开/操作具体网页用 `browser`；执行命令用 `shell_execute`；其他需求用文字回答。"
-            : "本轮**未启用 `web_search`**：联网检索请改用 `browser` 打开 **必应**（`https://cn.bing.com/search?q=<关键词>`，抓取与可达率最高），或用 `shell_execute` 的 wget/curl 抓取公开网页，不要因此拒绝任务。"
+        // [S155] 联网/浏览器/终端工具已迁到可开关插件：静态提示会提到它们，但关闭后
+        // 本轮动态提示必须只推荐实际存在的工具，明确列出被关闭的 14 个工具为不可用。
+        let hasWebSearch = toolNames.contains("web_search")
+        let hasBrowser = toolNames.contains("browser")
+        let hasShell = toolNames.contains("shell_execute")
+        var searchHints: [String] = []
+        if hasWebSearch { searchHints.append("需要联网检索时优先用 `web_search`。") }
+        if hasBrowser {
+            if hasWebSearch {
+                searchHints.append("打开/操作具体网页用 `browser`。")
+            } else {
+                searchHints.append("本轮**未启用 `web_search`**：联网检索请改用 `browser` 打开 **必应**（`https://cn.bing.com/search?q=<关键词>`，抓取与可达率最高），不要因此拒绝任务。")
+            }
+        }
+        if hasShell {
+            searchHints.append("执行命令用 `shell_execute`。")
+            if !hasWebSearch && !hasBrowser {
+                searchHints.append("联网检索可用 `shell_execute` 的 wget/curl 抓取公开网页，不要因此拒绝任务。")
+            }
+        }
+        if searchHints.isEmpty {
+            searchHints.append("本轮未启用联网检索、`browser` 与 `shell_execute`；若任务需要联网或运行命令，请直接说明当前不可用，不要编造结果。")
+        }
+        let webSearchAvailabilityNote = searchHints.joined(separator: " ")
+
+        var networkFallback: [String] = []
+        if hasWebSearch { networkFallback.append("- 有 `web_search` 就优先用它。") }
+        if hasBrowser {
+            networkFallback.append("- 打开/操作具体网页或按站内路径检索用 `browser`；网页检索优先必应：`https://cn.bing.com/search?q=<关键词>`，其次 `https://www.bing.com/search?q=` 或 DuckDuckGo HTML。")
+        }
+        if hasShell {
+            networkFallback.append("- 需要纯文本抓取或执行命令时用 `shell_execute`（可用 `wget`/`curl` 抓取公开网页，同样先试必应）；不要回显密钥。")
+        }
+        if !networkFallback.isEmpty { networkFallback.insert("**联网检索的可用途径（仅列本轮已启用的工具）：**", at: 0) }
+        let networkFallbackNote = networkFallback.joined(separator: "\n")
+
+        let migratedCoreTools = ["file_read", "list_dir", "file_write", "file_edit", "read_document",
+                                 "browser", "miniclaw_browser_use", "shell_execute",
+                                 "sessions_cli", "miniclaw_open", "miniclaw_debug", "skill_load",
+                                 "read_subagent_result", "miniclaw_plugin"]
+        let disabledCoreTools = migratedCoreTools.filter { !toolNames.contains($0) }
+        let disabledCoreNote = disabledCoreTools.isEmpty
+            ? ""
+            : "本轮以下工具因插件被关闭或未启用，不可调用：\(disabledCoreTools.map { "`\($0)`" }.joined(separator: "、"))。若上文提到这些工具，请以本次 `tools` 字段为准。"
         // [2026-11-27 前缀缓存 P1] **删掉工具名清单**：它和请求的 `tools` 字段完全重复
         // （schema 名就在里面），每轮重发约 150~250 token 的纯冗余文本。
         // 只保留"数量 + 唯一白名单"这句约束（防模型编造工具名），并改成引用 `tools` 字段。
@@ -161,8 +200,8 @@ extension AgentRunService {
         ## 可用工具 — 以本次请求 `tools` 字段为准，仅可调用其中列出的工具名。
         不得编造 `tools` 中不存在的工具名。
         \(webSearchAvailabilityNote)
-
-        **联网检索的降级顺序：** 有 `web_search` 就优先用它；没有（插件未启用/未配置 Key）就用 `browser`——**引擎优先必应 `https://cn.bing.com/search?q=<关键词>`**（实测抓取与可达率最高），必应不可用再试 `https://www.bing.com/search?q=` 或 DuckDuckGo HTML；`browser` 不可用或需要纯文本抓取时，用 `shell_execute` 执行 `wget`/`curl`（同样先必应）。不要因为缺少搜索工具就拒绝联网任务或编造结果。
+        \(networkFallbackNote.isEmpty ? "" : "\n" + networkFallbackNote)
+        \(disabledCoreNote.isEmpty ? "" : "\n" + disabledCoreNote)
         """)
 
         // 3.5.1 环境变量(设置页可改,不进前缀)

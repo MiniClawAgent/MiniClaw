@@ -27,35 +27,14 @@ final class AgentRunService {
     // MARK: - 工具路由（单一事实来源：主会话引擎 / 上下文估算共用）
 
     /// 装配本轮可用的 Agent 工具。
-    /// Stage-6b：系统能力类工具（memory/Apple 系/config/model-use）改由内置 tool 插件包
-    /// 声明驱动（见 ToolPluginManager），会话耦合类仍在此无条件注册。
+    /// [S155] 所有 AI 工具（系统能力、会话耦合、ask_user、14 个原直注册工具）均由
+    /// 内置 tool 插件包声明驱动（见 ToolPluginManager），这里只统一注册已启用插件的工具。
     func buildToolRouter(sessionID: UUID) -> ToolRouter {
         let toolRouter = ToolRouter()
-        // 4.1 Agent 原生工具（会话耦合类——启停属运行限制治理，不走插件化）
-        toolRouter.register(FileReadTool(currentSessionID: sessionID))
-        toolRouter.register(ListDirTool(currentSessionID: sessionID))
-        toolRouter.register(FileWriteTool(currentSessionID: sessionID))
-        toolRouter.register(FileEditTool(currentSessionID: sessionID))
-        // 注：`apple_image` / `apple_vision` 原在此注册，已迁至 ToolPluginManager 的
-        // builtinFactories——归入 `apple-` 前缀族后应出现在插件列表并受插件开关控制。
-        // 工厂闭包可接收 sessionID，会话隔离路径解析能力不受影响。
-        toolRouter.register(ReadDocumentTool(currentSessionID: sessionID))
-        toolRouter.register(ShellExecuteTool(currentSessionID: sessionID))
-        toolRouter.register(BrowserTool(currentSessionID: sessionID))
-        // 4.3 MiniClaw 基础设施工具（会话耦合类）
-        toolRouter.register(SessionsTool(currentSessionID: sessionID))
-        toolRouter.register(MiniClawOpenTool(currentSessionID: sessionID))
-        toolRouter.register(MiniClawBrowserUseTool(currentSessionID: sessionID))
-        toolRouter.register(MiniClawDebugTool(currentSessionID: sessionID))
-        // 4.4 渐进式技能加载工具（按需读入技能正文，避免每轮全量注入）
-        toolRouter.register(SkillLoadTool(currentSessionID: sessionID))
-        // 4.5 子代理结果分页读取（dispatch_subagent 只回有界预览，本工具读完整回答）
-        toolRouter.register(ReadSubagentResultTool(currentSessionID: sessionID))
-        // 4.5b 插件管理（AI 自主安装/启停；install 受通用页确认开关守卫）
-        toolRouter.register(PluginTool(currentSessionID: sessionID))
-        // 4.5c 向用户提问（ask_user）已迁移到自带 tool 插件 com.miniclaw.builtin.askuser，
-        // 由通用插件开关控制是否暴露；此处不再直注册（唐唐 2026-12-19：所有 AI 可用工具
-        // 都要做成可开关插件）。
+        // [S155] 会话耦合类工具（文件/浏览器/终端/会话与扩展，共 14 个）已全部迁到
+        // 内置 tool 插件包（filetools / browser / shell / workflow），由下方 4.6 的
+        // enabledPluginTools 统一产出；不再在此无条件注册。插件关闭后 schema 与执行
+        // 均从 ToolRouter 移除，与 memory / Apple 能力工具同一套启停标准。
         // 4.6 tool 类型插件（Stage-6a/6b）：已启用插件的工具统一注册。
         // shell 后端 = 声明式脚本工具；builtin 后端 = 内置系统能力类工具的插件化声明
         // （memory/Apple 系/config/model-use——Swift 执行，包承载归属与启停）。

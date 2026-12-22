@@ -238,6 +238,23 @@ final class ToolPluginManager {
         // 直注册迁到自带 tool 插件包 com.miniclaw.builtin.askuser；关掉该插件后
         // enabledPluginTools 不再返回它 → 模型看不到 schema，也不注入 ask_user 提示。
         "ask_user": { sessionID, _ in AskUserTool(currentSessionID: sessionID)  },
+        // [S155] 其余 14 个原 AgentRunService 直注册工具全部迁成内置 tool 插件声明：
+        // 文件工具包 / 浏览器工具包 / 终端命令包 / 会话与扩展工具包。
+        // 仍由这里注入 sessionID，schema/执行逻辑保持原 AgentTool 单一真相源。
+        "file_read": { sessionID, _ in FileReadTool(currentSessionID: sessionID) },
+        "list_dir": { sessionID, _ in ListDirTool(currentSessionID: sessionID) },
+        "file_write": { sessionID, _ in FileWriteTool(currentSessionID: sessionID) },
+        "file_edit": { sessionID, _ in FileEditTool(currentSessionID: sessionID) },
+        "read_document": { sessionID, _ in ReadDocumentTool(currentSessionID: sessionID) },
+        "browser": { sessionID, _ in BrowserTool(currentSessionID: sessionID) },
+        "miniclaw_browser_use": { sessionID, _ in MiniClawBrowserUseTool(currentSessionID: sessionID) },
+        "shell_execute": { sessionID, _ in ShellExecuteTool(currentSessionID: sessionID) },
+        "sessions_cli": { sessionID, _ in SessionsTool(currentSessionID: sessionID) },
+        "miniclaw_open": { sessionID, _ in MiniClawOpenTool(currentSessionID: sessionID) },
+        "miniclaw_debug": { sessionID, _ in MiniClawDebugTool(currentSessionID: sessionID) },
+        "skill_load": { sessionID, _ in SkillLoadTool(currentSessionID: sessionID) },
+        "read_subagent_result": { sessionID, _ in ReadSubagentResultTool(currentSessionID: sessionID) },
+        "miniclaw_plugin": { sessionID, _ in PluginTool(currentSessionID: sessionID) },
     ]
 
     /// [2026-11-25] 该内置工具当前**是否有条件交给模型**。

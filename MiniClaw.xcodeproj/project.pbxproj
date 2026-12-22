@@ -201,6 +201,10 @@
 		982E46CFC025447B1B0B57A07CC2C062 /* ThemeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8190EB9EDAD996B003FD88A2A8C849C /* ThemeManager.swift */; };
 		992FE2F6143FB497425A684A6BF78B00 /* com.miniclaw.builtin.websearch.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 86A8F1724A969EA70CCBC259754CAD78 /* com.miniclaw.builtin.websearch.mpk */; };
 		6C780AC1308A4903931E4B6C /* com.miniclaw.builtin.askuser.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 3FF38E2628A84B4FA98CBCCA /* com.miniclaw.builtin.askuser.mpk */; };
+		AF885829C7CD41738495E83B /* com.miniclaw.builtin.workflow.mpk in Resources */ = {isa = PBXBuildFile; fileRef = E46C4105AE1D4DAB9EFD64F3 /* com.miniclaw.builtin.workflow.mpk */; };
+		61DDBCFAA0E94E5397C74C85 /* com.miniclaw.builtin.shell.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 397F76CDAA7B4F5D8F7144D7 /* com.miniclaw.builtin.shell.mpk */; };
+		4EA2EB8B5C80438CA72EB6C9 /* com.miniclaw.builtin.browser.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 3EE770768BAA441190232CB0 /* com.miniclaw.builtin.browser.mpk */; };
+		7E38020567964E8480DB5CC1 /* com.miniclaw.builtin.filetools.mpk in Resources */ = {isa = PBXBuildFile; fileRef = B74D60E9692945C49844448E /* com.miniclaw.builtin.filetools.mpk */; };
 		9BC5D1F1C9F618C71136D18C3B71D50F /* FileTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2DBCCFFA5F5317A71E7F5F18F813E02 /* FileTools.swift */; };
 		9D34EA44F66EE8BE98618CE87340284D /* BashismDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = E09F588F8948F6D2B0CEBE3118964A4F /* BashismDetector.swift */; };
 		9D4E93D5C4AD5D73DF44D9042B719179 /* AppLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E8F3AAE58BCB71A53EBF0840B47B9E /* AppLogger.swift */; };
@@ -803,6 +807,10 @@
 		EFE9292B97226BF8D2B6C74DFBB8F9B1 /* com.miniclaw.builtin.apigateway.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.apigateway.mpk; sourceTree = "<group>"; };
 		F071D17FB9FFF030FC87322C58E9AA47 /* com.miniclaw.builtin.tools.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.tools.mpk; sourceTree = "<group>"; };
 		3FF38E2628A84B4FA98CBCCA /* com.miniclaw.builtin.askuser.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.askuser.mpk; sourceTree = "<group>"; };
+		E46C4105AE1D4DAB9EFD64F3 /* com.miniclaw.builtin.workflow.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.workflow.mpk; sourceTree = "<group>"; };
+		397F76CDAA7B4F5D8F7144D7 /* com.miniclaw.builtin.shell.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.shell.mpk; sourceTree = "<group>"; };
+		3EE770768BAA441190232CB0 /* com.miniclaw.builtin.browser.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.browser.mpk; sourceTree = "<group>"; };
+		B74D60E9692945C49844448E /* com.miniclaw.builtin.filetools.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.filetools.mpk; sourceTree = "<group>"; };
 		F0DF3CA705906B70F738E5BDA81AEE8D /* ModelGroupEditViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGroupEditViews.swift; sourceTree = "<group>"; };
 		F195DE7E59E792F708E8EAA48B502F54 /* AskUserTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskUserTool.swift; sourceTree = "<group>"; };
 		F27512D34E4468020AD04EAF25D9525A /* BackgroundTaskComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundTaskComponents.swift; sourceTree = "<group>"; };
@@ -931,6 +939,10 @@
 				F071D17FB9FFF030FC87322C58E9AA47 /* com.miniclaw.builtin.tools.mpk */,
 				86A8F1724A969EA70CCBC259754CAD78 /* com.miniclaw.builtin.websearch.mpk */,
 				3FF38E2628A84B4FA98CBCCA /* com.miniclaw.builtin.askuser.mpk */,
+				E46C4105AE1D4DAB9EFD64F3 /* com.miniclaw.builtin.workflow.mpk */,
+				397F76CDAA7B4F5D8F7144D7 /* com.miniclaw.builtin.shell.mpk */,
+				3EE770768BAA441190232CB0 /* com.miniclaw.builtin.browser.mpk */,
+				B74D60E9692945C49844448E /* com.miniclaw.builtin.filetools.mpk */,
 			);
 			name = BundledPlugins;
 			path = MiniClaw/Resources/BundledPlugins;
@@ -1750,6 +1762,10 @@
 				55B31280E2B991E7E904940706F13DF5 /* com.miniclaw.builtin.tools.mpk in Resources */,
 				992FE2F6143FB497425A684A6BF78B00 /* com.miniclaw.builtin.websearch.mpk in Resources */,
 				6C780AC1308A4903931E4B6C /* com.miniclaw.builtin.askuser.mpk in Resources */,
+				AF885829C7CD41738495E83B /* com.miniclaw.builtin.workflow.mpk in Resources */,
+				61DDBCFAA0E94E5397C74C85 /* com.miniclaw.builtin.shell.mpk in Resources */,
+				4EA2EB8B5C80438CA72EB6C9 /* com.miniclaw.builtin.browser.mpk in Resources */,
+				7E38020567964E8480DB5CC1 /* com.miniclaw.builtin.filetools.mpk in Resources */,
 				5BA4A77CBEFA24BD873802FC68ABBC53 /* mathFonts.bundle in Resources */,
 				9165BB74342F79D1E6F8CFE564AC410B /* rootfs in Resources */,
 				B5A8FA7F503F213B5928011CAD598DC0 /* 关于MiniClaw.md in Resources */,
