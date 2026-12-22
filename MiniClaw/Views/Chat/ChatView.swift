@@ -16,6 +16,7 @@ struct ChatView: View {
     /// 每次发送 +1，驱动列表重建（不做隐式观察，数据流单向）。
     @State private var revision = 0
     @State private var showTokenUsage = false
+    @State private var showFileManager = false
     @State private var showTerminal = false
     @State private var showBrowser = false
     /// [S118] 点聊天链接时带进浏览器的 URL；普通「浏览器」入口为 nil。
@@ -177,6 +178,7 @@ struct ChatView: View {
             ToolbarItem(placement: .navigationBarTrailing) { sessionMenu }
         }
         .sheet(isPresented: $showTokenUsage) { SessionTokenUsageView(session: session) }
+        .sheet(isPresented: $showFileManager) { SessionFileManagerView(sessionID: session.id) }
         // [S143] 添加密钥横幅 → 与设置页同一套 ProviderSettingsView（不另造选择界面）。
         .sheet(isPresented: $showProviderSettings) {
             NavigationStack {
@@ -469,6 +471,10 @@ struct ChatView: View {
                 Label(String(localized: "context_usage"), systemImage: "gauge.with.needle")
             }
             Divider()
+            // [S150] 恢复会话文件管理器入口：复用 UnifiedFileBrowser（不另造浏览/预览器）。
+            Button { showFileManager = true } label: {
+                Label(String(localized: "file_management_for_the_current_session"), systemImage: "folder")
+            }
             // [S90] 终端入口隐藏：不再让用户手动进终端自己输入执行内容。
             // AI 的 shell_execute 工具和终端查看页代码保留，仅去掉这个菜单入口。
             Button { showBrowser = true } label: {
