@@ -8,6 +8,9 @@ extension Notification.Name {
 /// 只承接系统选中交互的透明宿主：文字由 `ChatRowCanvas` 用同一次排版绘制，
 /// 本视图把前景设为透明，不画字、不回报高度、不改布局。
 final class ChatSelectionTextView: UITextView, UITextViewDelegate {
+    /// [S154] 长按菜单：由 ChatRowCell 按当前行 messageID 提供消息级动作。
+    var menuProvider: (() -> UIMenu?)?
+
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: nil)
         isEditable = false
@@ -82,7 +85,10 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
             NotificationCenter.default.post(name: .chatInputAppendRequested, object: nil,
                                             userInfo: ["text": text])
         }
-        return UIMenu(children: suggestedActions + [append])
+        // [S154] 在不破坏系统 Copy/Lookup 与既有「添加到输入框」的前提下，并入消息级长按动作。
+        var children = suggestedActions + [append]
+        if let extra = menuProvider?()?.children { children.append(contentsOf: extra) }
+        return UIMenu(children: children)
     }
 
     /// [S118] 聊天消息的链接点击：通用设置「在内置浏览器中打开链接」。

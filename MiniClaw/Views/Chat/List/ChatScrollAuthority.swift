@@ -180,6 +180,86 @@ final class ChatScrollAuthority {
         }
     }
 
+    // MARK: - [S154] 长按「复制截图」的分页快照（offset 写入仍只在本类）
+
+    /// 把 table 的 [firstRow…lastRow] 行分页绘制为一张长图。
+    /// 临时滚动 collectionView 以渲染视口外的行，结束后恢复原 offset；
+    /// 调用方一定处于空闲态且 UI 在主线程上。
+    func snapshotRows(from firstRow: Int, through lastRow: Int) -> UIImage? {
+        guard let cv = collectionView, let table,
+              firstRow >= 0, lastRow >= firstRow, lastRow < table.rows.count,
+              cv.bounds.width > 1 else { return nil }
+        let top = max(0, insets.top)
+        let bottom = max(0, insets.bottom)
+        let viewport = cv.bounds.height - top - bottom
+        guard viewport > 20 else { return nil }
+        let startY = table.offsets[firstRow]
+        let endY = table.offsets[lastRow] + table.heights[lastRow]
+        let totalHeight = endY - startY
+        guard totalHeight > 1 else { return nil }
+
+        let savedOffset = cv.contentOffset
+        let savedInteraction = cv.isUserInteractionEnabled
+        cv.isUserInteractionEnabled = false
+        defer {
+            cv.setContentOffset(savedOffset, animated: false)
+            cv.isUserInteractionEnabled = savedInteraction
+        }
+
+        // 清掉可能仍驻留的文字选区，避免把选中高亮带进截图。
+        func clearSelection(in view: UIView) {
+            if let tv = view as? UITextView { tv.selectedTextRange = nil }
+            for sub in view.subviews { clearSelection(in: sub) }
+        }
+        clearSelection(in: cv)
+
+        let background = UIColor.systemBackground.resolvedColor(with: cv.traitCollection)
+        let screenScale = max(1, cv.traitCollection.displayScale)
+        let scale = min(screenScale, max(1, 16000 / totalHeight))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = true
+        format.preferredRange = .standard
+
+        var slices: [(image: UIImage, y: CGFloat)] = []
+        var cursor = startY
+        var lastVisibleTop = -CGFloat.greatestFiniteMagnitude
+        var pages = 0
+        while cursor < endY - 0.5, pages < 200 {
+            pages += 1
+            cv.setContentOffset(CGPoint(x: savedOffset.x, y: cursor - top), animated: false)
+            cv.layoutIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+            cv.layoutIfNeeded()
+
+            let visibleTop = max(cursor, cv.contentOffset.y + top)
+            if visibleTop <= lastVisibleTop + 0.2 && pages > 1 { break }
+            lastVisibleTop = visibleTop
+            let visibleBottom = min(endY, cv.contentOffset.y + top + viewport)
+            let sliceHeight = visibleBottom - visibleTop
+            guard sliceHeight > 0.5 else { break }
+            let localRect = CGRect(x: 0, y: visibleTop - cv.contentOffset.y,
+                                   width: cv.bounds.width, height: sliceHeight)
+            let size = CGSize(width: cv.bounds.width, height: sliceHeight)
+            let slice = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                background.setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+                cv.drawHierarchy(in: localRect, afterScreenUpdates: true)
+            }
+            slices.append((slice, visibleTop - startY))
+            cursor = visibleBottom
+            if cursor >= endY - 0.5 { break }
+        }
+        guard !slices.isEmpty else { return nil }
+        let size = CGSize(width: cv.bounds.width, height: totalHeight)
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            for slice in slices {
+                slice.image.draw(in: CGRect(x: 0, y: slice.y,
+                                            width: cv.bounds.width, height: slice.image.size.height))
+            }
+        }
+    }
+
     /// [S71] 放宽的「在底部附近」判定：`.automatic` 安全区把 adjusted bottom 从
     /// 92 切到 58 时 UIScrollView 会自行把 offset 调低 34pt，离底 34 不是用户滚走了。
     /// 4pt 的严格贴底判据会误判成「用户离开底部」→ 永不安排键盘收尾滚动。

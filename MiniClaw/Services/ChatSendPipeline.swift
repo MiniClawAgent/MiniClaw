@@ -81,6 +81,74 @@ enum ChatSendPipeline {
         return Outcome(started: started, queued: false, droppedNames: droppedNames)
     }
 
+    // MARK: - [S154] 长按「重试」/「从这里重跑」
+
+    /// 从指定 user 消息重新开始（若传 assistant，则取其前一条 user）。
+    /// 截断该 user 之后的全部消息，复用原 user 消息（不新建用户消息），再走唯一
+    /// `startRun` 入口；失败时把消息与压缩锚点恢复原样。
+    @discardableResult
+    static func retry(session: ChatSession, messageID: UUID) -> Bool {
+        guard AppState.shared?.chatRuntimes[session.id] == nil else { return false }
+        guard let targetIndex = session.messages.firstIndex(where: { $0.id == messageID }) else { return false }
+        let target = session.messages[targetIndex]
+        let userIndex: Int
+        switch target.role {
+        case .user:
+            userIndex = targetIndex
+        case .assistant:
+            guard let found = session.messages[..<targetIndex].lastIndex(where: { $0.role == .user }) else {
+                return false
+            }
+            userIndex = found
+        default:
+            return false
+        }
+        guard let routingPlan = AppState.shared?.resolveModelRoutingPlan(for: .main),
+              let firstEndpoint = routingPlan.endpoints.first else { return false }
+        let userMessage = session.messages[userIndex]
+        let (allowed, _, dropped) = AgentRunService.filterAttachments(userMessage.attachments,
+                                                                      endpoint: firstEndpoint)
+        let enrichedInput = enrich(userMessage.content, droppedPaths: dropped)
+        let snapshotMessages = session.messages
+        let snapshotAnchor = session.compactAnchorID
+        let snapshotSummary = session.compactSummary
+        let snapshotUpdatedAt = session.updatedAt
+        let snapshotSuffix = userMessage.apiContextSuffix
+
+        session.messages = Array(session.messages.prefix(userIndex + 1))
+        // 被截掉的正文可能包含旧压缩锚点：锚点已不在历史里时一并清掉。
+        if let anchor = session.compactAnchorID,
+           !session.messages.contains(where: { $0.id == anchor }) {
+            session.compactAnchorID = nil
+            session.compactSummary = nil
+        }
+        userMessage.apiContextSuffix = nil
+        session.updatedAt = Date()
+        SessionManager.shared.persist(session)
+
+        let started = AgentRunService.shared.startRun(
+            session: session,
+            enrichedInput: enrichedInput,
+            userMessageID: userMessage.id,
+            routingPlan: routingPlan,
+            allowedAttachments: allowed,
+            injectedSkill: nil,
+            thinkingLevel: session.thinkingLevel,
+            deepLinkCallback: nil,
+            uiHooks: nil) != nil
+        if !started {
+            session.messages = snapshotMessages
+            session.compactAnchorID = snapshotAnchor
+            session.compactSummary = snapshotSummary
+            session.updatedAt = snapshotUpdatedAt
+            userMessage.apiContextSuffix = snapshotSuffix
+            SessionManager.shared.persist(session)
+            AppLogger.shared.warn("[Retry] startRun failed; restored transcript message=\(messageID.uuidString.prefix(8))",
+                                  category: "Chat")
+        }
+        return started
+    }
+
     /// 深链附件数据的落盘（headless 特有；UI 侧附件已由输入栏落好）。
     static func store(deepLinkAttachments: [AppState.DeepLinkAttachment], sessionID: UUID) -> [String] {
         guard !deepLinkAttachments.isEmpty else { return [] }

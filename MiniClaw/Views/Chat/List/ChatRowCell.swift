@@ -10,6 +10,9 @@ private enum CanvasHit {
 final class ChatRowCell: UICollectionViewCell {
     static let reuseID = "ChatRowCell"
 
+    /// [S154] 按 messageID 构造长按菜单（ChatListController 注入）。
+    var menuProvider: ((UUID) -> UIMenu?)?
+
     private let canvas = ChatRowCanvas()
     private let selectionHost = ChatSelectionTextView()
     // [S136] 整层 host 会盖在 selectionHost 上吞掉所有触摸（S40 起的选择宿主角落被挡住）。
@@ -27,6 +30,13 @@ final class ChatRowCell: UICollectionViewCell {
         contentView.addSubview(respondingRing)
         // 附件视图在最上层：可点可滚，其余区域仍由透明选择宿主承接。
         contentView.addSubview(attachmentHost)
+        // [S154] 无文字宿主的行（思考/工具指示器、状态行）由 canvas 承接长按菜单；
+        // 文字行被上层透明 ChatSelectionTextView 覆盖，走其 editMenuForTextIn 扩展。
+        canvas.addInteraction(UIContextMenuInteraction(delegate: self))
+        selectionHost.menuProvider = { [weak self] in
+            guard let self, let row = self.renderedRow else { return nil }
+            return self.menuProvider?(row.messageID)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -100,6 +110,16 @@ final class ChatRowCell: UICollectionViewCell {
         respondingRing.frame = CGRect(x: 0, y: (contentView.bounds.height - side) / 2,
                                       width: side, height: side)
         respondingRing.start()
+    }
+}
+
+extension ChatRowCell: UIContextMenuInteractionDelegate {
+    /// [S154] 指示器/状态等非文字行的长按菜单（消息级动作）。
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let row = renderedRow, let menu = menuProvider?(row.messageID),
+              !menu.children.isEmpty else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
     }
 }
 

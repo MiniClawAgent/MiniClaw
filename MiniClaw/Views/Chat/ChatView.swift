@@ -88,7 +88,11 @@ struct ChatView: View {
                                   onScrollTargetConsumed: {
                                       appState.scrollToMessageID = nil
                                       appState.scrollToSearchText = nil
-                                  })
+                                  },
+                                  onEditMessage: { editMessage($0) },
+                                  onRetryMessage: { retryMessage($0) },
+                                  onCompactAbove: { compactAbove($0) },
+                                  onRerunFromHere: { retryMessage($0) })
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
                 // 会话切换必须重建控制器（其 session 是不可变的），否则标题切了列表还是旧会话。
@@ -694,6 +698,45 @@ struct ChatView: View {
         PermissionManager.shared.requestLocalNetwork()
     }
 
+    // MARK: - [S154] 长按菜单动作（编辑 / 重试 / 折叠上方 / 从这里重跑）
+
+    /// 回填该条用户消息到输入框并聚焦（不新建消息）。
+    private func editMessage(_ messageID: UUID) {
+        guard let msg = session.messages.first(where: { $0.id == messageID }),
+              msg.role == .user else { return }
+        inputText = msg.content
+        isInputFocused = true
+    }
+
+    /// 重试 / 从这里重跑：ChatSendPipeline 截断到该轮 user 消息并复用原消息重新 startRun。
+    private func retryMessage(_ messageID: UUID) {
+        if ChatSendPipeline.retry(session: session, messageID: messageID) {
+            revision += 1
+        }
+    }
+
+    /// 折叠上方：给所选消息之前的历史生成摘要并设 compactAnchor；旧实现走同一
+    /// generateCompactionSummary / buildHistory 机制，不新造上下文格式。
+    private func compactAbove(_ messageID: UUID) {
+        guard AppState.shared?.chatRuntimes[session.id] == nil,
+              let idx = session.messages.firstIndex(where: { $0.id == messageID }), idx > 0 else { return }
+        Task { @MainActor in
+            guard let summary = await AgentRunService.shared.generateCompactionSummary(
+                session: session, anchorMessageID: messageID) else {
+                AppLogger.shared.warn("[CompactAbove] summary unavailable anchor=\(messageID.uuidString.prefix(8))",
+                                      category: "Chat")
+                return
+            }
+            guard session.messages.contains(where: { $0.id == messageID }) else { return }
+            session.compactAnchorID = messageID
+            session.compactSummary = summary
+            session.updatedAt = Date()
+            SessionManager.shared.persist(session)
+            revision += 1
+            Task { await AgentRunService.shared.prepareContextOnSessionOpen(session, force: true) }
+        }
+    }
+
     // MARK: - 运行控制（S61 第一档7）：停止 / 软暂停 / 恢复
 
     private func pauseGeneration() { AgentRunService.shared.pauseGeneration(session: session) }
@@ -959,6 +1002,11 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
     let searchQuery: String?
     /// 定位完成或目标不存在时回调（ChatView 清 AppState.scrollToMessageID，防复滚）。
     let onScrollTargetConsumed: () -> Void
+    /// [S154] 长按菜单动作。子代理详情不传（无 edit/retry/compact 处理器，菜单自动隐藏）。
+    var onEditMessage: ((UUID) -> Void)? = nil
+    var onRetryMessage: ((UUID) -> Void)? = nil
+    var onCompactAbove: ((UUID) -> Void)? = nil
+    var onRerunFromHere: ((UUID) -> Void)? = nil
     /// [S122] 被动 revision（子代理详情每批流式）用：贴底才跟随，上滑阅读时保锚点。
     var preserveScrollOnRevision: Bool = false
     /// [S122] 子代理详情关掉主会话 runtime 的流式订阅，避免父会话 token 驱动子代理列表。
@@ -966,6 +1014,10 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
 
     final class Coordinator {
         var onScrollTargetConsumed: (() -> Void)?
+        var onEditMessage: ((UUID) -> Void)?
+        var onRetryMessage: ((UUID) -> Void)?
+        var onCompactAbove: ((UUID) -> Void)?
+        var onRerunFromHere: ((UUID) -> Void)?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -980,6 +1032,14 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
         controller.onScrollTargetConsumed = { [weak coordinator = context.coordinator] in
             coordinator?.onScrollTargetConsumed?()
         }
+        context.coordinator.onEditMessage = onEditMessage
+        context.coordinator.onRetryMessage = onRetryMessage
+        context.coordinator.onCompactAbove = onCompactAbove
+        context.coordinator.onRerunFromHere = onRerunFromHere
+        controller.onEditMessage = { [weak coordinator = context.coordinator] id in coordinator?.onEditMessage?(id) }
+        controller.onRetryMessage = { [weak coordinator = context.coordinator] id in coordinator?.onRetryMessage?(id) }
+        controller.onCompactAbove = { [weak coordinator = context.coordinator] id in coordinator?.onCompactAbove?(id) }
+        controller.onRerunFromHere = { [weak coordinator = context.coordinator] id in coordinator?.onRerunFromHere?(id) }
         controller.setScrollTarget(scrollToMessageID, searchQuery: searchQuery)
         return controller
     }
@@ -988,9 +1048,17 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
         controller.setExperimentalInput(experimentalInput)
         controller.setViewportInsets(bandHeight: bandHeight)
         context.coordinator.onScrollTargetConsumed = onScrollTargetConsumed
+        context.coordinator.onEditMessage = onEditMessage
+        context.coordinator.onRetryMessage = onRetryMessage
+        context.coordinator.onCompactAbove = onCompactAbove
+        context.coordinator.onRerunFromHere = onRerunFromHere
         controller.onScrollTargetConsumed = { [weak coordinator = context.coordinator] in
             coordinator?.onScrollTargetConsumed?()
         }
+        controller.onEditMessage = { [weak coordinator = context.coordinator] id in coordinator?.onEditMessage?(id) }
+        controller.onRetryMessage = { [weak coordinator = context.coordinator] id in coordinator?.onRetryMessage?(id) }
+        controller.onCompactAbove = { [weak coordinator = context.coordinator] id in coordinator?.onCompactAbove?(id) }
+        controller.onRerunFromHere = { [weak coordinator = context.coordinator] id in coordinator?.onRerunFromHere?(id) }
         controller.setScrollTarget(scrollToMessageID, searchQuery: searchQuery)
         guard revision != controller.lastRevision else { return }
         controller.lastRevision = revision

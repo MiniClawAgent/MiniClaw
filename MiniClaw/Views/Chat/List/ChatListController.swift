@@ -3,7 +3,7 @@ import UIKit
 /// 会话列表容器：把消息投影成行表，交给只读布局与唯一滚动权威。
 /// 本类不计算高度、不写 contentOffset、不写 contentInset。
 @MainActor
-final class ChatListController: UIViewController, UICollectionViewDataSource, UIGestureRecognizerDelegate {
+final class ChatListController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate, UIGestureRecognizerDelegate {
     private let session: ChatSession
     private let style: ChatTextStyle
     private let listLayout = ChatListLayout()
@@ -38,6 +38,11 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
     var onScrollTargetConsumed: (() -> Void)?
     /// [S146] 挂在 collectionView 的持久指示器点击手势，不随流式 reloadData 重建 cell 而丢。
     private var indicatorTap: UITapGestureRecognizer?
+    /// [S154] 长按菜单动作 → ChatView（编辑需回填输入框与焦点，重试/折叠/重跑需刷新 revision）。
+    var onEditMessage: ((UUID) -> Void)?
+    var onRetryMessage: ((UUID) -> Void)?
+    var onCompactAbove: ((UUID) -> Void)?
+    var onRerunFromHere: ((UUID) -> Void)?
 
     init(session: ChatSession, style: ChatTextStyle, experimentalInput: Bool = false,
          bindStream: Bool = true) {
@@ -62,6 +67,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         collectionView.keyboardDismissMode = .interactive
         collectionView.register(ChatRowCell.self, forCellWithReuseIdentifier: ChatRowCell.reuseID)
         collectionView.dataSource = self
+        collectionView.delegate = self
         view.addSubview(collectionView)
         let indicatorTap = UITapGestureRecognizer(target: self, action: #selector(handleIndicatorTap(_:)))
         indicatorTap.cancelsTouchesInView = false
@@ -440,6 +446,74 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         return false
     }
 
+    // MARK: - [S154] 消息长按菜单（文字行走 ChatSelectionTextView 的 editMenuForTextIn；
+    // 指示器/状态等非文字行走 Cell.canvas 的 UIContextMenuInteraction）
+
+    private func messageMenu(for messageID: UUID) -> UIMenu? {
+        guard let message = session.messages.first(where: { $0.id == messageID }) else { return nil }
+        let messageIndex = session.messages.firstIndex(where: { $0.id == messageID }) ?? 0
+        let busy = AppState.shared?.chatRuntimes[session.id] != nil
+        var actions: [UIMenuElement] = []
+
+        if !busy, message.role == .user, let edit = onEditMessage {
+            actions.append(UIAction(title: String(localized: "Edit"),
+                                    image: UIImage(systemName: "square.and.pencil")) { _ in edit(messageID) })
+        }
+        if !busy, let retry = onRetryMessage {
+            actions.append(UIAction(title: String(localized: "Retry"),
+                                    image: UIImage(systemName: "arrow.counterclockwise")) { _ in retry(messageID) })
+        }
+        if !busy, message.role == .assistant, !message.toolCalls.isEmpty,
+           let rerun = onRerunFromHere {
+            actions.append(UIAction(title: String(localized: "Re-run From Here"),
+                                    image: UIImage(systemName: "arrow.counterclockwise.circle")) { _ in rerun(messageID) })
+        }
+        if !busy, message.role == .assistant {
+            actions.append(UIAction(title: String(localized: "Copy Screenshot"),
+                                    image: UIImage(systemName: "camera.viewfinder")) { [weak self] _ in
+                self?.copyTurnScreenshot(for: messageID)
+            })
+        }
+        if !busy, messageIndex > 0, let compact = onCompactAbove {
+            actions.append(UIAction(title: String(localized: "Compact Above"),
+                                    image: UIImage(systemName: "arrow.down.right.and.arrow.up.left"),
+                                    attributes: .destructive) { _ in compact(messageID) })
+        }
+        return actions.isEmpty ? nil : UIMenu(children: actions)
+    }
+
+    /// [S154]「复制截图」：把该消息所在的一整轮（前一条 user → 本条 assistant，含所有分段）
+    /// 由 ChatScrollAuthority 分页截成长图并写入剪贴板。
+    private func copyTurnScreenshot(for messageID: UUID) {
+        guard let message = session.messages.first(where: { $0.id == messageID }),
+              let idx = session.messages.firstIndex(where: { $0.id == messageID }),
+              let rows = table?.rows else { return }
+        let userID: UUID
+        let lastID: UUID
+        if message.role == .user {
+            userID = message.id
+            lastID = session.messages[(idx + 1)...].first(where: { $0.role == .assistant })?.id ?? messageID
+        } else if message.role == .assistant {
+            guard let prevUser = session.messages[..<idx].last(where: { $0.role == .user }) else { return }
+            userID = prevUser.id
+            lastID = messageID
+        } else {
+            return
+        }
+        guard let firstRow = rows.firstIndex(where: { $0.messageID == userID }),
+              let lastRow = rows.lastIndex(where: { $0.messageID == lastID }),
+              lastRow >= firstRow,
+              let image = scroll?.snapshotRows(from: firstRow, through: lastRow) else {
+            AppLogger.shared.warn("[LongPress] Copy Screenshot failed message=\(messageID.uuidString.prefix(8))",
+                                  category: "Chat")
+            return
+        }
+        UIPasteboard.general.image = image
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        AppLogger.shared.info("[LongPress] Copy Screenshot ok rows=\(firstRow)...\(lastRow) size=\(Int(image.size.width))x\(Int(image.size.height))",
+                              category: "Chat")
+    }
+
     // MARK: - UICollectionViewDataSource
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -456,6 +530,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         }
         cell.render(row: table.rows[indexPath.item],
                     layout: table.layouts[indexPath.item], style: style)
+        cell.menuProvider = { [weak self] messageID in self?.messageMenu(for: messageID) }
         return cell
     }
 }
