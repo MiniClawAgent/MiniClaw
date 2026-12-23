@@ -2,16 +2,10 @@
 //  RenderDiagnosticsView.swift
 //  MiniClaw
 //
-//  [C1 · 2026-11-24] §10 的 App 内「渲染诊断」页（开发者选项进入）。
-//
-//  它和 `render-health.json` **用同一个数据源与同一个序列化函数**（`RenderHealth.jsonString()`），
-//  所以"页面看到的"和"你拉下来的文件"必然一致——这正是验收要求的那条。
-//
-//  页面四块：
-//    ① 计数器（行数/测量次数/缓存命中率/最大偏差/代际/拒绝写入）
-//    ② 最近 50 条 `[Row]`（异常时才有 warn 日志，这里全量列出便于定位）
-//    ③ `render-health.json` 原文（可直接复制；也可点「重新导出」立刻落盘）
-//    ④ 矩阵夹具状态（有没有矩阵会话、多少条消息）
+//  [S157 · 2026-12-23] 开发者选项里的「渲染诊断」。
+//  数据全部来自会话页重写后的新渲染链路：HeightAuthority / RowTable / TextKitLayout
+//  的一次真实组装与 ChatScrollAuthority.commit。诊断只读旁路，不参与布局判定。
+//  诊断页与 render-health.json 共用 RenderHealth.jsonString()，两边显示同一个源。
 //
 
 import SwiftUI
@@ -27,67 +21,82 @@ struct RenderDiagnosticsView: View {
     var body: some View {
         List {
             Section {
-                row("行数（最近一次快照）", "\(health.counters.rows)")
-                row("测量次数（累计）", "\(health.counters.measurements)")
-                row("缓存命中率", String(format: "%.1f%%（hit=%d miss=%d）",
-                                       health.counters.cacheHitRate * 100,
-                                       health.counters.cacheHit, health.counters.cacheMiss))
-                row("最大偏差", String(format: "%.1f pt", health.counters.maxDelta))
-                row("最大偏差行", health.counters.maxDeltaRow)
-                row("滚动期测量", "\(health.counters.scrollMeasures)")
-                row("延迟高度丢弃", "\(health.counters.scrollDrops)")
-                row("被拒写入", "\(health.counters.writeRejected)（其中流式收缩 \(health.counters.streamShrinkRejected)）")
-                row("流式代际", "\(health.currentGeneration)")
-                row("帧采集", "\(health.counters.frameWindows) 窗口 / \(health.counters.frameSamples) 帧")
-                row("掉帧", "\(health.counters.frameDrops)（最长帧间隔 \(String(format: "%.1f", health.counters.frameMaxGapMs))ms）")
-                row("采集状态", FramePacer.shared.runningReason.map { "进行中：\($0)" } ?? "空闲")
+                row("行数（最近一次行表）", "\(health.counters.rows)")
+                row("行表宽", String(format: "%.0f pt", health.counters.lastTableWidth))
+                row("建表 / 增量补丁（累计）",
+                    "\(health.counters.tableBuilds) / \(health.counters.tablePatches)")
+                row("最近一次", "\(health.counters.lastTableWasPatch ? "增量补丁" : "全量建表") · \(String(format: "%.2f", health.counters.lastTableMs)) ms")
+                row("最大行表耗时", String(format: "%.2f ms", health.counters.maxTableMs))
+                row("最高行", "\(String(format: "%.1f", health.counters.tallestRowHeight)) pt · \(health.counters.tallestRowKind)")
+                row("最高行 ID", health.counters.tallestRowID)
+                row("最近会话", health.counters.lastSession)
             } header: {
-                Text("计数器")
+                Text(verbatim: "行表（HeightAuthority）")
             } footer: {
-                Text("代际落后数：尚未接线（D6 的另一半，需要假流式驱动验证后再启用），此页不显示伪值。")
+                Text(verbatim: "新链路每次全量建表或流式补丁后真实上报：行数、表宽、耗时都来自刚产出的 RowTable。")
+            }
+
+            Section {
+                row("新测量文本排版（累计）", "\(health.counters.measurements)")
+                row("复用排版（累计）", "\(health.counters.cacheHit)")
+                row("缓存命中率", String(format: "%.1f%%", health.counters.cacheHitRate * 100))
+                row("最近一次行表", "新量 \(health.counters.lastMeasured) 行 · 复用 \(health.counters.lastReused) 行")
+            } header: {
+                Text(verbatim: "TextKitLayout 测量与缓存")
+            } footer: {
+                Text(verbatim: "HeightAuthority 没复用旧排版时才新建 TextKitLayout；复用命中或新测量都由同一个 assemble 循环实际计数。")
+            }
+
+            Section {
+                row("流式快照代际", "\(health.currentGeneration)")
+                row("滚动 commit（累计）", "\(health.counters.scrollCommits)")
+                row("其中 table 变更提交", "\(health.counters.scrollTableCommits)")
+                row("commit 实际写 offset", "\(health.counters.scrollOffsetWrites)")
+                row("commit 意图",
+                    "pinBottom \(health.counters.scrollPinBottom) / keepAnchor \(health.counters.scrollKeepAnchor) / none \(health.counters.scrollNone)")
+                if let scroll = health.lastScroll {
+                    row("最近 commit", "\(scroll.intent) · before \(String(format: "%.1f", scroll.before)) → target \(String(format: "%.1f", scroll.target)) · \(scroll.wroteOffset ? "写入" : "未写")\(scroll.tableChanged ? " · 表变" : "")")
+                } else {
+                    Text(verbatim: "还没有 commit 记录（进入会话后产生）")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text(verbatim: "滚动（ChatScrollAuthority）")
+            } footer: {
+                Text(verbatim: "统计对象是 commit 本身（含键盘/inset 变化）；只改 inset/offset 但没有真正写 offset 时不会计入「实际写 offset」。")
             }
 
             Section {
                 if health.recentRows.isEmpty {
-                    Text("还没有行级样本（滚动或进入会话后产生）")
+                    Text(verbatim: "还没有行样本（进入会话、生成 RowTable 后产生）")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     ForEach(Array(health.recentRows.reversed().enumerated()), id: \.offset) { _, r in
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
-                                Text("\(r.kind)").font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                Text(r.id).font(.system(size: 11, design: .monospaced))
+                                Text(verbatim: r.kind).font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                Text(verbatim: r.id).font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(.secondary).lineLimit(1)
                                 Spacer()
-                                Text(String(format: "%+.1f", r.delta))
+                                Text(verbatim: "\(String(format: "%.1f", r.height)) pt")
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(abs(r.delta) > 1 ? .orange : .secondary)
                             }
-                            Text("plan=\(String(format: "%.1f", r.plan)) rendered=\(String(format: "%.1f", r.rendered)) prov=\(r.prov) cache=\(r.cache) gen=\(r.gen)")
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.secondary)
+                            HStack(spacing: 8) {
+                                Text(verbatim: "\(r.chars) 字")
+                                Text(verbatim: r.reused ? "复用" : "新量")
+                                    .foregroundStyle(r.reused ? .green : .orange)
+                                Text(verbatim: "gen=\(r.gen)")
+                                Text(verbatim: String(format: "+%.1fs", r.t))
+                            }
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.secondary)
                         }
                     }
                 }
             } header: {
-                Text("最近 \(health.recentRows.count) 条 [Row]（新→旧）")
-            }
-
-            if !health.frameWindows.isEmpty {
-                Section {
-                    ForEach(Array(health.frameWindows.enumerated()), id: \.offset) { _, w in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("\(w.reason)").font(.system(size: 12, weight: .semibold))
-                            Text(String(format: "%.2fs / %d 帧 / %.1f fps / 掉帧 %d / 最长 %.1fms / 直方图 %@",
-                                        w.seconds, w.frames, w.fps, w.drops, w.maxGapMs,
-                                        w.histogram.map(String.init).joined(separator: "/")))
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } header: {
-                    Text("最近帧采集窗口（新→旧）")
-                }
+                Text(verbatim: "当前行表末尾 \(health.recentRows.count) 行（新→旧，最多 50 行）")
+            } footer: {
+                Text(verbatim: "行高直接取 RowTable.heights；复用/新量来自本次帮助该行选排版的 Diagnostics。")
             }
 
             Section {
@@ -100,26 +109,20 @@ struct RenderDiagnosticsView: View {
                     copied = true
                 }
                 if copied {
-                    Text("已复制").font(.footnote).foregroundStyle(.green)
+                    Text(verbatim: "已复制").font(.footnote).foregroundStyle(.green)
                 }
-                Text(health.healthFileURL.lastPathComponent + " → \(health.healthFileURL.path)")
+                Text(verbatim: health.healthFileURL.lastPathComponent + " → \(health.healthFileURL.path)")
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.secondary)
                 DisclosureGroup("查看 JSON 原文", isExpanded: $showJSON) {
-                    Text(health.jsonString())
+                    Text(verbatim: health.jsonString())
                         .font(.system(size: 9, design: .monospaced))
                         .textSelection(.enabled)
                 }
             } header: {
-                Text("导出")
-            }
-
-            Section {
-                matrixStatusRows
-            } header: {
-                Text("矩阵夹具")
+                Text(verbatim: "导出")
             } footer: {
-                Text("逐块类型/状态的完整统计用 tools/matrix_coverage.sh 读测试库；这里只看会话在不在、有多少条。")
+                Text(verbatim: "schema 2：新渲染链路计数（rows / tableBuilds / tablePatches / measurements / cacheHit / lastScroll 等）。")
             }
         }
         .navigationTitle(String(localized: "render_diagnostics"))
@@ -127,29 +130,11 @@ struct RenderDiagnosticsView: View {
         .onAppear { health.writeNow() }
     }
 
-    @ViewBuilder
-    private var matrixStatusRows: some View {
-        #if DEBUG
-        if let id = FixtureHarness.matrixSessionID as UUID?,
-           let session = SessionManager.shared.session(id: id) {
-            row("矩阵会话", session.title)
-            row("消息数", "\(session.messages.count)")
-            row("夹具开关", FixtureHarness.isActive ? "已生效（哨兵存在）" : "未生效（无哨兵）")
-        } else {
-            row("矩阵会话", "不存在")
-            Text("用 matrix:true 跑一次夹具即可造出（`tools/capture_fixture.sh … '{\"matrix\":true,…}'`）")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-        #else
-        row("矩阵会话", "Release 构建不含夹具")
-        #endif
-    }
-
     private func row(_ title: String, _ value: String) -> some View {
         HStack(alignment: .top) {
-            Text(title).font(.system(size: 13))
+            Text(verbatim: title).font(.system(size: 13))
             Spacer(minLength: 8)
-            Text(value)
+            Text(verbatim: value)
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.trailing)

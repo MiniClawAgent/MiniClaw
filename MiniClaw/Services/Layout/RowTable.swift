@@ -12,6 +12,20 @@ struct RowTable {
     let offsets: [CGFloat]
     let total: CGFloat
     let layouts: [TextKitLayout?]
+    /// [S157] 本次组装的一次性实测信息：供渲染诊断读取，不参与高度/布局判定。
+    let diagnostics: Diagnostics
+
+    /// [S157] 一次 HeightAuthority 组装的真实统计。
+    struct Diagnostics {
+        /// 新构造 TextKitLayout 的文本行数（= 缓存未命中）。
+        let measuredTextRows: Int
+        /// 复用了旧 TextKitLayout 的文本行数（= 缓存命中）。
+        let reusedTextRows: Int
+        /// 仅用于诊断的建表耗时（ms）。
+        let durationMs: Double
+        /// 与 rows 等长：该行是否复用了上一次的排版。
+        let reusedFlags: [Bool]
+    }
 
     /// y → 行下标（二分）。y 小于首行返回 0，超过末尾返回 rows.count - 1。
     func index(atY y: CGFloat) -> Int {
@@ -54,9 +68,13 @@ enum HeightAuthority {
 
     private static func assemble(rows: [Row], textWidth: CGFloat, style: ChatTextStyle,
                                 reusing old: RowTable?, sessionID: UUID?) -> RowTable {
+        let startedAt = CFAbsoluteTimeGetCurrent()
         var heights: [CGFloat] = []
         var layouts: [TextKitLayout?] = []
         var offsets: [CGFloat] = []
+        var measuredTextRows = 0
+        var reusedTextRows = 0
+        var reusedFlags: [Bool] = []
         heights.reserveCapacity(rows.count)
         layouts.reserveCapacity(rows.count)
         offsets.reserveCapacity(rows.count)
@@ -71,17 +89,37 @@ enum HeightAuthority {
                 return (table.heights[index], table.layouts[index])
             }
             // 命中则沿用同一次排版；否则只给这一行排版一次。
-            let layout = reusable?.1 ?? makeLayout(for: row, textWidth: textWidth, style: style,
+            let cachedLayout = reusable?.1
+            let layout = cachedLayout ?? makeLayout(for: row, textWidth: textWidth, style: style,
                                                    sessionID: sessionID)
             let height = reusable?.0 ?? height(of: row, layout: layout)
+            let isText = isTextKind(row.kind)
+            let didReuse = isText && cachedLayout != nil
+            if isText {
+                if didReuse { reusedTextRows += 1 }
+                else if layout != nil { measuredTextRows += 1 }
+            }
+            reusedFlags.append(didReuse)
             if index > 0 { y += spacing }
             heights.append(height)
             layouts.append(layout)
             offsets.append(y)
             y += height
         }
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
         return RowTable(rows: rows, textWidth: textWidth, spacing: spacing,
-                        heights: heights, offsets: offsets, total: y, layouts: layouts)
+                        heights: heights, offsets: offsets, total: y, layouts: layouts,
+                        diagnostics: RowTable.Diagnostics(measuredTextRows: measuredTextRows,
+                                                 reusedTextRows: reusedTextRows,
+                                                 durationMs: elapsedMs,
+                                                 reusedFlags: reusedFlags))
+    }
+
+    private static func isTextKind(_ kind: RowKind) -> Bool {
+        switch kind {
+        case .userText, .assistantText: return true
+        case .attachments, .header, .indicators, .status: return false
+        }
     }
 
     private static func height(of row: Row, layout: TextKitLayout?) -> CGFloat {

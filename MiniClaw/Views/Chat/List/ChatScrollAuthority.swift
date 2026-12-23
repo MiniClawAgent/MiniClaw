@@ -77,13 +77,26 @@ final class ChatScrollAuthority {
                     + " tableChanged=\(newTable != nil)",
                 category: "Scroll")
         }
-        if abs(target - cv.contentOffset.y) > 0.5 {
+        let wroteOffset = abs(target - cv.contentOffset.y) > 0.5
+        if wroteOffset {
             cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target), animated: false)
         }
         // [S106] 只在表变化时 invalidateLayout：S105 的逐帧键盘动画每帧 commit 都
         // invalidateLayout（0.25s 约120次），额外 layout pass 抢帧 → 用户看到一顿一顿。
         // 只改 contentInset/offset 不需要重排 collection layout。
         if newTable != nil { layout.invalidateLayout() }
+        // [S157] 新渲染链路诊断：这里上报的是本次 commit 真正做的事（是否写 offset / 表是否变了）。
+        RenderHealth.shared.noteScrollCommit(intent: intentTag(intent), before: before,
+                                              target: target, wroteOffset: wroteOffset,
+                                              tableChanged: newTable != nil)
+    }
+
+    private func intentTag(_ intent: Intent) -> String {
+        switch intent {
+        case .none: return "none"
+        case .pinBottom: return "pinBottom"
+        case .keepAnchor: return "keepAnchor"
+        }
     }
 
     private func intentName(_ intent: Intent) -> String {

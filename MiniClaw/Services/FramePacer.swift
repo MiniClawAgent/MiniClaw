@@ -108,7 +108,6 @@ final class FramePacer {
                                      w.reason, w.seconds, w.frames, w.fps, w.drops, w.maxGapMs,
                                      histogram.map(String.init).joined(separator: "/")),
                               category: "RenderHealth")
-        RenderHealth.shared.noteFrameWindow(w)
         return w
     }
 

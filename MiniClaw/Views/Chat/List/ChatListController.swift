@@ -230,6 +230,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         let newTable = HeightAuthority.buildTable(rows: rows, textWidth: textWidth, style: style,
                                                   sessionID: session.id)
         table = newTable
+        RenderHealth.shared.noteTable(newTable, isPatch: false, sessionID: session.id)
         // 先装表（唯一写点）再 reload：布局永远不会读到旧表，也不会一帧两次 pass。
         scroll?.commit(table: newTable, insets: currentInsets(), intent: intent)
         collectionView.reloadData()
@@ -283,6 +284,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         let newTable = HeightAuthority.patch(table: old, rows: rows, style: style,
                                              sessionID: session.id)
         table = newTable
+        RenderHealth.shared.noteTable(newTable, isPatch: true, sessionID: session.id)
         let intent: ChatScrollAuthority.Intent
         if pinned { intent = .pinBottom }
         else if let anchorID { intent = .keepAnchor(rowID: anchorID) }
