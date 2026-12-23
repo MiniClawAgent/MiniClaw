@@ -179,132 +179,6 @@ final class BrowserEngineAdapter: ObservableObject {
     ]
 
 
-    /// [S82] 移植 Minis 的 collectDomChangeSummary：装 MutationObserver → 每 0.5s 读 mutation 数
-    /// 的增量，连续 3 次不增视为 DOM 稳定（最多 timeout）→ 关 observer → 读回摘要。
-    /// 返回文本会追加到工具结果里（模型能看到）；快照由 live sheet 自己抓，不经这里。
-    private static func collectDomChangeSummary(webView: WKWebView,
-                                                timeout: TimeInterval = 5.0) async -> String {
-        let setupJS = """
-        window.__postActionDom = {
-            mutations: 0,
-            addedTags: {},
-            removedCount: 0,
-            textChanges: 0,
-            attrChanges: 0,
-            newTexts: [],
-            urlBefore: location.href,
-            titleBefore: document.title
-        };
-        var d = window.__postActionDom;
-        window.__postActionObserver = new MutationObserver(function(muts) {
-            for (var i = 0; i < muts.length; i++) {
-                var m = muts[i];
-                d.mutations++;
-                if (m.type === 'childList') {
-                    for (var j = 0; j < m.addedNodes.length; j++) {
-                        var n = m.addedNodes[j];
-                        if (n.nodeType === 1) {
-                            var tag = n.tagName;
-                            d.addedTags[tag] = (d.addedTags[tag] || 0) + 1;
-                            var txt = (n.innerText || '').trim();
-                            if (txt.length > 5 && txt.length < 200 && d.newTexts.length < 5) {
-                                d.newTexts.push(txt.substring(0, 100));
-                            }
-                        }
-                    }
-                    d.removedCount += m.removedNodes.length;
-                } else if (m.type === 'characterData') {
-                    d.textChanges++;
-                } else if (m.type === 'attributes') {
-                    d.attrChanges++;
-                }
-            }
-        });
-        window.__postActionObserver.observe(document.documentElement, {
-            childList: true, subtree: true, attributes: true, characterData: true
-        });
-        return 'ok';
-        """
-        _ = try? await webView.callAsyncJavaScript(setupJS, arguments: [:], contentWorld: .page)
-
-        let pollNs: UInt64 = 500_000_000
-        let stableNeeded = 3
-        var lastTotal = 0
-        var lastDelta = Int.max
-        var stableRuns = 0
-        let startTime = CFAbsoluteTimeGetCurrent()
-
-        while true {
-            try? await Task.sleep(nanoseconds: pollNs)
-            let elapsed = CFAbsoluteTimeGetCurrent() - startTime
-            if elapsed >= timeout { break }
-            let countResult = try? await webView.callAsyncJavaScript(
-                "return window.__postActionDom ? window.__postActionDom.mutations : 0;",
-                arguments: [:], contentWorld: .page)
-            let total: Int
-            if let n = countResult as? Int { total = n }
-            else if let n = countResult as? Double { total = Int(n) }
-            else { break }
-            let delta = total - lastTotal
-            if delta <= lastDelta { stableRuns += 1 } else { stableRuns = 0 }
-            lastTotal = total
-            lastDelta = delta
-            if stableRuns >= stableNeeded { break }
-        }
-
-        let readJS = """
-        if (window.__postActionObserver) {
-            window.__postActionObserver.disconnect();
-            window.__postActionObserver = null;
-        }
-        var d = window.__postActionDom || {};
-        return JSON.stringify({
-            mutations: d.mutations || 0,
-            addedTags: d.addedTags || {},
-            removedCount: d.removedCount || 0,
-            textChanges: d.textChanges || 0,
-            attrChanges: d.attrChanges || 0,
-            newTexts: d.newTexts || [],
-            urlChanged: (location.href !== (d.urlBefore || '')),
-            urlNow: location.href,
-            titleNow: document.title
-        });
-        """
-        guard let jsonStr = try? await webView.callAsyncJavaScript(readJS, arguments: [:],
-                                                                    contentWorld: .page) as? String,
-              let data = jsonStr.data(using: .utf8),
-              let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return ""
-        }
-        let mutations = info["mutations"] as? Int ?? 0
-        if mutations == 0 { return "DOM: no changes detected" }
-        var parts: [String] = []
-        if info["urlChanged"] as? Bool == true, let urlNow = info["urlNow"] as? String {
-            parts.append("navigated to \(urlNow)")
-        }
-        if let tags = info["addedTags"] as? [String: Int], !tags.isEmpty {
-            let sorted = tags.sorted { $0.value > $1.value }.prefix(5)
-            parts.append("added: " + sorted.map { "\($0.value) \($0.key)" }.joined(separator: ", "))
-        }
-        let removed = info["removedCount"] as? Int ?? 0
-        if removed > 0 { parts.append("\(removed) nodes removed") }
-        let attr = info["attrChanges"] as? Int ?? 0
-        let text = info["textChanges"] as? Int ?? 0
-        if attr > 0 || text > 0 {
-            var changeParts: [String] = []
-            if attr > 0 { changeParts.append("\(attr) attr") }
-            if text > 0 { changeParts.append("\(text) text") }
-            parts.append("\(changeParts.joined(separator: "+")) updates")
-        }
-        if let newTexts = info["newTexts"] as? [String], !newTexts.isEmpty {
-            parts.append("new content: " + newTexts.prefix(3).joined(separator: " | "))
-        }
-        if let title = info["titleNow"] as? String, !title.isEmpty {
-            parts.append("title: \(title)")
-        }
-        return "DOM changes: " + parts.joined(separator: "; ")
-    }
-
     /// 智能体浏览器工具（`BrowserTool`）的唯一入口。
     ///
     /// [2026-09-15 体系统一] **去掉了「引擎失败回退旧实现」分支**：旧实现操作的是另一套
@@ -331,34 +205,41 @@ final class BrowserEngineAdapter: ObservableObject {
             throw ToolError.invalidParameters(String(localized: "err_browser_unsupported_action"))
         }
         var result = try await pool(for: sessionID).execute(action: input, singleTab: false)
-        // [S82] Minis 同款：视觉类 action 后等 DOM 变化稳定、把「变化摘要」追加给模型（只文本）。
-        // 然后 [S81] 通知 live sheet 立刻重拍一张 UI 快照——截图仍不发给模型；模型要图需显式 action=screenshot。
-        if result.success, Self.visualChangeActions.contains(input.action) {
-            let browserPool = pool(for: sessionID)
-            let webView = result.tabId.flatMap { id in
-                browserPool.tabs.first(where: { $0.id == id })?.manager.webView
-            } ?? browserPool.activeManager?.webView
-            if let webView {
-                let summary = await Self.collectDomChangeSummary(webView: webView, timeout: 5.0)
-                if !summary.isEmpty { result.text += "\n" + summary }
-            }
-            NotificationCenter.default.post(name: .browserVisualActionDidFinish, object: nil,
-                                            userInfo: ["sessionID": sessionID as Any])
-        }
-        // [S145] 工具完成前顺手缓存一张预览图：live sheet 点开时直接同步显示，
-        // 不再让「结果框先出、0.3s 后截图突然插入」发生。截图只用于本地 UI，
-        // 不进模型结果；按 callID 绑定具体这次工具调用。
+        // [S82] 视觉类 action 的 DOM settle 摘要与截图已经在 MiniClawBrowserEngine.waitForDomSettleAndSnapshot
+        // 里完成（并已把 DOM 文本追加进 result.text / 把图片路径放进 imageFilePath）。这里不再做
+        // 第二次 collectDomChangeSummary（此前同一摘要写两份，还要再等一个最多5s的 settle）。
+        let didVisualChange = result.success && Self.visualChangeActions.contains(input.action)
+
+        // [S145/S159] 工具完成前把这次调用（按 callID / tabID）的最终预览图写入持久缓存。
+        // 视觉类 action 直接复用 engine 已经截好的 imageFilePath，不再重复 takeSnapshot（少0.2s且图一致）；
+        // 其他成功 action（如 get_readable）仍补抓当前目标 tab 一次。截图只用于本地 UI，不进模型结果。
         if result.success, let callID {
             let browserPool = pool(for: sessionID)
             let webView = result.tabId.flatMap { id in
                 browserPool.tabs.first(where: { $0.id == id })?.manager.webView
             } ?? browserPool.activeManager?.webView
-            if let webView,
-               let shot = try? await webView.takeSnapshot(configuration: WKSnapshotConfiguration()) {
-                BrowserVisualSnapshotCache.shared.store(image: shot,
-                                                       url: webView.url?.absoluteString,
-                                                       callID: callID)
+            var shot: UIImage?
+            if let path = result.imageFilePath {
+                shot = UIImage(contentsOfFile: path)
             }
+            if shot == nil, let webView {
+                shot = try? await webView.takeSnapshot(configuration: WKSnapshotConfiguration())
+            }
+            if let shot {
+                BrowserVisualSnapshotCache.shared.store(image: shot,
+                                                       url: webView?.url?.absoluteString,
+                                                       callID: callID,
+                                                       tabID: result.tabId)
+            }
+        }
+        // [S159] 缓存写完后才通知 live sheet（带 callID/tabID）：每张详情卡只认自己的 callID，
+        // 只刷新自己的目标 tab；不会再像以前那样所有卡都拿 activeManager 重拍成同一张。
+        if didVisualChange {
+            var snapshotInfo: [AnyHashable: Any] = ["sessionID": sessionID as Any]
+            if let callID { snapshotInfo["callID"] = callID }
+            if let tabID = result.tabId { snapshotInfo["tabID"] = tabID }
+            NotificationCenter.default.post(name: .browserVisualActionDidFinish, object: nil,
+                                            userInfo: snapshotInfo)
         }
         // 引擎截图/fetch 产物落盘到会话 browser/ 目录，返回 miniclaw://browser/<file> 链接。
         if input.action == .screenshot, let path = result.imageFilePath {
@@ -679,23 +560,63 @@ extension Notification.Name {
 }
 
 
-/// [S145] 本地 UI 用的 browser 工具预览截图（不是模型工具结果，不落盘、不持久化）。
+/// [S145/S159] 本地 UI 用的 browser 工具预览截图（不是模型工具结果）。
 /// 按 model 的 tool_call.id（ToolDetail.callID）关联：打开详情时同步/立即用这张；
-/// 同一 callID 的后续 live 抓图也可以更新它。上限 16 张，旧的自动淘汰。
+/// 同一 callID 的后续 live 抓图也可以更新它。内存上限 16 张，旧的只淘汰内存。
+/// [S159] 同时按 callID 落盘到 Application Support/MiniClaw/browser-snapshots：
+/// 重新打包/杀进程后旧工具指示器仍有图，不再依赖进程内生命周期；并记录该截图所属
+/// 的 tabID，后续刷新只抓这张工具实际操作的标签，不再拿 activeManager 的公共图。
 @MainActor
 final class BrowserVisualSnapshotCache {
     static let shared = BrowserVisualSnapshotCache()
     private struct Entry {
         let image: UIImage
         let url: String?
+        let tabID: Int?
     }
+    private struct DiskMeta: Codable {
+        let url: String?
+        let tabID: Int?
+    }
+
     private var entries: [String: Entry] = [:]
     private var order: [String] = []
     private let capacity = 16
+    private let diskDirectory: URL
+    /// 不存在磁盘的 callID 记一笔，避免 SwiftUI 每次 body 都读盘失败重试。
+    private var missingOnDisk = Set<String>()
 
-    func store(image: UIImage, url: String?, callID: String?) {
-        guard let callID, !callID.isEmpty else { return }
-        entries[callID] = Entry(image: image, url: url)
+    private init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let dir = base.appendingPathComponent("MiniClaw/browser-snapshots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        diskDirectory = dir
+    }
+
+    /// callID 可能来自任意 provider/models，转成安全的固定长度文件名，避免路径字符/长度问题。
+    private func diskStem(for callID: String) -> String {
+        Data(callID.utf8).base64EncodedString()
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    private func imageFileURL(_ callID: String) -> URL {
+        diskDirectory.appendingPathComponent(diskStem(for: callID) + ".jpg")
+    }
+
+    private func metaFileURL(_ callID: String) -> URL {
+        diskDirectory.appendingPathComponent(diskStem(for: callID) + ".json")
+    }
+
+    private func readMeta(_ callID: String) -> DiskMeta? {
+        guard let data = try? Data(contentsOf: metaFileURL(callID)) else { return nil }
+        return try? JSONDecoder().decode(DiskMeta.self, from: data)
+    }
+
+    private func remember(_ entry: Entry, callID: String) {
+        entries[callID] = entry
         order.removeAll { $0 == callID }
         order.append(callID)
         while order.count > capacity {
@@ -704,13 +625,42 @@ final class BrowserVisualSnapshotCache {
         }
     }
 
+    func store(image: UIImage, url: String?, callID: String?, tabID: Int? = nil) {
+        guard let callID, !callID.isEmpty else { return }
+        let entry = Entry(image: image, url: url, tabID: tabID)
+        remember(entry, callID: callID)
+        missingOnDisk.remove(callID)
+        if let data = image.jpegData(compressionQuality: 0.85) {
+            try? data.write(to: imageFileURL(callID), options: .atomic)
+        }
+        if let meta = try? JSONEncoder().encode(DiskMeta(url: url, tabID: tabID)) {
+            try? meta.write(to: metaFileURL(callID), options: .atomic)
+        }
+    }
+
     func image(for callID: String?) -> UIImage? {
         guard let callID else { return nil }
-        return entries[callID]?.image
+        if let entry = entries[callID] { return entry.image }
+        if missingOnDisk.contains(callID) { return nil }
+        guard let image = UIImage(contentsOfFile: imageFileURL(callID).path) else {
+            missingOnDisk.insert(callID)
+            return nil
+        }
+        let meta = readMeta(callID)
+        remember(Entry(image: image, url: meta?.url, tabID: meta?.tabID), callID: callID)
+        return image
     }
 
     func url(for callID: String?) -> String? {
         guard let callID else { return nil }
-        return entries[callID]?.url
+        if let entry = entries[callID] { return entry.url }
+        return readMeta(callID)?.url
+    }
+
+    /// [S159] 该 callID 的截图属于哪个 tab（用于刷新时不再误抓 activeManager）。
+    func tabID(for callID: String?) -> Int? {
+        guard let callID else { return nil }
+        if let entry = entries[callID] { return entry.tabID }
+        return readMeta(callID)?.tabID
     }
 }

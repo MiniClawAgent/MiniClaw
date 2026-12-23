@@ -150,6 +150,13 @@ struct ChatLiveSheetView: View {
     @State private var followTail = true
     @State private var appeared = false
 
+    init(model: ChatLiveSheetModel) {
+        self.model = model
+        // [S159] 点非第一张工具卡时，page 必须从初始化就是 anchor；否则首帧先显示第0张，
+        // onAppear 才 spring 过去，看起来像截图/内容慢了约0.2秒。
+        _page = State(initialValue: model.initialPageIndex)
+    }
+
     private var pages: [LiveSheetPage] {
         switch model.content {
         case .thinking(let id, let text):
@@ -191,7 +198,6 @@ struct ChatLiveSheetView: View {
                 dragOffset = 0
             }
             .onAppear {
-                page = model.initialPageIndex
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { appeared = true }
             }
         }
@@ -495,11 +501,23 @@ private struct ToolLivePageView: View {
         }
         .task(id: detail.id) { await watchBrowserSnapshots() }
         .onReceive(NotificationCenter.default.publisher(for: .browserVisualActionDidFinish)) { note in
-            guard (note.userInfo?["sessionID"] as? UUID) == model.sessionID else { return }
+            guard (note.userInfo?["sessionID"] as? UUID) == model.sessionID,
+                  let notifiedCallID = note.userInfo?["callID"] as? String,
+                  notifiedCallID == detail.callID else { return }
+            // [S159] 只让这张工具卡自己的通知刷新它；[S82] 的 DOM settle 已经先做过，
+            // 不再额外等0.35s。拿通知里的 tabID，不抓 activeManager（避免全卡同一张）。
+            let tabID = note.userInfo?["tabID"] as? Int
             Task { @MainActor in
-                // navigate/click 等返回后 DOM/画面一拍才稳定；稍等 0.35s 再抓，别拿到上一帧。
-                try? await Task.sleep(nanoseconds: 350_000_000)
-                await captureBrowserSnapshot()
+                // 通知现在在 BrowserEngineAdapter 写完缓存之后才发：直接取这一 call 的图，
+                // 不再为同一动作二次 takeSnapshot（之前会落后约0.2s）。
+                if let cached = BrowserVisualSnapshotCache.shared.image(for: detail.callID) {
+                    browserSnapshot = cached
+                    if let cachedURL = BrowserVisualSnapshotCache.shared.url(for: detail.callID) {
+                        browserURL = cachedURL
+                    }
+                    return
+                }
+                await captureBrowserSnapshot(tabID: tabID)
             }
         }
     }
@@ -525,16 +543,33 @@ private struct ToolLivePageView: View {
     }
 
     @MainActor
-    private func captureBrowserSnapshot() async {
+    private func captureBrowserSnapshot(tabID: Int? = nil) async {
         guard case .browserTool = kind, !isLive || status != nil else { return }
         let pool = BrowserEngineAdapter.shared.pool(for: model.sessionID)
-        guard let manager = pool.activeManager else { return }
+        let requestedTabID = tabID ?? snapshotTabID
+        let tab = requestedTabID.flatMap { id in pool.tabs.first(where: { $0.id == id }) }
+        guard let manager = tab?.manager ?? (requestedTabID == nil ? pool.activeManager : nil) else { return }
+        let resolvedTabID = tab?.id ?? pool.tabs.first(where: { $0.manager === manager })?.id
         browserURL = manager.webView.url?.absoluteString
         if let image = try? await manager.webView.takeSnapshot(configuration: WKSnapshotConfiguration()) {
             browserSnapshot = image
             BrowserVisualSnapshotCache.shared.store(image: image, url: browserURL,
-                                                     callID: detail.callID)
+                                                     callID: detail.callID, tabID: resolvedTabID)
         }
+    }
+
+    /// [S159] 抓这张工具卡自己操作的标签：优先持久缓存的 tabID / 模型参数 tab_id /
+    /// 工具结果末尾的 `tab_id: N`（pool 的 stamp）。都没有才按「未指定 tab」用 activeManager。
+    private var snapshotTabID: Int? {
+        if let cached = BrowserVisualSnapshotCache.shared.tabID(for: detail.callID) { return cached }
+        if let tabID = BrowserActionHelpers.resolveTabId(argumentDict) { return tabID }
+        if let params = argumentDict["params"] as? [String: Any],
+           let tabID = BrowserActionHelpers.resolveTabId(params) { return tabID }
+        if let range = detail.resultText.range(of: #"tab_id:\s*\d+"#,
+                                                options: [.regularExpression, .backwards]) {
+            return Int(detail.resultText[range].filter(\.isNumber))
+        }
+        return nil
     }
 
 
