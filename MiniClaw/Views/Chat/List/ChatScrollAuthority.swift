@@ -275,19 +275,35 @@ final class ChatScrollAuthority {
             let visibleBottom = min(endY, cv.contentOffset.y + top + viewport)
             let sliceHeight = visibleBottom - visibleTop
             guard sliceHeight > 0.5 else { break }
-            let localRect = CGRect(x: 0, y: visibleTop - cv.contentOffset.y,
-                                   width: cv.bounds.width, height: sliceHeight)
-            let size = CGSize(width: cv.bounds.width, height: sliceHeight)
-            let slice = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            // [S161] `drawHierarchy(in:)` 的 rect 是**目标区**不是源裁剪区（旧实现传了
+            // 偏移的 localRect，结果每页只把可视屏顶部 viewport−top 的高度塞进画布：
+            // 开头残留上一条消息、底部缺一段，跨页重复/空白＝唐唐反馈的「变形」）。
+            // 正确做法：先把当前整屏可视层级按 1:1 渲染进与视口同大的图，再自己裁
+            // y=visibleTop−offset 的 sliceHeight 条带（CGImage.cropping 用像素坐标）。
+            let screenSize = cv.bounds.size
+            let full = UIGraphicsImageRenderer(size: screenSize, format: format).image { ctx in
                 background.setFill()
-                ctx.fill(CGRect(origin: .zero, size: size))
-                cv.drawHierarchy(in: localRect, afterScreenUpdates: true)
+                ctx.fill(CGRect(origin: .zero, size: screenSize))
+                cv.drawHierarchy(in: CGRect(origin: .zero, size: screenSize),
+                                 afterScreenUpdates: true)
             }
+            let cropY = visibleTop - cv.contentOffset.y
+            let cropPixels = CGRect(x: 0,
+                                    y: cropY * full.scale,
+                                    width: cv.bounds.width * full.scale,
+                                    height: sliceHeight * full.scale)
+            guard let cropped = full.cgImage?.cropping(to: cropPixels) else { break }
+            let slice = UIImage(cgImage: cropped, scale: full.scale, orientation: .up)
             slices.append((slice, visibleTop - startY))
             cursor = visibleBottom
             if cursor >= endY - 0.5 { break }
         }
         guard !slices.isEmpty else { return nil }
+        AppLogger.shared.info(
+            "[LongPress] snapshotRows rows=\(firstRow)...\(lastRow) total=\(Int(totalHeight))"
+                + " viewport=\(Int(viewport)) top=\(Int(top))"
+                + " scale=\(String(format: "%.2f", scale)) slices=\(slices.count)",
+            category: "Chat")
         let size = CGSize(width: cv.bounds.width, height: totalHeight)
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             for slice in slices {

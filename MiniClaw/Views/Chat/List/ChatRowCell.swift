@@ -209,6 +209,28 @@ private final class ChatRowCanvas: UIView {
         let chipRect = CGRect(x: (rect.width - chipWidth) / 2,
                               y: (rect.height - 24) / 2,
                               width: chipWidth, height: 24)
+        // [S161] 胶囊两侧虚线的终点就是内容边界（rect 宽＝RowTable.textWidth，左右各16pt
+        // 语义边界），中间留 8pt 断开，不压到胶囊。
+        if let ctx = UIGraphicsGetCurrentContext() {
+            let gap: CGFloat = 8
+            let lineWidth: CGFloat = 1
+            let leftEnd = chipRect.minX - gap
+            let rightStart = chipRect.maxX + gap
+            ctx.saveGState()
+            ctx.setStrokeColor(UIColor.separator.cgColor)
+            ctx.setLineWidth(lineWidth)
+            ctx.setLineDash(phase: 0, lengths: [3, 3])
+            if leftEnd > 1 {
+                ctx.move(to: CGPoint(x: 0, y: rect.midY))
+                ctx.addLine(to: CGPoint(x: leftEnd, y: rect.midY))
+            }
+            if rightStart < rect.width - 1 {
+                ctx.move(to: CGPoint(x: rightStart, y: rect.midY))
+                ctx.addLine(to: CGPoint(x: rect.width, y: rect.midY))
+            }
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
         UIColor.secondarySystemFill.setFill()
         UIBezierPath(roundedRect: chipRect, cornerRadius: 12).fill()
         let contentX = chipRect.midX - totalWidth / 2
