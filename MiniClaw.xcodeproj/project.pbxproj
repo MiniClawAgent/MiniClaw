@@ -18,6 +18,7 @@
 		06CE8483642A0B1D471B319650905D1B /* MemoryIndexer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EF5022303A10F1BB1DB87610632D6F4 /* MemoryIndexer.swift */; };
 		07298CA9F7A9CA378E6D1F32EC8F56CA /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CD45210156CF62942ACA6991669536A2 /* ActivityKit.framework */; };
 		0AFBFABFE1458EC868049C31070FD8A1 /* LLMProviderFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31DD8E59F84C1F51D8A74AB891F9466 /* LLMProviderFactory.swift */; };
+		73ECB102485C446EBC029317 /* ProviderModelFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 102722D4EF5B40D78965B5DE /* ProviderModelFetcher.swift */; };
 		0B08716A17DB6DBCB0EADAC9BF9614BE /* ToolExecution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E5398A96799E6595716F968F8859AC3 /* ToolExecution.swift */; };
 		0C06159FC0866067C8B9B57BB110B0D5 /* UnifiedFileBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0AA66465763A6D91141445E0F17DFB /* UnifiedFileBrowser.swift */; };
 		0CE133D8BCC6C16A9AC95A2129CD8C34 /* EnvVarsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6029D723E634E468D128AC8EA192F333 /* EnvVarsSettingsView.swift */; };
@@ -667,6 +668,7 @@
 		B2E301DED4A1129E7B56A701D1439F85 /* AgentLoopEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLoopEngine.swift; sourceTree = "<group>"; };
 		B2FD4323AF06A598B760D47C715DB93D /* registry.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = registry.c; sourceTree = "<group>"; };
 		B31DD8E59F84C1F51D8A74AB891F9466 /* LLMProviderFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMProviderFactory.swift; sourceTree = "<group>"; };
+		102722D4EF5B40D78965B5DE /* ProviderModelFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderModelFetcher.swift; sourceTree = "<group>"; };
 		B47B03E554F4450B238BFDF4339E849F /* DocumentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentView.swift; sourceTree = "<group>"; };
 		B52EC659F1F0402C5538F8951D95269D /* ext_scanners.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ext_scanners.h; sourceTree = "<group>"; };
 		B5C65D21FD2A436CFA5EE6132565D68A /* ReminderTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderTools.swift; sourceTree = "<group>"; };
@@ -1229,6 +1231,7 @@
 				DAA36B6075599518CBB9F2A5815B2539 /* GeminiStreamDelegate.swift */,
 				F9A993765EA391A561DED93B2B526AB0 /* LLMProviderAdapter.swift */,
 				B31DD8E59F84C1F51D8A74AB891F9466 /* LLMProviderFactory.swift */,
+				102722D4EF5B40D78965B5DE /* ProviderModelFetcher.swift */,
 				C93ACC7F1B43D4F1BE3B47D793EE2FE4 /* OpenAIProviderAdapter.swift */,
 				8BEB7F3E06B35D1BB5EE111397F04ED1 /* OpenAIStreamDelegate.swift */,
 				5B546DDDE301071C2E1E58333D528FCF /* PluginModelCatalog.swift */,
@@ -1965,6 +1968,7 @@
 				EBB4C23C30D02AEE00D97F16 /* ChatQueueBand.swift in Sources */,
 				23C287CCD6045A6E8D734C199365B371 /* LLMProviderAdapter.swift in Sources */,
 				0AFBFABFE1458EC868049C31070FD8A1 /* LLMProviderFactory.swift in Sources */,
+				73ECB102485C446EBC029317 /* ProviderModelFetcher.swift in Sources */,
 				EBB4C23630D02A1800D97F16 /* ChatCommandParser.swift in Sources */,
 				ACC1D353C5AEBD3551374668361C4D1B /* LinuxShellRuntime.swift in Sources */,
 				5D09B2B43300977A2854E966EBA80957 /* LocationTools.swift in Sources */,

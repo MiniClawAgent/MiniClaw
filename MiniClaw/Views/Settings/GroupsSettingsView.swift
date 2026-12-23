@@ -39,6 +39,9 @@ struct GroupsSettingsView: View {
     @State private var editingProviderModel: ProviderModelSelection?
     @State private var newName: String = ""
     @FocusState private var newNameFocused: Bool
+    /// [S158] 「模型选项」标题栏的全局刷新：从各启用供应商的 /models 端点拉取并合并。
+    @State private var isRefreshingModels = false
+    @State private var modelRefreshError: String?
 
     var body: some View {
         List {
@@ -157,6 +160,14 @@ struct GroupsSettingsView: View {
                     }
                 }
             }
+        }
+        .alert(String(localized: "model_fetch_failed"), isPresented: Binding(
+            get: { modelRefreshError != nil },
+            set: { if !$0 { modelRefreshError = nil } }
+        )) {
+            Button(String(localized: "done"), role: .cancel) { modelRefreshError = nil }
+        } message: {
+            Text(modelRefreshError ?? "")
         }
     }
 
@@ -292,10 +303,72 @@ struct GroupsSettingsView: View {
                 }
             }
         } header: {
-            Text(String(localized: "model_options"))
+            HStack {
+                Text(String(localized: "model_options"))
+                Spacer()
+                Button {
+                    Task { await refreshAllProviderModels() }
+                } label: {
+                    if isRefreshingModels {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+                .buttonStyle(.borderless)
+                .disabled(isRefreshingModels || refreshableModelProviders.isEmpty)
+                .accessibilityLabel(String(localized: "refresh_label"))
+            }
         } footer: {
             Text(String(localized: "tap_a_model_to_open_its_detail_page_and_adjust_parameters_set_the_default_inference_model_as_the_main_model_in_model_groups"))
         }
+    }
+
+    private var refreshableModelProviders: [LLMProvider] {
+        appState.providers.filter { $0.isEnabled && $0.keyAdded }
+    }
+
+    /// [S158] 与添加/编辑供应商页的刷新共用 ProviderModelFetcher（/models 请求 + 解析 + OpenRouter 补全），
+    /// 每个 provider 继续用 ProviderModelMerge.merge 与已有模型并集匹配（不删自定义/旧模型，更新同名模型）。
+    /// 不触碰主/副模型槽位与当前默认模型，只更新模型列表。
+    @MainActor
+    private func refreshAllProviderModels() async {
+        guard !isRefreshingModels else { return }
+        let targets = refreshableModelProviders
+        guard !targets.isEmpty else { return }
+        isRefreshingModels = true
+        defer { isRefreshingModels = false }
+        var failures: [String] = []
+        for provider in targets {
+            do {
+                let fetched = try await ProviderModelFetcher.fetchModels(for: provider)
+                appState.updateProviders { providers in
+                    guard let i = providers.firstIndex(where: { $0.id == provider.id }) else { return }
+                    providers[i].models = ProviderModelMerge.merge(existing: providers[i].models,
+                                                                    fetched: fetched,
+                                                                    providerType: providers[i].providerType)
+                    providers[i].modelFetchError = nil
+                    providers[i].modelFetchNotice = nil
+                }
+            } catch let failure as ProviderModelFetcher.Failure {
+                appState.updateProviders { providers in
+                    guard let i = providers.firstIndex(where: { $0.id == provider.id }) else { return }
+                    providers[i].modelFetchError = failure.message
+                }
+                let label = provider.label.isEmpty ? provider.providerType.defaultLabel : provider.label
+                failures.append("\(label): \(failure.message)")
+            } catch {
+                let message = String(format: String(localized: "failed_to_fetch_models_network_or_request_error"),
+                                     error.localizedDescription)
+                appState.updateProviders { providers in
+                    guard let i = providers.firstIndex(where: { $0.id == provider.id }) else { return }
+                    providers[i].modelFetchError = message
+                }
+                let label = provider.label.isEmpty ? provider.providerType.defaultLabel : provider.label
+                failures.append("\(label): \(message)")
+            }
+        }
+        modelRefreshError = failures.isEmpty ? nil : failures.joined(separator: "\n")
     }
 
     private func groupSummary(_ group: ModelGroup) -> String {
