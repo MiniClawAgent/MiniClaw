@@ -213,30 +213,25 @@ final class ChatScrollAuthority {
 
         let savedOffset = cv.contentOffset
         let savedInteraction = cv.isUserInteractionEnabled
-        cv.isUserInteractionEnabled = false
-        defer {
-            cv.setContentOffset(savedOffset, animated: false)
-            cv.isUserInteractionEnabled = savedInteraction
-        }
-
-        // [S160] iOS 26 的滚动边缘效果（导航栏/输入栏下方的软模糊）是 scrollView 内的
-        // 固定屏幕叠层：分页截图时每滚一页就会再截进一次，长图出现等距白块。分页期间
-        // 临时隐藏它，做完原样恢复（用户看到的界面不变）。
         var savedTopEdgeHidden: Bool?
         var savedBottomEdgeHidden: Bool?
-        if #available(iOS 26.0, *) {
-            savedTopEdgeHidden = cv.topEdgeEffect.isHidden
-            savedBottomEdgeHidden = cv.bottomEdgeEffect.isHidden
-            cv.topEdgeEffect.isHidden = true
-            cv.bottomEdgeEffect.isHidden = true
-        }
+        var freezeOverlay: UIView?
         defer {
+            // 恢复顺序：先回到用户原来的阅读位置与交互，再撤冻结遮罩（下一主队列拍），
+            // 让恢复后的列表已经画出来才露出，避免最后一帧闪回。
+            cv.setContentOffset(savedOffset, animated: false)
+            cv.isUserInteractionEnabled = savedInteraction
             if #available(iOS 26.0, *),
                let savedTopEdgeHidden, let savedBottomEdgeHidden {
                 cv.topEdgeEffect.isHidden = savedTopEdgeHidden
                 cv.bottomEdgeEffect.isHidden = savedBottomEdgeHidden
             }
+            cv.layoutIfNeeded()
+            if let freezeOverlay {
+                DispatchQueue.main.async { freezeOverlay.removeFromSuperview() }
+            }
         }
+        cv.isUserInteractionEnabled = false
 
         // 清掉可能仍驻留的文字选区，避免把选中高亮带进截图。
         func clearSelection(in view: UIView) {
@@ -249,6 +244,31 @@ final class ChatScrollAuthority {
             for sub in view.subviews { clearSelection(in: sub) }
         }
         clearSelection(in: cv)
+
+        // [S162] 分页截图需要真实滚动 collectionView，但截完会恢复原 offset。旧流程把这个
+        // 逐页跳动的中间态直接暴露给用户（每页 20ms，看起来像突然滚动+闪动）。在宿主
+        // view 上盖一张当前可视列表的静态 snapshot，滚动全在遮罩下面发生，结束后异步
+        // 撤掉；用户只看到原位置不动。snapshot 在清选区之后、隐藏边缘效果之前拍。
+        if let superview = cv.superview,
+           let frozen = cv.snapshotView(afterScreenUpdates: true) {
+            frozen.frame = cv.frame
+            frozen.isUserInteractionEnabled = false
+            superview.insertSubview(frozen, aboveSubview: cv)
+            freezeOverlay = frozen
+        }
+        if freezeOverlay == nil {
+            AppLogger.shared.warn("[LongPress] snapshot freeze overlay unavailable", category: "Chat")
+        }
+
+        // [S160] iOS 26 的滚动边缘效果（导航栏/输入栏下方的软模糊）是 scrollView 内的
+        // 固定屏幕叠层：分页截图时每滚一页就会再截进一次，长图出现等距白块。分页期间
+        // 临时隐藏它，做完原样恢复（用户看到的界面不变）。
+        if #available(iOS 26.0, *) {
+            savedTopEdgeHidden = cv.topEdgeEffect.isHidden
+            savedBottomEdgeHidden = cv.bottomEdgeEffect.isHidden
+            cv.topEdgeEffect.isHidden = true
+            cv.bottomEdgeEffect.isHidden = true
+        }
 
         let background = UIColor.systemBackground.resolvedColor(with: cv.traitCollection)
         let screenScale = max(1, cv.traitCollection.displayScale)

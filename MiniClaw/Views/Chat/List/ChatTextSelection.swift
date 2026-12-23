@@ -80,7 +80,8 @@ final class ChatSelectionTextView: UITextView, UITextViewDelegate {
     /// 系统选中菜单里补一项「添加到输入框」（iOS 16+ 的 UITextViewDelegate 官方口子）。
     func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                   suggestedActions: [UIMenuElement]) -> UIMenu? {
-        let append = UIAction(title: String(localized: "Add to Chat Input")) { [weak self] _ in
+        let append = UIAction(title: String(localized: "Add to Chat Input"),
+                               image: UIImage(systemName: "plus.bubble")) { [weak self] _ in
             guard let text = self?.selectedText, !text.isEmpty else { return }
             NotificationCenter.default.post(name: .chatInputAppendRequested, object: nil,
                                             userInfo: ["text": text])

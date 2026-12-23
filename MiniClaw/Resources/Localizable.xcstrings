@@ -10244,25 +10244,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compact Above"
+            "value" : "Compress Context"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "上を折りたたむ"
+            "value" : "コンテキストを圧縮"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "위 접기"
+            "value" : "컨텍스트 압축"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "折叠上方"
+            "value" : "压缩上下文"
           }
         }
       }
