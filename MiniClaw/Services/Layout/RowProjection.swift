@@ -84,6 +84,8 @@ enum RowKind: Equatable {
     /// 同一轮的思考 + 工具指示器，合并成一行。
     case indicators([Indicator])
     case status(RowStatus)
+    /// [S160] 折叠上方（上下文压缩）的锚点标记：显示在锚点消息全部行之后。
+    case compactedContext
 }
 
 /// 一行 = 一个稳定身份 + 一段内容。id 与内容无关的状态（展开、选中）一律不进这里。
@@ -189,7 +191,8 @@ enum RowProjection {
     /// - Parameter showThinking: 设置→通用→「显示思考过程」。false 时只从指示器行里
     ///   去掉 `.thinking` 指示器（工具指示器、它们的分组/轮次、正文切片位置都不变），
     ///   某轮只有思考没有工具时整行省略。分组仍按思考标记划界，因此工具不会被揉成一行。
-    static func rows(from sources: [RowSource], showThinking: Bool = true) -> [Row] {
+    static func rows(from sources: [RowSource], showThinking: Bool = true,
+                     compactAnchorID: UUID? = nil) -> [Row] {
         var rows: [Row] = []
         for source in sources {
             switch source.role {
@@ -208,7 +211,14 @@ enum RowProjection {
                                 markdown: ""))
                 rows.append(contentsOf: assistantRows(source, showThinking: showThinking))
             case .other:
-                continue
+                break
+            }
+            // [S160] 锚点之上的历史已压缩成摘要，锚点本身仍是保留的历史起点；
+            // 在锚点整条消息（含 status）下方放一条可见标记，给用户压缩已发生的反馈。
+            if compactAnchorID == source.id, source.role != .other {
+                rows.append(Row(id: "\(source.id.uuidString):compactedContext",
+                                messageID: source.id, role: source.role,
+                                kind: .compactedContext, markdown: ""))
             }
         }
         return rows

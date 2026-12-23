@@ -30,6 +30,8 @@ enum ChatLayoutMetrics {
     static let indicatorMaxVisible = 3
     /// 状态行固定高（不参与文本测量）。
     static let statusRowHeight: CGFloat = 24
+    /// [S160] 「已压缩上下文」锚点标记行高。
+    static let compactedContextRowHeight: CGFloat = 26
     /// 每条助手消息的 ✨ 身份头行高（旧 UI 实测约 26pt）。
     static let headerRowHeight: CGFloat = 26
     /// 输入胶囊单行高度（参考形态：胶囊 + 外侧圆按钮），实测高度另由 ChatInputBar 回传。

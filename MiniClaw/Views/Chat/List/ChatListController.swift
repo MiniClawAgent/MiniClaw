@@ -225,7 +225,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
     private func rebuild(intent: ChatScrollAuthority.Intent) {
         let runtime = AppState.shared?.chatRuntimes[session.id]
         let sources = ChatSnapshot.sources(session: session, runtime: runtime)
-        let rows = RowProjection.rows(from: sources, showThinking: SettingsStore.shared.settings.chat.showThinking)
+        let rows = RowProjection.rows(from: sources, showThinking: SettingsStore.shared.settings.chat.showThinking,
+                                      compactAnchorID: session.compactAnchorID)
         let textWidth = ChatLayoutMetrics.textWidth(containerWidth: view.bounds.width)
         let newTable = HeightAuthority.buildTable(rows: rows, textWidth: textWidth, style: style,
                                                   sessionID: session.id)
@@ -277,7 +278,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
             return
         }
         let runtime = AppState.shared?.chatRuntimes[session.id]
-        let rows = RowProjection.rows(from: ChatSnapshot.sources(session: session, runtime: runtime), showThinking: SettingsStore.shared.settings.chat.showThinking)
+        let rows = RowProjection.rows(from: ChatSnapshot.sources(session: session, runtime: runtime), showThinking: SettingsStore.shared.settings.chat.showThinking,
+                                      compactAnchorID: session.compactAnchorID)
         let anchorID = scroll?.anchorRowID(in: old)
         // [S144] 用户正在拖动/已离开底部时不能 pin：手指拖动期间的新帧不再抢回底部。
         let pinned = (scroll?.isPinnedToBottom ?? true) && !(scroll?.isUserInteracting ?? false)
@@ -473,7 +475,12 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         if !busy, message.role == .assistant {
             actions.append(UIAction(title: String(localized: "Copy Screenshot"),
                                     image: UIImage(systemName: "camera.viewfinder")) { [weak self] _ in
-                self?.copyTurnScreenshot(for: messageID)
+                // [S160] UIAction 执行时系统的选择菜单/放大镜仍在退场动画中；旧代码在这里
+                // 立刻分页滚动并 drawHierarchy，每一页都会把固定屏幕位置的玻璃菜单糊进
+                // 截图（白块，用户反馈的复制截图问题）。等菜单真正收起后再截。
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                    self?.copyTurnScreenshot(for: messageID)
+                }
             })
         }
         if !busy, messageIndex > 0, let compact = onCompactAbove {

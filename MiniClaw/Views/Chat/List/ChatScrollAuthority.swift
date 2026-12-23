@@ -219,9 +219,33 @@ final class ChatScrollAuthority {
             cv.isUserInteractionEnabled = savedInteraction
         }
 
+        // [S160] iOS 26 的滚动边缘效果（导航栏/输入栏下方的软模糊）是 scrollView 内的
+        // 固定屏幕叠层：分页截图时每滚一页就会再截进一次，长图出现等距白块。分页期间
+        // 临时隐藏它，做完原样恢复（用户看到的界面不变）。
+        var savedTopEdgeHidden: Bool?
+        var savedBottomEdgeHidden: Bool?
+        if #available(iOS 26.0, *) {
+            savedTopEdgeHidden = cv.topEdgeEffect.isHidden
+            savedBottomEdgeHidden = cv.bottomEdgeEffect.isHidden
+            cv.topEdgeEffect.isHidden = true
+            cv.bottomEdgeEffect.isHidden = true
+        }
+        defer {
+            if #available(iOS 26.0, *),
+               let savedTopEdgeHidden, let savedBottomEdgeHidden {
+                cv.topEdgeEffect.isHidden = savedTopEdgeHidden
+                cv.bottomEdgeEffect.isHidden = savedBottomEdgeHidden
+            }
+        }
+
         // 清掉可能仍驻留的文字选区，避免把选中高亮带进截图。
         func clearSelection(in view: UIView) {
-            if let tv = view as? UITextView { tv.selectedTextRange = nil }
+            if let tv = view as? UITextView {
+                tv.selectedTextRange = nil
+                // 选区宿主可能还是 first responder；退场一期收起系统编辑菜单（否则玻璃菜单
+                // 会作为固定屏幕元素糊进每个分页，见 S160 Copy Screenshot 修复）。
+                if tv.isFirstResponder { tv.resignFirstResponder() }
+            }
             for sub in view.subviews { clearSelection(in: sub) }
         }
         clearSelection(in: cv)

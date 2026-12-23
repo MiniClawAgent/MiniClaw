@@ -73,7 +73,8 @@ final class ChatLiveSheetModel: ObservableObject {
 
     private func refresh() {
         guard let rt = runtime ?? AppState.shared?.chatRuntimes[session.id] else { return }
-        let rows = RowProjection.rows(from: ChatSnapshot.sources(session: session, runtime: rt), showThinking: SettingsStore.shared.settings.chat.showThinking)
+        let rows = RowProjection.rows(from: ChatSnapshot.sources(session: session, runtime: rt), showThinking: SettingsStore.shared.settings.chat.showThinking,
+                                      compactAnchorID: session.compactAnchorID)
         switch content {
         case .thinking(let id, _):
             for row in rows {

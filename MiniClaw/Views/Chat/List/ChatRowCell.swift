@@ -188,7 +188,41 @@ private final class ChatRowCanvas: UIView {
             drawIndicators(indicators)
         case .status(let status):
             drawStatus(status, in: rect)
+        case .compactedContext:
+            drawCompactedContext(in: rect)
         }
+    }
+
+    /// [S160] 折叠上方的可见锚点：小胶囊居中，SF 压缩图标 +「已压缩上下文」。
+    /// 只表示「锚点之上已压成摘要」；真正截断仍在 buildHistory，本行不入 markdown/模型上下文。
+    private func drawCompactedContext(in rect: CGRect) {
+        let text = String(localized: "context_compacted_marker")
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: UIColor.secondaryLabel
+        ]
+        let textSize = (text as NSString).size(withAttributes: attrs)
+        let symbolSide: CGFloat = 14
+        let spacing: CGFloat = 5
+        let totalWidth = symbolSide + spacing + textSize.width
+        let chipWidth = min(rect.width, totalWidth + 24)
+        let chipRect = CGRect(x: (rect.width - chipWidth) / 2,
+                              y: (rect.height - 24) / 2,
+                              width: chipWidth, height: 24)
+        UIColor.secondarySystemFill.setFill()
+        UIBezierPath(roundedRect: chipRect, cornerRadius: 12).fill()
+        let contentX = chipRect.midX - totalWidth / 2
+        if let image = UIImage(systemName: "arrow.down.right.and.arrow.up.left",
+                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 11,
+                                                                              weight: .semibold)) {
+            image.withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
+                .draw(in: CGRect(x: contentX, y: (rect.height - symbolSide) / 2,
+                                 width: symbolSide, height: symbolSide))
+        }
+        (text as NSString).draw(in: CGRect(x: contentX + symbolSide + spacing,
+                                           y: (rect.height - textSize.height) / 2,
+                                           width: textSize.width, height: textSize.height),
+                                withAttributes: attrs)
     }
 
     private func drawUserBubble(_ rect: CGRect, style: ChatTextStyle) {
