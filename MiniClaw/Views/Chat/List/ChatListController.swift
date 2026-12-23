@@ -519,6 +519,9 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         }
         UIPasteboard.general.image = image
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        // [S163] 无可见滚动动画后给用户一个明确结果：底部的「截图已复制，可前往粘贴」轻提示。
+        NotificationCenter.default.post(name: .chatScreenshotCopied, object: nil,
+                                        userInfo: ["sessionID": session.id])
         AppLogger.shared.info("[LongPress] Copy Screenshot ok rows=\(firstRow)...\(lastRow) size=\(Int(image.size.width))x\(Int(image.size.height))",
                               category: "Chat")
     }

@@ -245,16 +245,28 @@ final class ChatScrollAuthority {
         }
         clearSelection(in: cv)
 
-        // [S162] 分页截图需要真实滚动 collectionView，但截完会恢复原 offset。旧流程把这个
-        // 逐页跳动的中间态直接暴露给用户（每页 20ms，看起来像突然滚动+闪动）。在宿主
-        // view 上盖一张当前可视列表的静态 snapshot，滚动全在遮罩下面发生，结束后异步
-        // 撤掉；用户只看到原位置不动。snapshot 在清选区之后、隐藏边缘效果之前拍。
-        if let superview = cv.superview,
-           let frozen = cv.snapshotView(afterScreenUpdates: true) {
-            frozen.frame = cv.frame
+        // [S162/S163] 分页截图需要真实滚动 collectionView，但截完会恢复原 offset。旧流程
+        // 把这个逐页跳动的中间态直接暴露给用户（每页 20ms，看起来像突然滚动+闪动）。
+        // [S163] cv 自身背景是 clear（主题背景在 SwiftUI 后面），只盖 cv 的 snapshot 是透明
+        // 的 → 下面滚动的新内容会从透明处透出来，和冻结字重叠（唐唐录屏截图证实）。
+        // 改盖 **整个 window** 的 snapshotView（自带实底主题背景），所有滚动在其下发生；
+        // 恢复原 offset/layout 后异步移除，用户看到原位置不动。
+        if let window = cv.window,
+           let frozen = window.snapshotView(afterScreenUpdates: true) {
+            frozen.frame = window.bounds
             frozen.isUserInteractionEnabled = false
-            superview.insertSubview(frozen, aboveSubview: cv)
+            window.addSubview(frozen)
             freezeOverlay = frozen
+        } else if let superview = cv.superview,
+                  let frozen = cv.snapshotView(afterScreenUpdates: true) {
+            // cv 无 window 的极少数路径退用宿主快照，再垫一层页面背景色避免透明穿透。
+            let host = UIView(frame: cv.frame)
+            host.backgroundColor = UIColor.systemBackground
+            host.addSubview(frozen)
+            frozen.frame = host.bounds
+            host.isUserInteractionEnabled = false
+            superview.insertSubview(host, aboveSubview: cv)
+            freezeOverlay = host
         }
         if freezeOverlay == nil {
             AppLogger.shared.warn("[LongPress] snapshot freeze overlay unavailable", category: "Chat")

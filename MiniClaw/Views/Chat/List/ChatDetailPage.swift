@@ -392,7 +392,9 @@ struct ChatLiveSheetView: View {
                 Text(String(localized: "tool_detail_result"))
                     .font(.system(size: 13, weight: .medium))
             }
-            .frame(maxWidth: .infinity)
+            // [S163] 结果标题的图标+文字与其他板块一致靠左，并按正文 14pt 内容内距对齐。
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(Color(uiColor: .tertiarySystemFill))
             Divider()
@@ -838,7 +840,9 @@ private struct ToolLivePageView: View {
                 Text(String(localized: "tool_detail_result"))
                     .font(.system(size: 13, weight: .medium))
             }
-            .frame(maxWidth: .infinity)
+            // [S163] 结果标题的图标+文字与其他板块一致靠左，并按正文 14pt 内容内距对齐。
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(Color(uiColor: .tertiarySystemFill))
             Divider()

@@ -24,6 +24,9 @@ struct ChatView: View {
     @State private var pendingAttachments: [InputAttachment] = []
     @State private var attachmentSource: ChatAttachmentSource?
     @State private var attachmentNotice: String?
+    /// [S163] 复制截图成功轻提示：显示 2s，不占布局、不拦点击。
+    @State private var screenshotToastVisible = false
+    @State private var screenshotToastNonce = 0
     /// 底部附件选择面板（与键盘等高，键盘收起时直接出现，不参与 keyboard safe area）。
     @State private var showAttachmentPanel = false
     /// 当前键盘高度（屏幕坐标，含底部安全区），由通知观测；隐藏时为 0。
@@ -174,6 +177,25 @@ struct ChatView: View {
                     .id(active.callId)
             }
         }
+        // [S163] 复制截图成功（列表已恢复原位、无可见分页动画）后的“可去粘贴”轻提示。
+        .overlay {
+            if screenshotToastVisible {
+                ChatGlass.apply(
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.green)
+                        Text(String(localized: "screenshot_copied_paste_hint"))
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11),
+                    cornerRadius: 20)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .allowsHitTesting(false)
+            }
+        }
         .modifier(IgnoreKeyboardSafeAreaForAttachmentPanel(enabled: usesAttachmentPanelInput))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -299,6 +321,17 @@ struct ChatView: View {
             guard attachmentNotice != nil else { return }
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             attachmentNotice = nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .chatScreenshotCopied)) { note in
+            if let sid = note.userInfo?["sessionID"] as? UUID, sid != session.id { return }
+            screenshotToastNonce &+= 1
+            withAnimation(.easeOut(duration: 0.18)) { screenshotToastVisible = true }
+        }
+        .task(id: screenshotToastNonce) {
+            guard screenshotToastVisible else { return }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.22)) { screenshotToastVisible = false }
         }
         .onChange(of: isInputFocused) { focused in
             // 用户回到输入框：附件面板让位给键盘；两者底部留白相同，输入框不动。

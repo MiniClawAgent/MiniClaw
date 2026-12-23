@@ -3,6 +3,8 @@ import UIKit
 extension Notification.Name {
     /// 「添加到输入框」的唯一通知名（发送与接收共用，禁止再写字面量）。
     static let chatInputAppendRequested = Notification.Name("chatInputAppendRequested")
+    /// [S163] 长按「复制截图」成功并写好剪贴板：ChatView 弹一条可去粘贴的轻提示。
+    static let chatScreenshotCopied = Notification.Name("MiniClaw.chatScreenshotCopied")
 }
 
 /// 只承接系统选中交互的透明宿主：文字由 `ChatRowCanvas` 用同一次排版绘制，
