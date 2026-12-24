@@ -137,6 +137,14 @@ system prompt 分两段拼装，目的是保住 KV 缓存前缀：
 - 内置 iSH（Alpine）作为 Shell 运行时，`shell_execute` 直接落到该环境。
 - `/var/MiniClaw/` 是 App 暴露给模型的"工作目录"，映射到沙盒内对应目录。
 
+### 2.10 QA（`QA/`，全项目长期基建）
+
+- 独立轻量套件：`MiniClawQATests`（11 个纯逻辑 XCTest） + `QA/Gates/{height,render}_gate.sh`；
+  不进 App target，不新增 QA 插件，不把 QA 暴露给模型。
+- 当前只测纯逻辑和单一权威门禁；真机截图基线与旧 FixtureHarness 明确不做。
+- 运行、读数、修失败是执行开发者的默认责任（本项目由 AI 助手负责；产品负责人不操作数据）。
+- 详见 [QA.md](QA.md) 与 [../QA/README.md](../QA/README.md)。
+
 ---
 
 ## 3. 关键约束（改代码前请先看）
@@ -146,6 +154,7 @@ system prompt 分两段拼装，目的是保住 KV 缓存前缀：
 3. **高度**只能在布局路径里提交，禁止在诊断探针里改几何。
 4. **流式渲染**挂起期间不要 applySnapshot；恢复时按"真的跳过过"判断是否补刷。
 5. **文件路径**统一 `/var/MiniClaw/...` 绝对路径，禁止目录穿越。
+6. **QA 是长期基建**：改代码后默认运行 `QA/Gates/height_gate.sh`、`render_gate.sh` 与 `MiniClawQA` XCTest；见 [QA.md](QA.md)。
 
 ---
 

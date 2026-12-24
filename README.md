@@ -19,6 +19,7 @@ MiniClaw 是一个 iOS 原生的 AI Agent 客户端：它不只是聊天，还�
 - [仓库组成](#仓库组成)
 - [架构一览](#架构一览)
 - [构建](#构建)
+- [质量保障](#质量保障)
 - [插件](#插件)
 - [贡献](#贡献)
 - [许可证](#许可证)
@@ -80,6 +81,7 @@ MiniClaw 由三部分构成，主仓库是 iOS 客户端，另外两块是它依
 | **iOS 主项目** | [`MiniClaw/`](MiniClaw) · [`MiniClaw.xcodeproj`](MiniClaw.xcodeproj) | SwiftUI + UIKit 混合的 App 本体（iOS 16+） |
 | **插件体系** | [`MiniClaw/Resources/BundledPlugins/`](MiniClaw/Resources/BundledPlugins) | 内置插件包（`.mpk`）；运行时解包到沙盒 `plugins/` |
 | **iSH 运行时** | 外部依赖 | 内置的 Alpine Shell；arm64 静态库与 rootfs 不入库 |
+| **QA 套件** | [`QA/`](QA) | 独立轻量 QA：11 个纯逻辑 XCTest + 2 条门禁；不进入 App target，可整套移除 |
 
 ### iOS 主项目
 
@@ -189,10 +191,27 @@ xcodebuild -project MiniClaw.xcodeproj \
 
 ---
 
+## 质量保障
+
+**QA 是 MiniClaw 项目的长期基建，不是某一轮补完计划的临时交付。** `QA/` 是可整套移除的独立轻量套件：
+行投影/行表纯函数 XCTest + 两条单一权威门禁。改代码后由执行开发的 AI 助手自行运行、读数、
+定位失败并修到绿；产品负责人不操作也不读取 QA 数据，只负责设备物理连接/解锁。
+
+```bash
+./QA/Gates/height_gate.sh
+./QA/Gates/render_gate.sh
+./QA/run-tests.sh 'platform=iOS,id=<设备UDID>'
+```
+
+制度、数据来源与边界见 [docs/QA.md](docs/QA.md)，套件目录见 [QA/README.md](QA/README.md)。
+
+---
+
 ## 贡献
 
 - 提交前请先读 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 的「关键约束」一节。
 - 改动高度管线、提示词装配、工具命名这三块时，请同时检查它们的所有入口（见文档）。
+- 改动后请过 QA：两条门禁 + MiniClawQA XCTest；制度与数据来源见 [docs/QA.md](docs/QA.md)。
 - Issue / PR 用中文或英文都可以。
 
 ---

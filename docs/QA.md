@@ -1,0 +1,158 @@
+# MiniClaw 质量保障（QA）
+
+> 2026-12-24 定：**QA 是整个 MiniClaw 项目的长期基础设施，不是某一轮「补完计划」的临时产物。**
+> 以后有开发改动，默认都要过这套 QA；不需要它时可用 `QA/uninstall-qa.sh` 整套移除。
+> 套件目录与逐条说明见 [QA/README.md](../QA/README.md)。
+
+## 1. 长期约定
+
+1. **责任归开发者侧**。MiniClaw 的 QA 由负责开发此仓库的 AI 助手运行、读数、分析、修复并重跑。
+   产品负责人（唐唐）**不操作、不读取** QA 数据。只有设备不在线或锁屏时，才请他把手机连接/解锁。
+2. **QA 与产品运行路径分离**。`QA/` 是独立套件；主 App target 不加入测试源码，也不保留
+   `FixtureHarness` 之类的旧测试钩子。`MiniClawQATests` 是单独的 unit-test target，由主 App 做
+   test host，通过 `@testable import MiniClaw` 测现行代码。
+3. **改动后默认跑两项**：`QA/Gates` 两条静态门禁 + `MiniClawQA` XCTest。不要用「我看了一下没问题」
+   代替；没跑/没条件跑要明确写原因并补跑。
+4. **红灯不得靠削弱断言消掉**。先定位根因；除非是有意改变行为，那就同步更新测试并写清理由，
+   然后重新跑绿。
+5. **测试数据不来自真实会话**。纯逻辑测试在测试代码里构造固定 `RowSource` / `Row` / 文本；
+   不读用户数据库、不联网、不调模型。这样结果可复现。
+6. **整套可移除**：`QA/uninstall-qa.sh` 移除 `MiniClawQATests` target、`QA/Tests` 同步组、
+   `MiniClawQA.xcscheme` 与 `QA/`；App target/源码不受影响。
+
+## 2. 什么情况下要调用
+
+| 改动 | 必须做 |
+|---|---|
+| 改 `MiniClaw/` 任意源码、工程配置、测试或 QA 脚本 | 跑两条门禁；跑全部 `MiniClawQA` XCTest；修复到绿 |
+| 改 `RowProjection`、`HeightAuthority`、`RowTable`、`TextKitLayout`、`ChatScrollAuthority`、`ChatListController` 等布局/滚动链路 | 同上，并给新增不变量补一条 `QA/Tests` 用例 |
+| 修 bug | 跑全套；能写成纯逻辑回归的，补一条复现用例或说明为什么不能；修完复跑 |
+| 新增/修改门禁 | 改对应 `QA/Gates/*.sh`，跑 `QA/Gates/selftest.sh` 证明干净 PASS、注入违规 FAIL |
+| 只改文档（README/docs） | 不用跑；但不要改旧日志/版本记录来「伪造通过」 |
+| 没有手机 / 设备锁屏 | 先跑门禁；在交付里写清 XCTest 没跑的原因，等设备可用补跑。不要拿没跑当真 |
+
+**不要为了绿灯删掉检查、改宽松白名单、把验不到的断言删掉。** 如果确实新增了合法入口/改了
+架构，先说明为什么它是新的唯一权威，再更新门禁白名单或测试断言。
+
+## 3. 命令入口（其他开发者可直接照抄）
+
+在仓库根目录（`MiniClaw/`，下同）执行：
+
+```bash
+# 1) 静态门禁，Mac 本机就可跑；不需设备/不需编译
+./QA/Gates/height_gate.sh       # 退出码 0=PASS，1=FAIL
+./QA/Gates/render_gate.sh       # 退出码 0=PASS，1=FAIL
+./QA/Gates/selftest.sh          # 门禁自检，0=PASS（干净两过、注入违规两红）
+
+# 2) 纯逻辑 XCTest：需要一台已配对、已解锁、同意开发的 iOS 真机
+xcrun devicectl list devices      # 找 UDID/确认 available
+./QA/run-tests.sh 'platform=iOS,id=<设备UDID>'
+```
+
+`QA/run-tests.sh` 的环境变量：
+
+- `QA_DESTINATION`：不给位置参数时使用，值如 `platform=iOS,id=<UDID>`；位置参数优先。
+- `QA_DERIVED`：DerivedData 路径，默认 `/tmp/ml-qa`。
+- `QA_ONLY`：仅跑一个用例，例如
+  `QA_ONLY=HeightAuthorityTests/testBuildTableIsDeterministicAndOffsetsFollowGaps ./QA/run-tests.sh ...`
+- 无 destination 时退出码 2；`xcodebuild test` 成功 0 / 失败非 0。
+
+它实际调用：
+
+```bash
+xcodebuild -project MiniClaw.xcodeproj -scheme MiniClawQA -configuration Debug \
+  -destination 'id=<UDID>' -derivedDataPath /tmp/ml-qa \
+  -allowProvisioningUpdates \
+  OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -disable-sandbox' test
+```
+
+## 4. 工作机制
+
+### 4.1 两条门禁：静态、快速、会咬人
+
+`QA/Gates/*.sh` 只读源码做 grep，不编译、不连设备，几秒完成。当前守的单一权威：
+
+- **height_gate.sh**：`HeightAuthority.buildTable/patch` 只能由 `ChatListController` 调用；
+  `TextKitLayout(` 只能在 `RowTable` 创建；`RowTable.heights/offsets/total` 必须是只读字段。
+- **render_gate.sh**：主列表滚动写点只能在 `ChatScrollAuthority`（另允许 `ChatViewComponents`
+  的图片缩放局部 `UIScrollView`）；`usedRect(for:)` 只能在 `TextKitLayout`；
+  `RowProjection.rows` 只能在 `ChatListController` / `ChatDetailFactory` 两处。
+- 两条都**要求「有命中」**：如果 API 改名导致 grep 找不到目标，直接 FAIL（防止空跑假绿）。
+- `selftest.sh` 把 `MiniClaw` 源码复制到临时目录，先跑干净两遍（应 PASS），再追加一行违规代码
+  （一条 HeightAuthority 旁路、一条 contentInset 写入），跑两遍（应 FAIL）。不碰仓库文件。
+- 门禁白名单是一个有意识的契约，不是「允许犯错名单」；只允许当前架构认可的入口。
+
+### 4.2 XCTest：独立 target，主 App 只是 test host
+
+- `MiniClawQATests` 是 `MiniClaw.xcodeproj` 里的**独立 unit-test bundle target**；不是 App target
+  的成员，测试源码都在 `QA/Tests/`。由 `MiniClawQA` scheme 的 TestAction 运行。
+- xcodebuild 会以 Debug 版 MiniClaw 作 TEST_HOST / BUNDLE_LOADER 安装到设备并启动测试宿主；
+  `@testable import MiniClaw` 可访问内部类型（仅测试构建）。
+- 测试的数据全部是代码内固定样本：`RowSource`（手写 content/reasoning/tools/position/order/status）、
+  `Row`（手写用户/助手行），固定宽 343、固定字体，不读会话数据库、不联网、不调模型。
+- 当前 11 个：`HeightAuthorityTests` 6（建表确定性/offset 间距、增量 patch 复用、压缩标记高、
+  `index(atY:)`、宽度口径、空表）；`RowProjectionTests` 5（轮次分组、隐藏思考、纯空白片、
+  压缩标记位置、`snapToRoundBoundary`）。
+- 2026-12-24 16:08 已在 iPhone Air 真机跑通 `TEST SUCCEEDED` / 11 tests 0 failures；
+  Mac 的 iOS 兼容目标（Designed for iPad，不是模拟器）也跑通过。
+
+### 4.3 一次完整流程
+
+1. 改代码 → `./QA/Gates/height_gate.sh && ./QA/Gates/render_gate.sh`
+2. 真机可用 → `./QA/run-tests.sh 'platform=iOS,id=<UDID>'`
+3. 读 xcodebuild 末尾：`Test Case ... passed`、`Executed N tests, with X failures`、
+   `** TEST SUCCEEDED **`；失败看第一条 `error:` 和失败的用例名。
+   原始输出可用 `... > /tmp/ml-qa.log 2>&1` 留存；xcresult 在
+   `/tmp/ml-qa/Logs/Test/Test-MiniClawQA-*.xcresult`（xcodebuild 也会打印实际路径）。
+4. 红灯：定位根因 → 改代码/测试/门禁 → 复跑两遍直至绿。不要停在「已知失败」。
+5. 在 commit / 交付说明里写清跑了什么、结果或为什么没跑。
+
+## 5. 当前套件
+
+| 位置 | 作用 |
+|---|---|
+| `QA/Tests/RowProjectionTests.swift` | 行投影：思考/工具轮分组、隐藏思考、空白片、压缩标记、position 吸附 |
+| `QA/Tests/HeightAuthorityTests.swift` | 高度权威：确定性、offset 间距、增量 patch 复用、压缩标记、索引、宽度、空表 |
+| `QA/Gates/height_gate.sh` | 高度/排版单一入口 |
+| `QA/Gates/render_gate.sh` | 滚动写点/测量/行投影入口 |
+| `QA/Gates/selftest.sh` | 验证两道门禁能抓违规 |
+| `QA/run-tests.sh` | 真机跑 XCTest |
+| `QA/uninstall-qa.sh` | 整套移除 |
+| `QA/README.md` | 套件目录/最短用法 |
+| `docs/QA.md` | 本文件：项目级长期制度与规范 |
+
+`docs/QA.md` 是项目级规范；`QA/README.md` 是套件手册；两者都必须随 QA 改动更新。
+
+## 6. 新增/维护规范
+
+- **新增测试**：在 `QA/Tests/` 新建/追加 `.swift`（该目录是同步组，自动进入测试 target，不用改 pbxproj）。
+  用 `@testable import MiniClaw`；调用 `@MainActor` 的 `MiniClawChatAdapter` 时测试方法加 `@MainActor`。
+  断言要明确（精确数组/数值），不要用「差不多正好」。
+- **新增门禁**：改 `QA/Gates/*.sh` 里的检查，必须保留「有命中才 PASS」和 `selftest.sh` 的负向证明；
+  同时把新增约束写到本文 §4.1 和 `QA/README.md`。
+- **白名单调整**：只在确认为唯一权威的新入口时改；写清原因。不要因为门禁红就把它删掉。
+- **改 `MiniClawQATests` 的 build settings**：当前依赖 `TEST_HOST` / `BUNDLE_LOADER` 指向
+  `MiniClaw.app`，并设置了 `SWIFT_INCLUDE_PATHS=$(SRCROOT)/../Kit/swift-cmark/src/include`
+  （否则 `@testable import MiniClaw` 会报 cmark_gfm 模块依赖）。这些是必需的接线。
+- **不要**把测试 target 的源码/接缝塞回 App target；不要把 QA 做成模型可调用的 tool 插件。
+- 旧 `MiniClawTests`、`FixtureHarness` 历史实现不再恢复（按 2026-12-24 精简决定）。
+
+## 7. 清理（不需要 QA 时）
+
+```bash
+./QA/uninstall-qa.sh
+```
+
+它会用 `xcodeproj` 移除 `MiniClawQATests` target 与 `QA/Tests` 同步组，删
+`MiniClaw.xcodeproj/xcshareddata/xcschemes/MiniClawQA.xcscheme` 和整个 `QA/`。
+主 App target、源码、App 包不受影响。**不要手删 `QA/` 目录了事**（会留下 pbxproj 悬空引用）；
+也不要只摘 App scheme（QA scheme 仍在）。
+
+## 8. 边界（当前轻量版）
+
+- 只覆盖：行投影、HeightAuthority/RowTable 纯函数不变量、四条单一权威门禁。
+- **不做**：旧 `FixtureHarness`（原 975 行）、旧 `capture_fixture.sh` / `fixture_suite.sh` /
+  `verify_all.sh`、六点像素/冷启动截图基线、真机 UI 自动化夹具。想要时按需求另立项。
+- 不覆盖主观手感/颜色观感；这些仍需人眼确认。
+- 没有 App 内 QA 插件，不把 QA 暴露给模型，不进入 Release App 包。
+- 目前没有 CI 自动触发；由开发者/助手在本机调用。以后接 CI 仍沿用同一组入口。
