@@ -175,7 +175,7 @@ struct ChatInputBar: View {
     /// 用 simultaneousGesture 而不是 highPriorityGesture：后者的优先级会压过 TextField
     /// 的单击聚焦和 voicePanel 的 Button（S168 完成按钮失效；S169 单击输入框无法唤起键盘，
     /// 只能被长按识别抢先）。simultaneous 允许下层的聚焦/选择/按钮手势同时工作；长按到
-    /// 0.35s 后我们立即收键盘并替换为 voicePanel，系统文本选择菜单也就没有机会展开。
+    /// 0.5s 后我们立即收键盘并替换为 voicePanel，系统文本选择菜单也就没有机会展开。
     @ViewBuilder
     private var messageFieldArea: some View {
         if voiceInputEnabled {
@@ -210,7 +210,7 @@ struct ChatInputBar: View {
     }
 
     private var voiceLongPressGesture: some Gesture {
-        LongPressGesture(minimumDuration: 0.35, maximumDistance: 30)
+        LongPressGesture(minimumDuration: 0.5, maximumDistance: 30)
             .onChanged { _ in
                 if voiceInputEnabled && !showsVoicePanel { onVoicePress() }
             }
