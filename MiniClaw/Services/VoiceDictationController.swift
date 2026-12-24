@@ -1,0 +1,249 @@
+import Foundation
+import Speech
+import AVFoundation
+import Combine
+
+/// 长按输入框的语音听写（S166，开发选项 `dev.voiceInput` 控制入口）。
+///
+/// 它与 `apple_speech` 工具是两条路：工具给模型用，录完再返回一段字符串；
+/// 这里是输入框自己的流式听写，负责权限 → 录音 → partial/final 转写 → 交回文本。
+/// 本轮先把 Apple 系统识别作为唯一后端；云端语音模型接进来时复用同一个 Request/Result 接口。
+@MainActor
+final class VoiceDictationController: ObservableObject {
+    enum Phase: Equatable {
+        case idle
+        case requestingPermission
+        case listening
+        case finishing
+        case failed(String)
+    }
+
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var transcript: String = ""
+    @Published private(set) var startedAt: Date?
+
+    var isActive: Bool { phase != .idle }
+
+    private var audioEngine: AVAudioEngine?
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var finalizeTask: Task<Void, Never>?
+    private var onFinal: ((String) -> Void)?
+    private var tapInstalled = false
+    /// 异步权限请求期间用户可能取消/重新开始。用 generation 丢掉上一代回调，
+    /// 防止旧 Task 回来时把新一代的 listening 会话当成自己的继续跑。
+    private var generation = 0
+
+    // MARK: - 对外入口
+
+    /// 长按识别（或点完成）后开始。成功时把 final 文本交回调用方。
+    /// 进入前不要求已聚焦：调用方会先收键盘。
+    func begin(onFinal: @escaping (String) -> Void) {
+        guard phase == .idle else { return }
+        generation &+= 1
+        let token = generation
+        self.onFinal = onFinal
+        transcript = ""
+        startedAt = Date()
+        phase = .requestingPermission
+        Task { @MainActor [weak self] in
+            guard let self, self.generation == token else { return }
+            await self.askPermissionsThenStart(token: token)
+        }
+    }
+
+    /// 结束收音，等识别器给最终结果（自动发送模式由 onFinal 收到非空文本后发送）。
+    func finish() {
+        guard phase == .listening else { return }
+        phase = .finishing
+        stopCapture()
+        recognitionRequest?.endAudio()
+        scheduleFinalWatchdog()
+    }
+
+    /// 取消本次听写：不回调、不发送、不保留转写。
+    func cancel() {
+        generation &+= 1
+        finalizeTask?.cancel()
+        finalizeTask = nil
+        stopCapture()
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        recognitionRequest = nil
+        onFinal = nil
+        phase = .idle
+        transcript = ""
+        startedAt = nil
+    }
+
+    // MARK: - 权限 / 启动
+
+    private func askPermissionsThenStart(token: Int) async {
+        let permissions = PermissionManager.shared
+        let mic = await permissions.requestPermission("microphone")
+        guard generation == token, phase == .requestingPermission else { return }
+        guard mic == .authorized else {
+            fail(String(localized: "speech_mic_denied"))
+            return
+        }
+        let speech = await permissions.requestPermission("speech")
+        guard generation == token, phase == .requestingPermission else { return }
+        guard speech == .authorized else {
+            fail(String(localized: "voice_input_speech_denied"))
+            return
+        }
+        startListening(token: token)
+    }
+
+    private func startListening(token: Int) {
+        guard generation == token, phase == .requestingPermission else { return }
+        guard let recognizer = SFSpeechRecognizer() ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
+              recognizer.isAvailable else {
+            fail(String(localized: "speech_unavailable"))
+            return
+        }
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.taskHint = .dictation
+        request.addsPunctuation = true
+        request.requiresOnDeviceRecognition = false // 先用 Apple 系统识别；on-device 以后作为能力参数
+        recognitionRequest = request
+
+        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == token else { return }
+                self.handleRecognition(result: result, error: error)
+            }
+        }
+
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            recognitionTask?.cancel()
+            recognitionTask = nil
+            recognitionRequest = nil
+            fail(String(localized: "speech_unavailable"))
+            return
+        }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+        }
+        tapInstalled = true
+        audioEngine = engine
+
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            engine.prepare()
+            try engine.start()
+            guard generation == token, phase == .requestingPermission else {
+                stopCapture()
+                return
+            }
+            phase = .listening
+        } catch {
+            fail(String(localized: "speech_failed") + error.localizedDescription)
+        }
+    }
+
+    // MARK: - 识别回调
+
+    private func handleRecognition(result: SFSpeechRecognitionResult?, error: Error?) {
+        if let result {
+            let text = result.bestTranscription.formattedString
+            if text != transcript { transcript = text }
+            if result.isFinal {
+                complete(with: text)
+                return
+            }
+        }
+        guard let error else { return }
+        // 点完成后，识别器有时先给一个错误（如无语音/取消类错误）而不给 isFinal。
+        // 已有 partial 文本时接受它，别把用户已经说出的内容丢掉。
+        if phase == .finishing {
+            let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.isEmpty {
+                fail(String(localized: "speech_no_speech"))
+            } else {
+                complete(with: text)
+            }
+        } else if phase == .listening {
+            fail(String(localized: "speech_failed") + error.localizedDescription)
+        }
+    }
+
+    private func scheduleFinalWatchdog() {
+        finalizeTask?.cancel()
+        finalizeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled, let self, self.phase == .finishing else { return }
+            let text = self.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.isEmpty {
+                self.fail(String(localized: "speech_no_speech"))
+            } else {
+                self.complete(with: text)
+            }
+        }
+    }
+
+    private func complete(with raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            fail(String(localized: "speech_no_speech"))
+            return
+        }
+        guard phase != .idle, phase != .requestingPermission else { return }
+        generation &+= 1 // 忽略识别器随后可能补发的回调
+        finalizeTask?.cancel()
+        finalizeTask = nil
+        stopCapture()
+        recognitionTask = nil
+        recognitionRequest = nil
+        transcript = text
+        startedAt = nil
+        phase = .idle
+        let callback = onFinal
+        onFinal = nil
+        callback?(text)
+    }
+
+    private func fail(_ message: String) {
+        guard phase != .idle else { return }
+        generation &+= 1
+        finalizeTask?.cancel()
+        finalizeTask = nil
+        stopCapture()
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        recognitionRequest = nil
+        onFinal = nil
+        startedAt = nil
+        phase = .failed(message)
+    }
+
+    private func stopCapture() {
+        if tapInstalled, let engine = audioEngine {
+            engine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
+        audioEngine?.stop()
+        audioEngine = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+
+/// 听写结果并入输入框的纯规则（QA 可复算，不依赖麦克风）。
+enum VoiceTranscriptComposer {
+    /// 已有草稿留着；语音转写追加在后面。空草稿直接等于转写，草稿末尾已有空白就不再加空格。
+    static func append(_ transcript: String, to draft: String) -> String {
+        let spoken = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !spoken.isEmpty else { return draft }
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return spoken }
+        if draft.hasSuffix(" ") || draft.hasSuffix("\n") { return draft + spoken }
+        return draft + " " + spoken
+    }
+}

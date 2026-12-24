@@ -55,6 +55,10 @@ struct ChatView: View {
     /// [S103] 开发者选项开关：新「双行输入 + 附件面板」实验输入形态。
     /// 默认 false → 保持 S94 的正常单行输入 + 外置「+」小菜单；只有开发者选项里打开才走新路径。
     @AppStorage("dev.attachmentPanelInput") private var usesAttachmentPanelInput = false
+    /// [S166] 语音输入两个实验开关。默认关闭；验收后同一套 key/逻辑可搬去正式的语音设置页。
+    @AppStorage("dev.voiceInput") private var voiceInputEnabled = false
+    @AppStorage("dev.voiceInputSendOnRelease") private var voiceInputSendOnRelease = false
+    @StateObject private var voiceInput = VoiceDictationController()
 
     /// 排队队列的展示快照；配件带高度由同一组常量算，交给列表侧作为 inset 输入。
     private var queueItems: [PendingUserMessage] {
@@ -131,7 +135,13 @@ struct ChatView: View {
                              onPause: pauseGeneration,
                              onResume: resumeGeneration,
                              onStop: stopGeneration,
-                             viewport: viewport)
+                             viewport: viewport,
+                             voiceInput: voiceInput,
+                             voiceInputEnabled: voiceInputEnabled,
+                             onVoicePress: startVoiceDictation,
+                             onVoiceRelease: releaseVoicePress,
+                             onVoiceFinish: { voiceInput.finish() },
+                             onVoiceCancel: { voiceInput.cancel() })
                     // [S85] 提示不占高度：作为 ChatInputBar 的 overlay 画在栏下方，
                     // 不再放进外层 VStack（S80 曾因此把整个输入栏抬高约 16pt）。
                     // 键盘弹起时下方没有空白，隐藏；不参与布局、不拦截点击。
@@ -263,6 +273,10 @@ struct ChatView: View {
                     appState.drainPendingQueueIfNeeded(sessionID: session.id)
                 }
             }
+        }
+        .onDisappear { voiceInput.cancel() }
+        .onChange(of: voiceInputEnabled) { enabled in
+            if !enabled { voiceInput.cancel() }
         }
         // [S142] 草稿防抖：只由用户文本变化触发；300ms 后落盘（空白即清空）。
         .onChange(of: inputText) { newValue in scheduleDraftSave(newValue) }
@@ -707,6 +721,38 @@ struct ChatView: View {
         revision += 1
         dismissKeyboard()
         return true
+    }
+
+    // MARK: - [S166] 语音听写（开发选项开关，默认关闭）
+
+    /// 长按输入框触发（ChatInputBar 的 LongPressGesture 已成功识别后才回调）。
+    private func startVoiceDictation() {
+        guard voiceInputEnabled, voiceInput.phase == .idle else { return }
+        withAnimation(.easeOut(duration: keyboardAnimationDuration)) {
+            showAttachmentPanel = false
+            isInputFocused = false
+        }
+        let sendImmediately = voiceInputSendOnRelease
+        voiceInput.begin { text in
+            handleVoiceResult(text, sendImmediately: sendImmediately)
+        }
+    }
+
+    /// 抬手：只有「抬手直接发送」模式才结束识别；继续听模式要等面板上的「完成」。
+    private func releaseVoicePress() {
+        guard voiceInputEnabled, voiceInputSendOnRelease else { return }
+        voiceInput.finish()
+    }
+
+    private func handleVoiceResult(_ raw: String, sendImmediately: Bool) {
+        let spoken = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !spoken.isEmpty else { return }
+        let merged = VoiceTranscriptComposer.append(spoken, to: inputText)
+        inputText = merged
+        if sendImmediately, send(merged) {
+            inputText = ""
+        }
+        // sendImmediately 但 send 失败：inputText 保留，attachmentNotice 已由 send 给出原因。
     }
 
     /// [S143] 点添加密钥横幅：照旧打开服务商页并申请网络/本地网络权限（拒绝不闪退）。

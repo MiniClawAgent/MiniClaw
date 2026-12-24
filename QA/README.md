@@ -11,7 +11,7 @@
 
 | 部分 | 状态 |
 |---|---|
-| 纯函数 XCTest（RowProjection / HeightAuthority） | ✅ |
+| 纯函数 XCTest（RowProjection / HeightAuthority / VoiceTranscriptComposer） | ✅ |
 | `height_gate.sh` / `render_gate.sh` 门禁 | ✅ |
 | 真机自动夹具 / 截图基线 / 六点像素 | ❌ 不做（以后有需要再上） |
 | 旧 FixtureHarness 全功能 / capture_fixture 等 | ❌ 不做 |
@@ -22,8 +22,10 @@
 QA/
 ├─ Tests/RowProjectionTests.swift   # 行投影：轮分组、文字切片、空白片、压缩标记、position 吸附
 ├─ Tests/HeightAuthorityTests.swift # 行表：纯函数复算、增量复用、压缩标记高度、索引、宽度
+├─ Tests/VoiceTranscriptComposerTests.swift # 听写文字并入输入框草稿（S166 新增 5 例）
 ├─ Gates/height_gate.sh             # 只允许 HeightAuthority/TextKitLayout 单一入口
 ├─ Gates/render_gate.sh             # 滚动写点/usedRect/行投影入口的门禁
+├─ Gates/selftest.sh                # 门禁自检（干净 PASS、注入违规 FAIL）
 ├─ run-tests.sh                     # 真机跑 XCTest（主 App 作 test host）
 ├─ uninstall-qa.sh                  # 整套移除测试 target + scheme + QA 目录
 └─ README.md

@@ -153,6 +153,10 @@ struct DeveloperOptionsView: View {
     @AppStorage("dev.promptDump") private var promptDumpEnabled = false
     /// [S103] 新「双行输入 + 键盘等高附件面板」实验开关；默认关闭，旧单行输入保持正常。
     @AppStorage("dev.attachmentPanelInput") private var attachmentPanelInputEnabled = false
+    /// [S166] 语音听写实验开关：默认关闭；长按输入框的语音入口与语音模型接线都受它控制。
+    @AppStorage("dev.voiceInput") private var voiceInputEnabled = false
+    /// [S166] 抬手后继续听（默认）= false；抬手即结束识别并直接发送 = true。
+    @AppStorage("dev.voiceInputSendOnRelease") private var voiceInputSendOnRelease = false
     @State private var dumpFiles: [(name: String, size: Int)] = []
 
     var body: some View {
@@ -165,6 +169,22 @@ struct DeveloperOptionsView: View {
                     .foregroundStyle(.secondary)
             } header: {
                 Text(String(localized: "developer_attachment_panel_input_section"))
+            }
+
+            Section {
+                Toggle(String(localized: "developer_voice_input_title"), isOn: $voiceInputEnabled)
+                Text(String(localized: "developer_voice_input_desc"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                if voiceInputEnabled {
+                    Toggle(String(localized: "developer_voice_input_send_on_release_title"),
+                           isOn: $voiceInputSendOnRelease)
+                    Text(String(localized: "developer_voice_input_send_on_release_desc"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text(String(localized: "developer_voice_input_section"))
             }
 
             Section {

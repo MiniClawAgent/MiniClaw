@@ -36,6 +36,14 @@ struct ChatInputBar: View {
     /// 几何事实源：实测顶边直接写入，由列表侧消费。
     let viewport: ChatViewportMetrics
 
+    /// [S166] 语音听写（开发者选项 `dev.voiceInput` 控制是否启用）。
+    let voiceInput: VoiceDictationController
+    let voiceInputEnabled: Bool
+    let onVoicePress: () -> Void
+    let onVoiceRelease: () -> Void
+    let onVoiceFinish: () -> Void
+    let onVoiceCancel: () -> Void
+
     /// 旧版外置圆按钮按胶囊高度取边长。
     @State private var pillHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
     /// 设置→通用→「回车发送」即时生效（SettingsStore 是唯一源）。
@@ -100,8 +108,8 @@ struct ChatInputBar: View {
         VStack(spacing: 8) {
             if !attachments.isEmpty { attachmentRow }
             HStack(alignment: .center, spacing: 6) {
-                messageField
-                sendButton
+                messageFieldArea
+                if !showsVoicePanel { sendButton }
             }
         }
         .padding(.horizontal, 12)
@@ -145,10 +153,10 @@ struct ChatInputBar: View {
         VStack(spacing: 8) {
             if !attachments.isEmpty { attachmentRow }
             HStack(alignment: .center, spacing: 6) {
-                messageField
-                if !isExpanded { sendButton }
+                messageFieldArea
+                if !isExpanded && !showsVoicePanel { sendButton }
             }
-            if isExpanded {
+            if isExpanded && !showsVoicePanel {
                 HStack(alignment: .center, spacing: 8) {
                     attachmentButton
                     Spacer(minLength: 0)
@@ -161,18 +169,102 @@ struct ChatInputBar: View {
         .frame(minHeight: ChatLayoutMetrics.inputBarHeight)
     }
 
+    /// 语音手势必须挂在稳定的容器上：长按开始后 messageField 会从 TextField 换成
+    /// voicePanel（结构身份变了），若把手势挂在 TextField 本体，抬手时 onEnded 会被取消。
+    private var messageFieldArea: some View {
+        ZStack(alignment: .leading) { messageField }
+            .contentShape(Rectangle())
+            .highPriorityGesture(voiceLongPressGesture,
+                                 including: voiceInputEnabled ? .all : .none)
+    }
+
+    @ViewBuilder
     private var messageField: some View {
-        // [S118] 设置→通用→「回车发送」之前一直是死开关：写了 SettingsStore 却没人读。
-        // 开：单行+发送键；关：多行等宽 1...6 行+回车换行（与旧版 ChatInputBar 语义一致）。
-        // 外接键盘与软键盘的 return 都走 onSubmit，因此两种情况都能覆盖。
-        let enterToSend = settingsStore.settings.chat.enterToSend
-        return TextField(inputPlaceholder, text: $text,
-                         axis: enterToSend ? .horizontal : .vertical)
+        if showsVoicePanel {
+            voicePanel
+        } else {
+            messageTextField(enterToSend: settingsStore.settings.chat.enterToSend)
+        }
+    }
+
+    private func messageTextField(enterToSend: Bool) -> some View {
+        TextField(inputPlaceholder, text: $text,
+                  axis: enterToSend ? .horizontal : .vertical)
             .font(.body)
             .lineLimit(enterToSend ? 1...1 : 1...6)
             .submitLabel(enterToSend ? .send : .return)
             .focused(focus)
             .onSubmit { if enterToSend { send() } }
+    }
+
+    private var voiceLongPressGesture: some Gesture {
+        LongPressGesture(minimumDuration: 0.35, maximumDistance: 30)
+            .onChanged { _ in
+                if voiceInputEnabled && !showsVoicePanel { onVoicePress() }
+            }
+            .onEnded { _ in
+                if voiceInputEnabled { onVoiceRelease() }
+            }
+    }
+
+    private var showsVoicePanel: Bool {
+        voiceInputEnabled && voiceInput.phase != .idle
+    }
+
+    private var voiceStatusText: String {
+        switch voiceInput.phase {
+        case .requestingPermission: return String(localized: "voice_input_preparing")
+        case .listening: return String(localized: "voice_input_listening")
+        case .finishing: return String(localized: "voice_input_finishing")
+        case .failed(let message): return message
+        case .idle: return ""
+        }
+    }
+
+    @ViewBuilder
+    private var voicePanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if case .listening = voiceInput.phase {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color(uiColor: ChatLayoutMetrics.accentColor))
+                } else if case .failed = voiceInput.phase {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.orange)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+                Text(voiceStatusText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                if case .listening = voiceInput.phase {
+                    Button(String(localized: "voice_input_finish")) { onVoiceFinish() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
+                Button {
+                    onVoiceCancel()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(String(localized: "voice_input_cancel")))
+            }
+            if !voiceInput.transcript.isEmpty {
+                Text(voiceInput.transcript)
+                    .font(.body)
+                    .lineLimit(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// [S143] 占位文案随对话状态变化（恢复旧版语义）：
