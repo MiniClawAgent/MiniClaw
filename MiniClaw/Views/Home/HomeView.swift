@@ -16,11 +16,6 @@ struct HomeView: View {
     /// 此前 @State 拷贝数组，ChatSession 是 class，成员变更后新旧数组元素引用相同、
     /// 判等不变 → SwiftUI 不重渲染，置顶要等页面刷新才生效）。
     private var sessions: [ChatSession] {
-        #if DEBUG
-        // [T1/T3 夹具] 首页模式：列表只显示夹具会话，让首页像素基线可重复。
-        // 无哨兵时 `homeOnlySessions` 为 nil，走下方正常路径，日常使用零影响。
-        if let only = FixtureHarness.homeOnlySessions { return only }
-        #endif
         return sessionManager.sessions.filter { !$0.messages.isEmpty }
     }
     /// 首次加载中标记：首帧（.task 的 fetch 完成前）显示加载指示而非「空态」——
@@ -141,14 +136,6 @@ struct HomeView: View {
         }
     }
 
-    /// 夹具模式下固定显示的模型名：避免"重装丢配置 ⇒ 像素假红"（2026-11-24 实测）。
-    private var fixtureModelName: String {
-        #if DEBUG
-        if FixtureHarness.isActive { return FixtureHarness.fixedModelName }
-        #endif
-        return appState.currentModelDisplayName
-    }
-
     var body: some View {
         mainContent
     }
@@ -227,7 +214,7 @@ struct HomeView: View {
                 didSeedDebugSessions = true
                 for _ in 0..<3 {
                     _ = SessionManager.shared.createSession(
-                        model: fixtureModelName,
+                        model: appState.currentModelDisplayName,
                         agentName: appState.agentName
                     )
                 }
@@ -700,7 +687,7 @@ struct HomeView: View {
                 .font(.headline)
                 .fontWeight(.semibold)
                 .onTapGesture { showSoulSettings = true }
-            Text(fixtureModelName)
+            Text(appState.currentModelDisplayName)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -754,7 +741,7 @@ struct HomeView: View {
         // 必须经 SessionManager 注册（入内存 sessions + 落盘 + 建会话隔离目录），
         // 否则 AgentRunService.startRun 的会话注册 guard 会拦截 → 发送消息无 AI 回复。
         guard let session = SessionManager.shared.createSession(
-            model: fixtureModelName,
+            model: appState.currentModelDisplayName,
             agentName: appState.agentName
         ) else { return }
         appState.selectedSession = session

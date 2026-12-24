@@ -1,0 +1,65 @@
+# MiniClaw-QA · 轻量验收套件
+
+第三档「验收基建」的**精简版**。不是用户功能，不进入正式运行路径，不依赖模型/网络。
+
+## 为什么是精简版
+
+原计划想全量恢复旧 `MiniClawTests`、975 行 `FixtureHarness`、六点像素等整套基线。
+但重写后旧架构多数作废，全量恢复成本高、维护负担大。这里只保留投入产出最高的部分：
+
+| 部分 | 状态 |
+|---|---|
+| 纯函数 XCTest（RowProjection / HeightAuthority） | ✅ |
+| `height_gate.sh` / `render_gate.sh` 门禁 | ✅ |
+| 真机自动夹具 / 截图基线 / 六点像素 | ❌ 不做（以后有需要再上） |
+| 旧 FixtureHarness 全功能 / capture_fixture 等 | ❌ 不做 |
+
+## 目录
+
+```
+QA/
+├─ Tests/RowProjectionTests.swift   # 行投影：轮分组、文字切片、空白片、压缩标记、position 吸附
+├─ Tests/HeightAuthorityTests.swift # 行表：纯函数复算、增量复用、压缩标记高度、索引、宽度
+├─ Gates/height_gate.sh             # 只允许 HeightAuthority/TextKitLayout 单一入口
+├─ Gates/render_gate.sh             # 滚动写点/usedRect/行投影入口的门禁
+├─ run-tests.sh                     # 真机跑 XCTest（主 App 作 test host）
+├─ uninstall-qa.sh                  # 整套移除测试 target + scheme + QA 目录
+└─ README.md
+```
+
+主 App 的**业务 target 没有加入任何测试源码**。测试 target `MiniClawQATests` 住在
+`MiniClaw.xcodeproj`（用 `@testable import MiniClaw`），另有一个共享 `MiniClawQA.xcscheme`。
+这是目前唯一的「接缝」。
+
+## 怎么跑
+
+```bash
+# 1. 静态门禁（Mac 本机，不连设备）
+./QA/Gates/height_gate.sh
+./QA/Gates/render_gate.sh
+./QA/Gates/selftest.sh   # 临时副本自检：违规必须 FAIL
+
+# 2. 纯逻辑 XCTest（需要真机 + 主 App 作 host）
+xcrun devicectl list devices
+./QA/run-tests.sh 'platform=iOS,id=<设备UDID>'
+```
+
+结果必须看 `TEST SUCCEEDED`；门禁必须两行都是 `PASS`。门禁内所有检查都要求
+「有命中且违规为 0」，API 改名导致 grep 空跑时会主动 FAIL，不再假绿。
+
+## 不需要时怎么整套清理
+
+```bash
+./QA/uninstall-qa.sh
+```
+
+它会用 `xcodeproj` 移除 `MiniClawQATests` target 及 `QA/Tests` 组、删
+`MiniClawQA.xcscheme` 和整个 `QA/` 目录。主 App target/源码不受影响。
+之后 `xcodebuild -list -project MiniClaw.xcodeproj` 不再出现 QA target/scheme。
+
+## 边界
+
+- 这是**开发期**套件；不新增 App 内 QA 插件，不暴露给模型，不进入 Release。
+- 纯逻辑测试不启动 UI、不写入模型数据；host App 以测试方式启动。
+- 测的是「同样的输入 → 同样的 Row / 高度 / 偏移」。视觉主观手感仍由唐唐目测。
+- 以后加用例先放 `QA/Tests`；如要增加对生产代码的调用点，先确认方向，必要时更新门禁白名单。

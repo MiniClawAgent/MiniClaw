@@ -18,7 +18,6 @@
 		06CE8483642A0B1D471B319650905D1B /* MemoryIndexer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EF5022303A10F1BB1DB87610632D6F4 /* MemoryIndexer.swift */; };
 		07298CA9F7A9CA378E6D1F32EC8F56CA /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CD45210156CF62942ACA6991669536A2 /* ActivityKit.framework */; };
 		0AFBFABFE1458EC868049C31070FD8A1 /* LLMProviderFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31DD8E59F84C1F51D8A74AB891F9466 /* LLMProviderFactory.swift */; };
-		73ECB102485C446EBC029317 /* ProviderModelFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 102722D4EF5B40D78965B5DE /* ProviderModelFetcher.swift */; };
 		0B08716A17DB6DBCB0EADAC9BF9614BE /* ToolExecution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E5398A96799E6595716F968F8859AC3 /* ToolExecution.swift */; };
 		0C06159FC0866067C8B9B57BB110B0D5 /* UnifiedFileBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0AA66465763A6D91141445E0F17DFB /* UnifiedFileBrowser.swift */; };
 		0CE133D8BCC6C16A9AC95A2129CD8C34 /* EnvVarsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6029D723E634E468D128AC8EA192F333 /* EnvVarsSettingsView.swift */; };
@@ -106,6 +105,7 @@
 		4D598E9D62107DBEB5BE1A20D86E0650 /* com.miniclaw.builtin.skill.plugin-creator.mpk in Resources */ = {isa = PBXBuildFile; fileRef = CE2163FADE5CC7DEA572E1AD9181D419 /* com.miniclaw.builtin.skill.plugin-creator.mpk */; };
 		4E01E3E160B678530F8490FF0FFB6E16 /* FontSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 197926917907619F685EC5AFB8C52F50 /* FontSettings.swift */; };
 		4E18EB48CE44E401FF6C40369861FD73 /* SharedInboxCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 750A64925EF4F1F4E973F2D44A6EB4E9 /* SharedInboxCoordinator.swift */; };
+		4EA2EB8B5C80438CA72EB6C9 /* com.miniclaw.builtin.browser.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 3EE770768BAA441190232CB0 /* com.miniclaw.builtin.browser.mpk */; };
 		4F0DB722AC8F9E62E45C7EB5DCAF4BE4 /* KitLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ADAE901D9E3CB5AD33D6F30F689F3F9 /* KitLogger.swift */; };
 		4FA5A294DB7436F5FAD86B4108D3B4D8 /* tasklist.h in Sources */ = {isa = PBXBuildFile; fileRef = BFFEB106AA00A20F61A47507A16B5FB9 /* tasklist.h */; };
 		4FD802DDFFE8EE508D9089A6D0CF3140 /* com.miniclaw.builtin.memory.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 6C56C8AF1CC52DB9AD9C8973C06B2B7A /* com.miniclaw.builtin.memory.mpk */; };
@@ -138,6 +138,7 @@
 		5F90AB96DD2418233F3E87231057341C /* ToolConfirmationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2070BA8D3D4C6110877314FCC51733 /* ToolConfirmationBridge.swift */; };
 		6114B3260482B077CA285AC4010D8DCD /* MirrorManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A82DD11BBE211A62398929E583DA39A /* MirrorManager.swift */; };
 		611FD44F26C5BC8EB7F0A529564732D6 /* PermissionsSettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 013A6AFA952F0BBC171C358944320CEC /* PermissionsSettingsViews.swift */; };
+		61DDBCFAA0E94E5397C74C85 /* com.miniclaw.builtin.shell.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 397F76CDAA7B4F5D8F7144D7 /* com.miniclaw.builtin.shell.mpk */; };
 		626AD2F8EF2EF649B88233CD48FE6C17 /* LogsSettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C00ED0B6FCF46A0C87B4B51068F0A5F /* LogsSettingsViews.swift */; };
 		62A92FEE18F4DD3D578311CB1BC0F8FE /* SyncHydrators.swift in Sources */ = {isa = PBXBuildFile; fileRef = E291B2CB611B2AAE084713291E8985E8 /* SyncHydrators.swift */; };
 		64A39F341F730BCF00B6C08417EC6B5D /* MiniClawWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 4E3E4C2C68BC3D71708693CD872C4D03 /* MiniClawWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -146,12 +147,14 @@
 		6A04F3548240A1AD01E53925778FFCBC /* MTBezierPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91C4CE1AE62C20067A2E020C0DB561F2 /* MTBezierPath.swift */; };
 		6AA3C34C6D33280865FB0BF0755A77A2 /* AgentRunService+Run.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E9F62847735C2E34CBC3BEE08B0A315 /* AgentRunService+Run.swift */; };
 		6ABB97254FC0BA3A4070DBDB9261990C /* PluginsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89D4609AF7CCA90FFCD56DAF0BFAADF2 /* PluginsSettingsView.swift */; };
+		6C780AC1308A4903931E4B6C /* com.miniclaw.builtin.askuser.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 3FF38E2628A84B4FA98CBCCA /* com.miniclaw.builtin.askuser.mpk */; };
 		6D59C04304A196039A6CE8B9E2B19C98 /* AgentRunService+SystemPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9508C289CF207E610C5A7A9C7019DC1 /* AgentRunService+SystemPrompt.swift */; };
 		6E6560F23447D2030298BF708F92BE17 /* MediaTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DF8746CCB22D0C66BBAE9618520D548 /* MediaTools.swift */; };
 		6F16D9BD8C77EA79C2B4895E8144DE65 /* GeminiProviderAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61752417A4675A607393B59C5391C685 /* GeminiProviderAdapter.swift */; };
 		6F27008E7937ACA5AE34398349ACD4FA /* FileSystemManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2199633966B57839F0F34C91D9466876 /* FileSystemManager.swift */; };
 		6F4C9D465C308E429DEE0EC17D901A89 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D359627B16D7D216DF8A4A90CD9A58F9 /* Localizable.xcstrings */; };
 		6F712D1A626776C819288DEA0E533DBB /* InfraTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ABE3D8C3CE6799EF62441953AF4E2C9 /* InfraTools.swift */; };
+		73ECB102485C446EBC029317 /* ProviderModelFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 102722D4EF5B40D78965B5DE /* ProviderModelFetcher.swift */; };
 		74281D0AB7F7BD841DEF2D20877920FC /* MiniClawKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D7E0E88D7B6F265E02BD32B61CE62B0C /* MiniClawKit.framework */; };
 		745CFB8888A353A13218C16CC27A5983 /* FileBrowserModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF595E2FD0AD6CDB246D2C858838E70D /* FileBrowserModels.swift */; };
 		747FE1DD562A1E14BF5EBD729EAB0A5F /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9D8A00C2D651D5BC5AC6AF9B8F0AF5B /* SettingsStore.swift */; };
@@ -164,6 +167,7 @@
 		7AAC92CCFA32FDBA46EF10919D9B815B /* TokenUsageReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE6744E593DE267E5D4709054745BA9C /* TokenUsageReport.swift */; };
 		7D2A8FCB3347D4BBE5CA06D736C74C99 /* ToolProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4448CFFE03D1DD28B6B78F365739A73 /* ToolProtocol.swift */; };
 		7DD6DA6FCD084CD242EEDFEAA91AE01C /* ConfigTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 179F26C0D53813307396C387FEFB2458 /* ConfigTool.swift */; };
+		7E38020567964E8480DB5CC1 /* com.miniclaw.builtin.filetools.mpk in Resources */ = {isa = PBXBuildFile; fileRef = B74D60E9692945C49844448E /* com.miniclaw.builtin.filetools.mpk */; };
 		7F0EBA31E5F58236ECB17AE0CE5875AA /* MTTypesetter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9D6A8392771A5EA0C0581D21C13E665 /* MTTypesetter.swift */; };
 		7F94254FEA6EC4C75C7A3A1BD22E4B6B /* TokenUsageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8E59EE80EB4CBCC04AFBC6AFAB57722 /* TokenUsageViews.swift */; };
 		81052E8369E468FA465AB62F99783B7A /* ShareExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = EA91705FFD79378F4690030D702769F5 /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -201,11 +205,6 @@
 		973019572D82C07FFE3EF899476D08F5 /* com.miniclaw.builtin.subagents.mpk in Resources */ = {isa = PBXBuildFile; fileRef = E3B48407245D0980E96E866BBE24951F /* com.miniclaw.builtin.subagents.mpk */; };
 		982E46CFC025447B1B0B57A07CC2C062 /* ThemeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8190EB9EDAD996B003FD88A2A8C849C /* ThemeManager.swift */; };
 		992FE2F6143FB497425A684A6BF78B00 /* com.miniclaw.builtin.websearch.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 86A8F1724A969EA70CCBC259754CAD78 /* com.miniclaw.builtin.websearch.mpk */; };
-		6C780AC1308A4903931E4B6C /* com.miniclaw.builtin.askuser.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 3FF38E2628A84B4FA98CBCCA /* com.miniclaw.builtin.askuser.mpk */; };
-		AF885829C7CD41738495E83B /* com.miniclaw.builtin.workflow.mpk in Resources */ = {isa = PBXBuildFile; fileRef = E46C4105AE1D4DAB9EFD64F3 /* com.miniclaw.builtin.workflow.mpk */; };
-		61DDBCFAA0E94E5397C74C85 /* com.miniclaw.builtin.shell.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 397F76CDAA7B4F5D8F7144D7 /* com.miniclaw.builtin.shell.mpk */; };
-		4EA2EB8B5C80438CA72EB6C9 /* com.miniclaw.builtin.browser.mpk in Resources */ = {isa = PBXBuildFile; fileRef = 3EE770768BAA441190232CB0 /* com.miniclaw.builtin.browser.mpk */; };
-		7E38020567964E8480DB5CC1 /* com.miniclaw.builtin.filetools.mpk in Resources */ = {isa = PBXBuildFile; fileRef = B74D60E9692945C49844448E /* com.miniclaw.builtin.filetools.mpk */; };
 		9BC5D1F1C9F618C71136D18C3B71D50F /* FileTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2DBCCFFA5F5317A71E7F5F18F813E02 /* FileTools.swift */; };
 		9D34EA44F66EE8BE98618CE87340284D /* BashismDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = E09F588F8948F6D2B0CEBE3118964A4F /* BashismDetector.swift */; };
 		9D4E93D5C4AD5D73DF44D9042B719179 /* AppLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E8F3AAE58BCB71A53EBF0840B47B9E /* AppLogger.swift */; };
@@ -231,6 +230,7 @@
 		AE8656EF7BD6A81A55D14840A4A4C4C2 /* RemoteMCPTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF6386A10D97A37AC9188929D75F0C72 /* RemoteMCPTool.swift */; };
 		AEA2CC40A10D816226CD672C8D3BCF20 /* SharedInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = C22A5F9E151163B7977C015F2A45D6AC /* SharedInbox.swift */; };
 		AF188C290B9FDE71D10D0F3DAA86DD9E /* houdini_html_e.c in Sources */ = {isa = PBXBuildFile; fileRef = 57BE14224A1B75516FEE69BA1CFABA84 /* houdini_html_e.c */; };
+		AF885829C7CD41738495E83B /* com.miniclaw.builtin.workflow.mpk in Resources */ = {isa = PBXBuildFile; fileRef = E46C4105AE1D4DAB9EFD64F3 /* com.miniclaw.builtin.workflow.mpk */; };
 		B220A3BBBFBADFAA7672B17C64C52BC5 /* ModelGroupModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34BE1750DE346FB60B2F417C68D25F91 /* ModelGroupModels.swift */; };
 		B28725B0AB7188B10D9970C1709ADF28 /* HealthKitTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 763556A2B04E2C1DDD08F310C688BF85 /* HealthKitTools.swift */; };
 		B2DCF2DA39853914104794D677C577F0 /* SubagentRuntimeTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B09B2F7D5C22A3BD5A1459A4D1E6ED2 /* SubagentRuntimeTypes.swift */; };
@@ -316,7 +316,6 @@
 		EB58F0E8305C2CD0008DF8C1 /* 鸣谢.md in Resources */ = {isa = PBXBuildFile; fileRef = EB58F0E7305C2CD0008DF8C1 /* 鸣谢.md */; };
 		EB6987B5D4F96426B67166CAFA9221B2 /* utf8.c in Sources */ = {isa = PBXBuildFile; fileRef = D95B2865CAB7D1785473216DE83E3AE9 /* utf8.c */; };
 		EB758DFC30B31741005DD53C /* StreamCoalescer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758DFB30B31741005DD53C /* StreamCoalescer.swift */; };
-		EB758E0A30B361F2005DD53C /* FixtureHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E0B30B361F2005DD53C /* FixtureHarness.swift */; };
 		EB758E0E30B361F2005DD53C /* SQLiteConversationPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E0F30B361F2005DD53C /* SQLiteConversationPersistence.swift */; };
 		EB758E1030B361F2005DD53C /* ConversationLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E1130B361F2005DD53C /* ConversationLifecycle.swift */; };
 		EB758E1230B361F2005DD53C /* ConversationRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB758E1330B361F2005DD53C /* ConversationRuntime.swift */; };
@@ -386,6 +385,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		0720567F120BDDD3BB2ECCAC /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3F09DD4E311291EFE9C51C0B65D49793 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 00748F0CC1AF8714C28315509BC206BE;
+			remoteInfo = MiniClaw;
+		};
 		0BA7F19A6E4D3C66FC0473318751B54F /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 3F09DD4E311291EFE9C51C0B65D49793 /* Project object */;
@@ -454,6 +460,7 @@
 		0DC2536645F8623BEBBCDC139D5FC95C /* AnthropicModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnthropicModels.swift; sourceTree = "<group>"; };
 		0E0DBBEC19D66A767A6DDC0FBF99FAA7 /* MTFont.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MTFont.swift; sourceTree = "<group>"; };
 		0FC08A1AA2FC6E0E4F0A32AC /* OpenRouterCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenRouterCatalog.swift; sourceTree = "<group>"; };
+		102722D4EF5B40D78965B5DE /* ProviderModelFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderModelFetcher.swift; sourceTree = "<group>"; };
 		105693E1D049521DC507A264A1A8B05D /* MemorySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemorySettingsView.swift; sourceTree = "<group>"; };
 		1087A1CADF3EF5ACF39F8B8999E45AA7 /* SyncTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncTransport.swift; sourceTree = "<group>"; };
 		117628F90FD692DA8E78629996734C04 /* JSONSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONSchema.swift; sourceTree = "<group>"; };
@@ -519,6 +526,7 @@
 		36CB016B2EBACE9BAB7DD24E0E55215E /* ToolPluginManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolPluginManager.swift; sourceTree = "<group>"; };
 		38861749215566C5E889093BAAFA8BAA /* ThemeBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeBackground.swift; sourceTree = "<group>"; };
 		38AECAEC35878A9E1C0F05B5E534E321 /* ToolLoopBreaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolLoopBreaker.swift; sourceTree = "<group>"; };
+		397F76CDAA7B4F5D8F7144D7 /* com.miniclaw.builtin.shell.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.shell.mpk; sourceTree = "<group>"; };
 		39F6AC1B8FBC6F4CC84F1360448B4459 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		3A311724088CB2A1E209129502D8E0FC /* AppearanceSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceSettingsView.swift; sourceTree = "<group>"; };
 		3A82DD11BBE211A62398929E583DA39A /* MirrorManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirrorManager.swift; sourceTree = "<group>"; };
@@ -529,7 +537,9 @@
 		3BE07303B2601CEF27EF9EDA4983B9FD /* MiniClaw-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "MiniClaw-Bridging-Header.h"; sourceTree = "<group>"; };
 		3CD8496255BA172E7BAB50754D4D1A9F /* ReadSubagentResultTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadSubagentResultTool.swift; sourceTree = "<group>"; };
 		3E3E482F31FD7E4787DEE447846AD0F8 /* MTMathListIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MTMathListIndex.swift; sourceTree = "<group>"; };
+		3EE770768BAA441190232CB0 /* com.miniclaw.builtin.browser.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.browser.mpk; sourceTree = "<group>"; };
 		3FEA691994DDB45E99664731A3A942A6 /* inlines.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = inlines.c; sourceTree = "<group>"; };
+		3FF38E2628A84B4FA98CBCCA /* com.miniclaw.builtin.askuser.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.askuser.mpk; sourceTree = "<group>"; };
 		403735EDE3038877EA05CE2F79A8DA5D /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		41869D0129D11922611582AA2D3901BE /* rootfs */ = {isa = PBXFileReference; lastKnownFileType = folder; name = rootfs; path = "../第三方源码/ish-arm64/rootfs"; sourceTree = SOURCE_ROOT; };
 		446FDEFFEE82F2F70BCDD2FC659415F3 /* LinuxShellRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxShellRuntime.swift; sourceTree = "<group>"; };
@@ -668,7 +678,6 @@
 		B2E301DED4A1129E7B56A701D1439F85 /* AgentLoopEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLoopEngine.swift; sourceTree = "<group>"; };
 		B2FD4323AF06A598B760D47C715DB93D /* registry.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = registry.c; sourceTree = "<group>"; };
 		B31DD8E59F84C1F51D8A74AB891F9466 /* LLMProviderFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMProviderFactory.swift; sourceTree = "<group>"; };
-		102722D4EF5B40D78965B5DE /* ProviderModelFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderModelFetcher.swift; sourceTree = "<group>"; };
 		B47B03E554F4450B238BFDF4339E849F /* DocumentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentView.swift; sourceTree = "<group>"; };
 		B52EC659F1F0402C5538F8951D95269D /* ext_scanners.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ext_scanners.h; sourceTree = "<group>"; };
 		B5C65D21FD2A436CFA5EE6132565D68A /* ReminderTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderTools.swift; sourceTree = "<group>"; };
@@ -676,6 +685,7 @@
 		B5DEE05580ABED4EF44E797FCB75A62A /* SubAgentGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubAgentGuide.swift; sourceTree = "<group>"; };
 		B5F2FD37D7D62D882FF2A46BF4541CD1 /* AnthropicStreamDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnthropicStreamDelegate.swift; sourceTree = "<group>"; };
 		B600BA1435CA10967DBFE41CD2C529DF /* RemoteHostTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteHostTool.swift; sourceTree = "<group>"; };
+		B74D60E9692945C49844448E /* com.miniclaw.builtin.filetools.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.filetools.mpk; sourceTree = "<group>"; };
 		B90F5EA497C66D8A9C97893403E80CD1 /* com.miniclaw.builtin.rules.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.rules.mpk; sourceTree = "<group>"; };
 		B9618E90A48C99591B2452AFB338F7D9 /* MCPProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPProtocol.swift; sourceTree = "<group>"; };
 		B9D6A8392771A5EA0C0581D21C13E665 /* MTTypesetter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MTTypesetter.swift; sourceTree = "<group>"; };
@@ -751,6 +761,7 @@
 		E3B69CE5EE17F599B71D7783055B490C /* AppleSystemTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSystemTools.swift; sourceTree = "<group>"; };
 		E3C51108C251813E5104C31E20FFFB39 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		E422B561C5883DD26336709DFE2FD24B /* UserQuestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserQuestions.swift; sourceTree = "<group>"; };
+		E46C4105AE1D4DAB9EFD64F3 /* com.miniclaw.builtin.workflow.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.workflow.mpk; sourceTree = "<group>"; };
 		E514A587008FD64C5E8557C8568F8480 /* ISHShellExecutor.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ISHShellExecutor.m; sourceTree = "<group>"; };
 		E53AC55FD2B82CE25BE1D45B5A26BCA0 /* arena.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = arena.c; sourceTree = "<group>"; };
 		E5D9A6C3D4B7F215846224ACC2CB1AB8 /* SyncBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncBootstrap.swift; sourceTree = "<group>"; };
@@ -765,7 +776,6 @@
 		EA91705FFD79378F4690030D702769F5 /* ShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		EB58F0E7305C2CD0008DF8C1 /* 鸣谢.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "鸣谢.md"; sourceTree = "<group>"; };
 		EB758DFB30B31741005DD53C /* StreamCoalescer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamCoalescer.swift; sourceTree = "<group>"; };
-		EB758E0B30B361F2005DD53C /* FixtureHarness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureHarness.swift; sourceTree = "<group>"; };
 		EB758E0F30B361F2005DD53C /* SQLiteConversationPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteConversationPersistence.swift; sourceTree = "<group>"; };
 		EB758E1130B361F2005DD53C /* ConversationLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationLifecycle.swift; sourceTree = "<group>"; };
 		EB758E1330B361F2005DD53C /* ConversationRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationRuntime.swift; sourceTree = "<group>"; };
@@ -777,6 +787,7 @@
 		EB7BFAE030D16855002C6D30 /* ChatAttachmentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAttachmentViews.swift; sourceTree = "<group>"; };
 		EB7BFAE230D16879002C6D30 /* ChatAttachmentPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAttachmentPresenter.swift; sourceTree = "<group>"; };
 		EB7BFAE630D17239002C6D30 /* ChatImageLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatImageLoader.swift; sourceTree = "<group>"; };
+		EB8E0DFE30DCED0200545243 /* MiniClawQATests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MiniClawQATests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		EB9E4B0100000000000000A4 /* FramePacer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FramePacer.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A6 /* FaultInjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaultInjection.swift; sourceTree = "<group>"; };
 		EB9E4B0100000000000000A8 /* MessageErrorKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageErrorKind.swift; sourceTree = "<group>"; };
@@ -808,11 +819,6 @@
 		EF19FBFA6517AC9526043B86D9830189 /* ContactsTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactsTools.swift; sourceTree = "<group>"; };
 		EFE9292B97226BF8D2B6C74DFBB8F9B1 /* com.miniclaw.builtin.apigateway.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.apigateway.mpk; sourceTree = "<group>"; };
 		F071D17FB9FFF030FC87322C58E9AA47 /* com.miniclaw.builtin.tools.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.tools.mpk; sourceTree = "<group>"; };
-		3FF38E2628A84B4FA98CBCCA /* com.miniclaw.builtin.askuser.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.askuser.mpk; sourceTree = "<group>"; };
-		E46C4105AE1D4DAB9EFD64F3 /* com.miniclaw.builtin.workflow.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.workflow.mpk; sourceTree = "<group>"; };
-		397F76CDAA7B4F5D8F7144D7 /* com.miniclaw.builtin.shell.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.shell.mpk; sourceTree = "<group>"; };
-		3EE770768BAA441190232CB0 /* com.miniclaw.builtin.browser.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.browser.mpk; sourceTree = "<group>"; };
-		B74D60E9692945C49844448E /* com.miniclaw.builtin.filetools.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.filetools.mpk; sourceTree = "<group>"; };
 		F0DF3CA705906B70F738E5BDA81AEE8D /* ModelGroupEditViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGroupEditViews.swift; sourceTree = "<group>"; };
 		F195DE7E59E792F708E8EAA48B502F54 /* AskUserTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskUserTool.swift; sourceTree = "<group>"; };
 		F27512D34E4468020AD04EAF25D9525A /* BackgroundTaskComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundTaskComponents.swift; sourceTree = "<group>"; };
@@ -826,6 +832,7 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		EB8E0DFF30DCED0200545243 /* QA/Tests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = QA/Tests; sourceTree = "<group>"; };
 		EB9E47F230B1AE73008B453F /* Domain */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Domain; sourceTree = "<group>"; };
 		EB9E47F530B1B494008B453F /* Layout */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Layout; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -862,6 +869,13 @@
 				02FE5A908F84BAC7367EF46310678D38 /* ActivityKit.framework in Frameworks */,
 				5250C5018E80BC9E163586873E9E3F76 /* AppIntents.framework in Frameworks */,
 				74281D0AB7F7BD841DEF2D20877920FC /* MiniClawKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EB8E0DFB30DCED0200545243 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1218,6 +1232,7 @@
 				D7E0E88D7B6F265E02BD32B61CE62B0C /* MiniClawKit.framework */,
 				4E3E4C2C68BC3D71708693CD872C4D03 /* MiniClawWidget.appex */,
 				EA91705FFD79378F4690030D702769F5 /* ShareExtension.appex */,
+				EB8E0DFE30DCED0200545243 /* MiniClawQATests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -1359,7 +1374,6 @@
 				EB758DFB30B31741005DD53C /* StreamCoalescer.swift */,
 				EB758E1330B361F2005DD53C /* ConversationRuntime.swift */,
 				EB758E1130B361F2005DD53C /* ConversationLifecycle.swift */,
-				EB758E0B30B361F2005DD53C /* FixtureHarness.swift */,
 				EB758E1C30B387DE005DD53C /* StreamPipeline.swift */,
 				EBB4C21E30CFD5DB00D97F16 /* ChatSendPipeline.swift */,
 				EBB4C23D30D02BCF00D97F16 /* AttachmentRules.swift */,
@@ -1409,6 +1423,7 @@
 				1F73E1141C89DBF16A6A12EB2C22ECB5 /* ShareExtension */,
 				B4F73D5AEBEAD617DD76551EDF5DEDFB /* src */,
 				3AB7E4481A30A486CADCEE13F2B00B71 /* SwiftMath */,
+				EB8E0DFF30DCED0200545243 /* QA/Tests */,
 				CF93D6B6DD7B284F680B6FDB4ED01C5E /* Frameworks */,
 				84B5A0D46E80B6E62FC1C628FC25B5EF /* Products */,
 			);
@@ -1685,12 +1700,34 @@
 			productReference = EA91705FFD79378F4690030D702769F5 /* ShareExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		EB8E0DFD30DCED0200545243 /* MiniClawQATests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EB8E0E0430DCED0300545243 /* Build configuration list for PBXNativeTarget "MiniClawQATests" */;
+			buildPhases = (
+				EB8E0DFA30DCED0200545243 /* Sources */,
+				EB8E0DFB30DCED0200545243 /* Frameworks */,
+				EB8E0DFC30DCED0200545243 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D8D997A2005575854306688D /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				EB8E0DFF30DCED0200545243 /* QA/Tests */,
+			);
+			name = MiniClawQATests;
+			productName = MiniClawQATests;
+			productReference = EB8E0DFE30DCED0200545243 /* MiniClawQATests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
 		3F09DD4E311291EFE9C51C0B65D49793 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
+				LastSwiftUpdateCheck = 2730;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					00748F0CC1AF8714C28315509BC206BE = {
@@ -1705,6 +1742,9 @@
 					5369EABFE7D129BEE467500E8AB1E622 = {
 						ProvisioningStyle = Automatic;
 					};
+					EB8E0DFD30DCED0200545243 = {
+						CreatedOnToolsVersion = 27.3;
+					};
 				};
 			};
 			buildConfigurationList = CFD6E924C65D3A9628F6FDA40B20DDDA /* Build configuration list for PBXProject "MiniClaw" */;
@@ -1718,6 +1758,7 @@
 				"zh-Hans",
 			);
 			mainGroup = ABADFF71CC02B317014202A81847EFDF;
+			productRefGroup = 84B5A0D46E80B6E62FC1C628FC25B5EF /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -1725,6 +1766,7 @@
 				31CC72D179BF69DBCDBAE869BE87C394 /* MiniClawKit */,
 				414D06EE94F4A91BA0004774ADEC576A /* MiniClawWidget */,
 				5369EABFE7D129BEE467500E8AB1E622 /* ShareExtension */,
+				EB8E0DFD30DCED0200545243 /* MiniClawQATests */,
 			);
 		};
 /* End PBXProject section */
@@ -1775,6 +1817,13 @@
 				5B4CD5C0666F323F2AB75AC1AB724846 /* 用户使用协议.md in Resources */,
 				0FF49465308C9E3A2BD44603AE17666F /* 用户隐私政策.md in Resources */,
 				EB58F0E8305C2CD0008DF8C1 /* 鸣谢.md in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EB8E0DFC30DCED0200545243 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1999,7 +2048,6 @@
 				FB02FD411C6E56C35133A49C38B0DA62 /* MiniClawHostStubs.swift in Sources */,
 				D2A89ED6C1F04E7502EDE0D5C5F2431F /* MiniClawIntents.swift in Sources */,
 				BD451A93C91864A0AE5EF07B454CC17F /* MiniClawLiveActivityAttributes.swift in Sources */,
-				EB758E0A30B361F2005DD53C /* FixtureHarness.swift in Sources */,
 				EB758E1230B361F2005DD53C /* ConversationRuntime.swift in Sources */,
 				EB758E1030B361F2005DD53C /* ConversationLifecycle.swift in Sources */,
 				EB758E0E30B361F2005DD53C /* SQLiteConversationPersistence.swift in Sources */,
@@ -2142,6 +2190,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		EB8E0DFA30DCED0200545243 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -2159,6 +2214,12 @@
 			isa = PBXTargetDependency;
 			target = 414D06EE94F4A91BA0004774ADEC576A /* MiniClawWidget */;
 			targetProxy = 2B92388FCBCEFBCEC3F2ABE38AA44683 /* PBXContainerItemProxy */;
+		};
+		D8D997A2005575854306688D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = MiniClaw;
+			target = 00748F0CC1AF8714C28315509BC206BE /* MiniClaw */;
+			targetProxy = 0720567F120BDDD3BB2ECCAC /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -2428,6 +2489,155 @@
 			};
 			name = Debug;
 		};
+		EB8E0E0230DCED0300545243 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = LZ84D5PQ38;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.neartop.miniclaw.qa.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/../Kit/swift-cmark/src/include";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MiniClaw.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MiniClaw";
+			};
+			name = Debug;
+		};
+		EB8E0E0330DCED0300545243 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = LZ84D5PQ38;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.neartop.miniclaw.qa.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/../Kit/swift-cmark/src/include";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MiniClaw.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MiniClaw";
+			};
+			name = Release;
+		};
 		F907E26DC724FE23FAD812BCD647AE54 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -2490,6 +2700,15 @@
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = "";
+		};
+		EB8E0E0430DCED0300545243 /* Build configuration list for PBXNativeTarget "MiniClawQATests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EB8E0E0230DCED0300545243 /* Debug */,
+				EB8E0E0330DCED0300545243 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
 	};

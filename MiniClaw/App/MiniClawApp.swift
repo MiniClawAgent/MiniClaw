@@ -88,10 +88,6 @@ struct MiniClawApp: App {
                     Task { @MainActor in
                         await AppState.shared.refreshOAuthTokensIfNeeded()
                     }
-                    #if DEBUG
-                    // [T1 验证基建] 无 `logs/.fixture` 哨兵时是空操作（见 FixtureHarness 说明）。
-                    FixtureHarness.bootstrap(appState: appState)
-                    #endif
                 }
                 .onOpenURL { url in
                     handleDeepLink(url)
