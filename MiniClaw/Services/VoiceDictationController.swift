@@ -277,3 +277,13 @@ enum VoiceTranscriptComposer {
         return draft + " " + spoken
     }
 }
+
+
+/// 输入框「长按进入语音」的唯一入口条件（QA 可测）：
+/// 只在语音开关开、**输入框未展开**（无键盘、无附件面板、非双行编辑态）且当前不在语音会话时允许。
+/// 展开态长按必须留给系统文本选择/复制粘贴菜单，不能抢成语音。
+enum VoiceInputEntryPolicy {
+    static func allowsLongPress(voiceInputEnabled: Bool, isInputExpanded: Bool, voiceIsActive: Bool) -> Bool {
+        voiceInputEnabled && !isInputExpanded && !voiceIsActive
+    }
+}

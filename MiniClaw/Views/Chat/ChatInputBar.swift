@@ -221,6 +221,11 @@ struct ChatInputBar: View {
             .submitLabel(enterToSend ? .send : .return)
             .focused(focus)
             .onSubmit { if enterToSend { send() } }
+            // [S175] 折叠态（无键盘/附件面板）不让 TextField 自己收到长按 —— 否则系统
+            // 复制粘贴菜单会先弹、之后才触发语音。命中落到外层 messageFieldContainer 的
+            // 自管手势：短按在 onEnded 里主动聚焦；长按 0.35s 进语音。展开态恢复 TextField
+            // 原生命中，长按就是系统的选字/复制粘贴菜单，不会抢成语音。
+            .allowsHitTesting(!voiceInputEnabled || isExpanded)
     }
 
     private var voicePressGesture: some Gesture {
@@ -228,7 +233,11 @@ struct ChatInputBar: View {
             .onChanged { value in
                 if voicePressRejected { return }
                 if !voicePressStarted {
-                    guard voiceInputEnabled, !showsVoicePanel else { return }
+                    guard VoiceInputEntryPolicy.allowsLongPress(
+                        voiceInputEnabled: voiceInputEnabled,
+                        isInputExpanded: isExpanded,
+                        voiceIsActive: voiceInput.phase != .idle
+                    ) else { return }
                     voicePressStarted = true
                     voicePressTriggered = false
                     let token = voicePressToken &+ 1
@@ -259,11 +268,17 @@ struct ChatInputBar: View {
             }
             .onEnded { _ in
                 let wasTriggered = voicePressTriggered
+                let wasRejected = voicePressRejected
                 voicePressToken &+= 1
                 voicePressStarted = false
                 voicePressTriggered = false
                 voicePressRejected = false
-                if wasTriggered && voiceInputEnabled { onVoiceRelease() }
+                if wasTriggered {
+                    if voiceInputEnabled { onVoiceRelease() }
+                } else if !wasRejected, !showsVoicePanel, voiceInputEnabled, !isExpanded {
+                    // 折叠态短按：TextField 此态 allowsHitTesting=false，由这里代为聚焦。
+                    focus.wrappedValue = true
+                }
             }
     }
 

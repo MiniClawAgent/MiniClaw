@@ -750,7 +750,11 @@ struct ChatView: View {
 
     /// 长按输入框触发（ChatInputBar 的 LongPressGesture 已成功识别后才回调）。
     private func startVoiceDictation() {
-        guard voiceInputEnabled, voiceInput.phase == .idle else { return }
+        guard VoiceInputEntryPolicy.allowsLongPress(
+            voiceInputEnabled: voiceInputEnabled,
+            isInputExpanded: isInputBarExpanded,
+            voiceIsActive: voiceInput.phase != .idle
+        ) else { return }
         withAnimation(.easeOut(duration: keyboardAnimationDuration)) {
             showAttachmentPanel = false
             isInputFocused = false
