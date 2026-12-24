@@ -46,6 +46,7 @@ final class VoiceDictationController: ObservableObject {
         transcript = ""
         startedAt = Date()
         phase = .requestingPermission
+        AppLogger.shared.info("[Voice] begin token=\(token)", category: "Voice")
         Task { @MainActor [weak self] in
             guard let self, self.generation == token else { return }
             await self.askPermissionsThenStart(token: token)
@@ -56,6 +57,7 @@ final class VoiceDictationController: ObservableObject {
     func finish() {
         guard phase == .listening else { return }
         phase = .finishing
+        AppLogger.shared.info("[Voice] finish requested", category: "Voice")
         stopCapture()
         recognitionRequest?.endAudio()
         scheduleFinalWatchdog()
@@ -63,6 +65,7 @@ final class VoiceDictationController: ObservableObject {
 
     /// 取消本次听写：不回调、不发送、不保留转写。
     func cancel() {
+        AppLogger.shared.info("[Voice] cancel active=\(isActive)", category: "Voice")
         generation &+= 1
         finalizeTask?.cancel()
         finalizeTask = nil
@@ -82,12 +85,14 @@ final class VoiceDictationController: ObservableObject {
         let permissions = PermissionManager.shared
         let mic = await permissions.requestPermission("microphone")
         guard generation == token, phase == .requestingPermission else { return }
+        AppLogger.shared.info("[Voice] mic permission=\(mic.rawValue) token=\(token)", category: "Voice")
         guard mic == .authorized else {
             fail(String(localized: "speech_mic_denied"))
             return
         }
         let speech = await permissions.requestPermission("speech")
         guard generation == token, phase == .requestingPermission else { return }
+        AppLogger.shared.info("[Voice] speech permission=\(speech.rawValue) token=\(token)", category: "Voice")
         guard speech == .authorized else {
             fail(String(localized: "voice_input_speech_denied"))
             return
@@ -109,6 +114,7 @@ final class VoiceDictationController: ObservableObject {
         request.addsPunctuation = true
         request.requiresOnDeviceRecognition = false // 先用 Apple 系统识别；on-device 以后作为能力参数
         recognitionRequest = request
+        AppLogger.shared.info("[Voice] recognizer available, task created token=\(token)", category: "Voice")
 
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor [weak self] in
@@ -127,9 +133,11 @@ final class VoiceDictationController: ObservableObject {
             fail(String(localized: "speech_unavailable"))
             return
         }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            request.append(buffer)
-        }
+        // 不能在这里直接写闭包：写在 @MainActor 方法里的 tap 闭包会被 Swift 6 推断为
+        // MainActor，而 Core Audio 在实时线程调用它，首个 buffer 到达即触发隔离断言。
+        let tapSink = SpeechAudioTapSink(request)
+        input.installTap(onBus: 0, bufferSize: 1024, format: format,
+                         block: SpeechAudioTap.block(for: tapSink))
         tapInstalled = true
         audioEngine = engine
 
@@ -139,11 +147,13 @@ final class VoiceDictationController: ObservableObject {
             try session.setActive(true, options: .notifyOthersOnDeactivation)
             engine.prepare()
             try engine.start()
+            AppLogger.shared.info("[Voice] audio engine started token=\(token)", category: "Voice")
             guard generation == token, phase == .requestingPermission else {
                 stopCapture()
                 return
             }
             phase = .listening
+            AppLogger.shared.info("[Voice] listening token=\(token)", category: "Voice")
         } catch {
             fail(String(localized: "speech_failed") + error.localizedDescription)
         }
@@ -156,11 +166,13 @@ final class VoiceDictationController: ObservableObject {
             let text = result.bestTranscription.formattedString
             if text != transcript { transcript = text }
             if result.isFinal {
+                AppLogger.shared.info("[Voice] final result chars=\(text.count) token=\(generation)", category: "Voice")
                 complete(with: text)
                 return
             }
         }
         guard let error else { return }
+        AppLogger.shared.warn("[Voice] recognition error phase=\(String(describing: phase)) error=\(error.localizedDescription) token=\(generation)", category: "Voice")
         // 点完成后，识别器有时先给一个错误（如无语音/取消类错误）而不给 isFinal。
         // 已有 partial 文本时接受它，别把用户已经说出的内容丢掉。
         if phase == .finishing {
@@ -191,6 +203,7 @@ final class VoiceDictationController: ObservableObject {
 
     private func complete(with raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        AppLogger.shared.info("[Voice] complete chars=\(text.count) phase=\(String(describing: phase))", category: "Voice")
         guard !text.isEmpty else {
             fail(String(localized: "speech_no_speech"))
             return
@@ -212,6 +225,7 @@ final class VoiceDictationController: ObservableObject {
 
     private func fail(_ message: String) {
         guard phase != .idle else { return }
+        AppLogger.shared.warn("[Voice] fail \(message)", category: "Voice")
         generation &+= 1
         finalizeTask?.cancel()
         finalizeTask = nil

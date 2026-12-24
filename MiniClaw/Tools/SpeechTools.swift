@@ -127,6 +127,22 @@ extension AppleSpeechTool {
     }
 }
 
+/// AVAudioNode.installTap 的回调在 Core Audio 实时线程上执行。若闭包写在 @MainActor
+/// 方法里，Swift 6 会让闭包继承 MainActor 并在第一个音频 buffer 到达时做隔离断言 → SIGTRAP。
+/// 所以 tap 必须由 nonisolated 工厂生成 @Sendable 闭包；request 用 @unchecked Sendable
+/// 盒子传递（`append` 本身允许任意线程调用）。
+final class SpeechAudioTapSink: @unchecked Sendable {
+    private let request: SFSpeechAudioBufferRecognitionRequest
+    init(_ request: SFSpeechAudioBufferRecognitionRequest) { self.request = request }
+    func append(_ buffer: AVAudioPCMBuffer) { request.append(buffer) }
+}
+
+enum SpeechAudioTap {
+    static func block(for sink: SpeechAudioTapSink) -> AVAudioNodeTapBlock {
+        { @Sendable buffer, _ in sink.append(buffer) }
+    }
+}
+
 // MARK: - MainActor 桥接层
 
 /// 识别器、音频引擎、识别任务都不是 Sendable，且音频会话的启停要在主线程串行执行
@@ -215,11 +231,10 @@ private enum SpeechBridge {
             box.retain(recognizer.recognitionTask(with: request) { result, error in
                 SpeechBridge.consume(result: result, error: error, box: box)
             })
-            // 音频回调在系统音频线程上派发；`append` 允许从任意线程调用，
-            // 故闭包里只做「把 PCM 喂给识别请求」这一件事。
-            inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-                request.append(buffer)
-            }
+            // 音频回调在系统音频线程上派发；必须经 nonisolated 的 SpeechAudioTap 生成，
+            // 否则闭包继承本 @MainActor 方法，首次 buffer 到达即被 Swift 6 断言弄崩（S167）。
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: format,
+                                 block: SpeechAudioTap.block(for: SpeechAudioTapSink(request)))
             do {
                 try session.setCategory(.record, mode: .measurement, options: .duckOthers)
                 try session.setActive(true, options: .notifyOthersOnDeactivation)
