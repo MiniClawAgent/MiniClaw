@@ -44,10 +44,6 @@ struct ChatInputBar: View {
     let onVoiceFinish: () -> Void
     let onVoiceCancel: () -> Void
 
-    /// 长按已被识别、但手指还没抬起。用于保住 onEnded（抬手直发）所需的那个 LongPressGesture，
-    /// 同时保证抬手后立刻撤掉手势，让语音面板里的「完成」/「取消」按钮能收点击。
-    @State private var voicePressInFlight = false
-
     /// 旧版外置圆按钮按胶囊高度取边长。
     @State private var pillHeight: CGFloat = ChatLayoutMetrics.inputBarHeight
     /// 设置→通用→「回车发送」即时生效（SettingsStore 是唯一源）。
@@ -176,15 +172,14 @@ struct ChatInputBar: View {
     /// 语音手势必须挂在稳定的容器上：长按开始后 messageField 会从 TextField 换成
     /// voicePanel（结构身份变了），若把手势挂在 TextField 本体，抬手时 onEnded 会被取消。
     ///
-    /// 但 highPriorityGesture 会压过语音面板里的 Button：长按识别后如果手势还挂着，
-    /// 「完成」点了没反应（S168）。所以只在「还没进语音面板」或「手指仍按着」时挂手势；
-    /// 一抬手就换回不带手势的同一容器，按钮恢复可点。注意不能用 `including: .none`
-    /// 来达到关闭目的——那会连子视图的 Button/TextField 手势一起禁掉。
+    /// 用 simultaneousGesture 而不是 highPriorityGesture：后者的优先级会压过 TextField
+    /// 的单击聚焦和 voicePanel 的 Button（S168 完成按钮失效；S169 单击输入框无法唤起键盘，
+    /// 只能被长按识别抢先）。simultaneous 允许下层的聚焦/选择/按钮手势同时工作；长按到
+    /// 0.35s 后我们立即收键盘并替换为 voicePanel，系统文本选择菜单也就没有机会展开。
     @ViewBuilder
     private var messageFieldArea: some View {
-        if voiceInputEnabled && (voicePressInFlight || !showsVoicePanel) {
-            messageFieldContainer
-                .highPriorityGesture(voiceLongPressGesture)
+        if voiceInputEnabled {
+            messageFieldContainer.simultaneousGesture(voiceLongPressGesture)
         } else {
             messageFieldContainer
         }
@@ -217,12 +212,9 @@ struct ChatInputBar: View {
     private var voiceLongPressGesture: some Gesture {
         LongPressGesture(minimumDuration: 0.35, maximumDistance: 30)
             .onChanged { _ in
-                guard voiceInputEnabled, !showsVoicePanel else { return }
-                voicePressInFlight = true
-                onVoicePress()
+                if voiceInputEnabled && !showsVoicePanel { onVoicePress() }
             }
             .onEnded { _ in
-                voicePressInFlight = false
                 if voiceInputEnabled { onVoiceRelease() }
             }
     }
@@ -242,25 +234,44 @@ struct ChatInputBar: View {
     }
 
     @ViewBuilder
+    private var voiceStatusIcon: some View {
+        if case .listening = voiceInput.phase {
+            Image(systemName: "waveform")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color(uiColor: ChatLayoutMetrics.accentColor))
+        } else if case .failed = voiceInput.phase {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.orange)
+        } else {
+            ProgressView().controlSize(.small)
+        }
+    }
+
+    private var voiceStatusRow: some View {
+        HStack(spacing: 8) {
+            voiceStatusIcon
+            Text(voiceStatusText)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+    }
+
+    /// S169：识别文案放上排主位；「正在听…」等状态置下排。
+    @ViewBuilder
     private var voicePanel: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                if case .listening = voiceInput.phase {
-                    Image(systemName: "waveform")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color(uiColor: ChatLayoutMetrics.accentColor))
-                } else if case .failed = voiceInput.phase {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.orange)
+            HStack(alignment: .center, spacing: 8) {
+                if voiceInput.transcript.isEmpty {
+                    voiceStatusRow
+                    Spacer(minLength: 4)
                 } else {
-                    ProgressView().controlSize(.small)
+                    Text(voiceInput.transcript)
+                        .font(.body)
+                        .lineLimit(4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text(voiceStatusText)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                Spacer(minLength: 4)
                 if case .listening = voiceInput.phase {
                     Button(String(localized: "voice_input_finish")) { onVoiceFinish() }
                         .buttonStyle(.borderedProminent)
@@ -277,10 +288,7 @@ struct ChatInputBar: View {
                 .accessibilityLabel(Text(String(localized: "voice_input_cancel")))
             }
             if !voiceInput.transcript.isEmpty {
-                Text(voiceInput.transcript)
-                    .font(.body)
-                    .lineLimit(4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                voiceStatusRow
             }
         }
         .padding(.vertical, 2)
