@@ -30,6 +30,9 @@ final class VoiceDictationController: ObservableObject {
     private var finalizeTask: Task<Void, Never>?
     private var onFinal: ((String) -> Void)?
     private var tapInstalled = false
+    /// 抬手直发模式：长按刚满 0.5s 就松手时，finish() 可能发生在权限/引擎尚未 ready 的
+    /// requestingPermission 阶段。这里记下待结束请求，startListening 一进入 listening 就立刻 finish。
+    private var finishWhenReady = false
     /// 异步权限请求期间用户可能取消/重新开始。用 generation 丢掉上一代回调，
     /// 防止旧 Task 回来时把新一代的 listening 会话当成自己的继续跑。
     private var generation = 0
@@ -45,6 +48,7 @@ final class VoiceDictationController: ObservableObject {
         self.onFinal = onFinal
         transcript = ""
         startedAt = Date()
+        finishWhenReady = false
         phase = .requestingPermission
         AppLogger.shared.info("[Voice] begin token=\(token)", category: "Voice")
         Task { @MainActor [weak self] in
@@ -55,6 +59,11 @@ final class VoiceDictationController: ObservableObject {
 
     /// 结束收音，等识别器给最终结果（自动发送模式由 onFinal 收到非空文本后发送）。
     func finish() {
+        if phase == .requestingPermission {
+            finishWhenReady = true
+            AppLogger.shared.info("[Voice] finish queued (starting)", category: "Voice")
+            return
+        }
         guard phase == .listening else { return }
         phase = .finishing
         AppLogger.shared.info("[Voice] finish requested", category: "Voice")
@@ -74,6 +83,7 @@ final class VoiceDictationController: ObservableObject {
         recognitionTask = nil
         recognitionRequest = nil
         onFinal = nil
+        finishWhenReady = false
         phase = .idle
         transcript = ""
         startedAt = nil
@@ -154,6 +164,10 @@ final class VoiceDictationController: ObservableObject {
             }
             phase = .listening
             AppLogger.shared.info("[Voice] listening token=\(token)", category: "Voice")
+            if finishWhenReady {
+                finishWhenReady = false
+                finish()
+            }
         } catch {
             fail(String(localized: "speech_failed") + error.localizedDescription)
         }
@@ -217,6 +231,7 @@ final class VoiceDictationController: ObservableObject {
         recognitionRequest = nil
         transcript = text
         startedAt = nil
+        finishWhenReady = false
         phase = .idle
         let callback = onFinal
         onFinal = nil
@@ -235,6 +250,7 @@ final class VoiceDictationController: ObservableObject {
         recognitionRequest = nil
         onFinal = nil
         startedAt = nil
+        finishWhenReady = false
         phase = .failed(message)
     }
 
