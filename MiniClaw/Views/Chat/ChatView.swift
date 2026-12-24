@@ -368,6 +368,15 @@ struct ChatView: View {
                 showAttachmentPanel = false
             }
         }
+        // [S172] S171 实测：长按松手时同次触摸仍让 TextField 成为 first responder，
+        // 但 FocusState 的 onChange 没收到 true（binding 没来得及变），键盘照弹；
+        // 所以在键盘将要出现的那一拍直接 resign first responder（语音活跃期间）。
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            guard voiceInput.isActive else { return }
+            AppLogger.shared.info("[Voice] suppress keyboard while active", category: "Voice")
+            isInputFocused = false
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let value = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue else { return }
             // [S97] 只在聊天页前台、无系统全屏选择器时采键盘高度；照片/文件选择器里
@@ -746,6 +755,8 @@ struct ChatView: View {
             showAttachmentPanel = false
             isInputFocused = false
         }
+        // 语音开始这一拍也主动 resign 一次，别等松手后 TextField 的迟到 tap 再弹键盘。
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         let sendImmediately = voiceInputSendOnRelease
         voiceInput.begin { text in
             handleVoiceResult(text, sendImmediately: sendImmediately)
