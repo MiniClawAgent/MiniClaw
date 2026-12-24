@@ -90,10 +90,11 @@ xcodebuild -project MiniClaw.xcodeproj -scheme MiniClawQA -configuration Debug \
   `@testable import MiniClaw` 可访问内部类型（仅测试构建）。
 - 测试的数据全部是代码内固定样本：`RowSource`（手写 content/reasoning/tools/position/order/status）、
   `Row`（手写用户/助手行），固定宽 343、固定字体，不读会话数据库、不联网、不调模型。
-- 当前 16 个：`HeightAuthorityTests` 6（建表确定性/offset 间距、增量 patch 复用、压缩标记高、
+- 当前 21 个：`HeightAuthorityTests` 6（建表确定性/offset 间距、增量 patch 复用、压缩标记高、
   `index(atY:)`、宽度口径、空表）；`RowProjectionTests` 5（轮次分组、隐藏思考、纯空白片、
-  压缩标记位置、`snapToRoundBoundary`）；`VoiceTranscriptComposerTests` 5（听写文字并入草稿）。
-- 2026-12-24 16:08 iPhone Air 真机 11 tests 0 failures；S166 语音听写新增 5 个 composer 用例后，Air 真机复跑 **16 tests 0 failures / TEST SUCCEEDED**；
+  压缩标记位置、`snapToRoundBoundary`）；`VoiceTranscriptComposerTests` 5（听写文字并入草稿）；
+  `ModelSlotFilterTests` 5（语音输入/输出模型候选的能力门槛）。
+- 2026-12-24 16:08 iPhone Air 真机 11 tests 0 failures；S166 语音听写 +5 个 composer 用例后 16 tests；S170 语音模型槽位过滤 +5 个用例后，Air 真机复跑 **21 tests 0 failures / TEST SUCCEEDED**；
   Mac 的 iOS 兼容目标（Designed for iPad，不是模拟器）也跑通过。
 
 ### 4.3 一次完整流程

@@ -6,6 +6,26 @@ private struct ProviderModelSelection: Identifiable {
     var id: UUID { model.id }
 }
 
+/// 模型槽位能力过滤口径（主/副=文本对话；语音输入=听写；语音输出=朗读）。
+/// 语音输入不是“任意文本模型”：必须有音频输入并输出文本；
+/// 语音输出不是“任意文本模型”：必须能读文本并输出音频。
+enum ModelSlotFilter {
+    case chat
+    case speechInput
+    case speechOutput
+
+    func accepts(_ model: ModelConfig) -> Bool {
+        switch self {
+        case .chat:
+            return model.inputText && model.outputText
+        case .speechInput:
+            return model.inputAudio && model.outputText
+        case .speechOutput:
+            return model.inputText && model.outputAudio
+        }
+    }
+}
+
 /// 解析 compositeKey（"{providerId}/{modelId}"）为对应的 provider 与 model。
 func resolveCompositeKey(
     _ compositeKey: String,
@@ -174,10 +194,10 @@ struct GroupsSettingsView: View {
     @ViewBuilder
     private var groupAssignmentsContent: some View {
         Section {
-            modelSlotPicker(String(localized: "primary_model"), selection: $sessionSettings.mainModel, textInAndOutOnly: true)
-            modelSlotPicker(String(localized: "sub_model"), selection: $sessionSettings.secondaryModel, textInAndOutOnly: true)
-            modelSlotPicker(String(localized: "voice_input"), selection: $sessionSettings.speechInputModel)
-            modelSlotPicker(String(localized: "voice_output"), selection: $sessionSettings.speechOutputModel)
+            modelSlotPicker(String(localized: "primary_model"), selection: $sessionSettings.mainModel, filter: .chat)
+            modelSlotPicker(String(localized: "sub_model"), selection: $sessionSettings.secondaryModel, filter: .chat)
+            modelSlotPicker(String(localized: "voice_input"), selection: $sessionSettings.speechInputModel, filter: .speechInput)
+            modelSlotPicker(String(localized: "voice_output"), selection: $sessionSettings.speechOutputModel, filter: .speechOutput)
         } header: {
             Text(String(localized: "settings_group"))
         } footer: {
@@ -186,20 +206,22 @@ struct GroupsSettingsView: View {
     }
 
     /// 槽位选择器：模型组优先展示，其后为拉取到的单模型（按名称排序）。
-    /// `textInAndOutOnly` 为 true 时（主/副模型），单模型列表仅含同时具备文本输入与输出能力的模型；
-    /// 为 false 时（语音输入/输出）保留原"文本输入或输出"的宽松过滤。
-    private func modelSlotPicker(_ title: String, selection: Binding<ModelSelection>, textInAndOutOnly: Bool = false) -> some View {
+    /// `filter` 决定这个槽位能选什么：主/副=文本输入+输出；语音输入=音频输入+文本输出；
+    /// 语音输出=文本输入+音频输出。语音槽不会出现 DeepSeek 这类只有文本能力的模型；
+    /// 模型组也只有“全部成员都满足该能力”时才出现在语音槽里，避免运行时组内回退到不支持语音的模型。
+    private func modelSlotPicker(_ title: String, selection: Binding<ModelSelection>, filter: ModelSlotFilter) -> some View {
         Picker(title, selection: selection) {
             Text(String(localized: "none")).tag(ModelSelection.none)
-            if !groups.isEmpty {
+            let visibleGroups = groups.filter { groupSupports($0, filter: filter) }
+            if !visibleGroups.isEmpty {
                 Section(String(localized: "model_groups")) {
-                    ForEach(groups) { group in
+                    ForEach(visibleGroups) { group in
                         Text(group.name.isEmpty ? String(localized: "unnamed_group") : group.name)
                             .tag(ModelSelection.group(id: group.id))
                     }
                 }
             }
-            let models = textInAndOutOnly ? chatModelOptions : textCapableModelOptions
+            let models = modelOptions(for: filter)
             if !models.isEmpty {
                 Section(String(localized: "individual_models")) {
                     ForEach(models, id: \.tag) { option in
@@ -210,14 +232,14 @@ struct GroupsSettingsView: View {
         }
     }
 
-    /// 所有启用服务商下、具备文本输入或输出能力的可见模型，按名称排序（用于语音输入/输出槽位）。
-    private var textCapableModelOptions: [(title: String, tag: ModelSelection)] {
+    /// 所有启用服务商下、满足槽位能力（`ModelSlotFilter`）的可见单模型，按名称排序。
+    private func modelOptions(for filter: ModelSlotFilter) -> [(title: String, tag: ModelSelection)] {
         var options: [(title: String, tag: ModelSelection)] = []
         let enabledProviders = appState.providers.filter { $0.isEnabled }
         let showProviderLabel = enabledProviders.count > 1
         for provider in enabledProviders {
             let providerLabel = provider.label.isEmpty ? provider.providerType.defaultLabel : provider.label
-            for model in provider.models where !model.hidden && (model.inputText || model.outputText) {
+            for model in provider.models where !model.hidden && filter.accepts(model) {
                 let title = showProviderLabel
                     ? "\(model.resolvedName)（\(providerLabel)）"
                     : model.resolvedName
@@ -227,21 +249,29 @@ struct GroupsSettingsView: View {
         return options.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
-    /// 所有启用服务商下、同时具备文本输入与文本输出能力的可见模型，按名称排序（用于主/副模型槽位）。
-    private var chatModelOptions: [(title: String, tag: ModelSelection)] {
-        var options: [(title: String, tag: ModelSelection)] = []
-        let enabledProviders = appState.providers.filter { $0.isEnabled }
-        let showProviderLabel = enabledProviders.count > 1
-        for provider in enabledProviders {
-            let providerLabel = provider.label.isEmpty ? provider.providerType.defaultLabel : provider.label
-            for model in provider.models where !model.hidden && model.inputText && model.outputText {
-                let title = showProviderLabel
-                    ? "\(model.resolvedName)（\(providerLabel)）"
-                    : model.resolvedName
-                options.append((title, .model(compositeKey: "\(provider.id.uuidString)/\(model.modelId)")))
-            }
+    /// 模型组的成员是否全部满足槽位能力。文本槽保持旧行为（所有组合格）；
+    /// 语音槽要求至少一个成员，且每个成员都可解析并 capability.accepts。旧 modelIds-only 组兼容回退。
+    private func groupSupports(_ group: ModelGroup, filter: ModelSlotFilter) -> Bool {
+        if case .chat = filter { return true }
+        let keys = groupMemberKeys(group)
+        guard !keys.isEmpty else { return false }
+        return keys.allSatisfy { key in
+            guard let resolved = resolveCompositeKey(key, in: appState.providers) else { return false }
+            return filter.accepts(resolved.model)
         }
-        return options.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    private func groupMemberKeys(_ group: ModelGroup) -> [String] {
+        if !group.entries.isEmpty { return group.entries.map(\.compositeKey) }
+        // 旧数据只有 modelIds：与 ModelGroupEditView 的迁移口径一致，按当前 providers 找回 compositeKey。
+        return group.modelIds.compactMap { modelId in
+            for provider in appState.providers {
+                if let model = provider.models.first(where: { $0.modelId == modelId }) {
+                    return "\(provider.id.uuidString)/\(model.modelId)"
+                }
+            }
+            return nil
+        }
     }
 
     @ViewBuilder
@@ -422,8 +452,28 @@ struct GroupsSettingsView: View {
         }
         normalize(&sessionSettings.mainModel)
         normalize(&sessionSettings.secondaryModel)
-        normalize(&sessionSettings.speechInputModel)
-        normalize(&sessionSettings.speechOutputModel)
+
+        // S170：语音槽能力过滤收紧后，旧设置里选的纯文本模型/混合模型组不再允许保留。
+        // 不静默留一个“列表里已经不存在的值”，否则 Picker 会显示旧模型名却看不到它。
+        func normalizeSpeech(_ selection: inout ModelSelection, filter: ModelSlotFilter) {
+            switch selection {
+            case .none:
+                break
+            case .group(let id):
+                if let group = groups.first(where: { $0.id == id }), groupSupports(group, filter: filter) {
+                    break
+                }
+                selection = .none
+            case .model(let compositeKey):
+                if let resolved = resolveCompositeKey(compositeKey, in: appState.providers),
+                   filter.accepts(resolved.model) {
+                    break
+                }
+                selection = .none
+            }
+        }
+        normalizeSpeech(&sessionSettings.speechInputModel, filter: .speechInput)
+        normalizeSpeech(&sessionSettings.speechOutputModel, filter: .speechOutput)
     }
 
     private func saveGroups(summary: String) {
