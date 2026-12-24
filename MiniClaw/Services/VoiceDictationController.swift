@@ -30,7 +30,7 @@ final class VoiceDictationController: ObservableObject {
     private var finalizeTask: Task<Void, Never>?
     private var onFinal: ((String) -> Void)?
     private var tapInstalled = false
-    /// 抬手直发模式：长按刚满 0.5s 就松手时，finish() 可能发生在权限/引擎尚未 ready 的
+    /// 抬手直发模式：长按刚满 0.35s 就松手时，finish() 可能发生在权限/引擎尚未 ready 的
     /// requestingPermission 阶段。这里记下待结束请求，startListening 一进入 listening 就立刻 finish。
     private var finishWhenReady = false
     /// 异步权限请求期间用户可能取消/重新开始。用 generation 丢掉上一代回调，

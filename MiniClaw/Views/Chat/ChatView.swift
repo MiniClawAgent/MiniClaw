@@ -356,7 +356,7 @@ struct ChatView: View {
         .onChange(of: isInputFocused) { focused in
             // [S171] 长按语音用的是 simultaneousGesture，松手后同一次触摸仍可能让 TextField
             // 的 tap 把焦点设回 true → 键盘在 voicePanel 后面弹起来（语音面板+输入法并存）。
-            // 语音活跃期间，任何迟到的聚焦都立即压回 false；长按 0.5s 则先进入 voicePanel。
+            // 语音活跃期间，任何迟到的聚焦都立即压回 false；长按 0.35s 则先进入 voicePanel。
             if focused && voiceInput.isActive {
                 AppLogger.shared.info("[Voice] suppress focus while active", category: "Voice")
                 isInputFocused = false

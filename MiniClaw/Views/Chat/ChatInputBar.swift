@@ -45,8 +45,8 @@ struct ChatInputBar: View {
     let onVoiceCancel: () -> Void
 
     /// S173：SwiftUI LongPressGesture 在 simultaneousGesture 下点击就会提前识别（minimumDuration
-    /// 0.5 也拦不住）。自己用 DragGesture(minimumDistance:0) 观察按下/移动/抬起，再用 0.5s
-    /// Task 计时确认；点击不足 0.5s 只让 TextField 聚焦、不进入语音。
+    /// 0.5 也拦不住）。自己用 DragGesture(minimumDistance:0) 观察按下/移动/抬起，再用 0.35s
+    /// Task 计时确认；点击不足 0.35s 只让 TextField 聚焦、不进入语音。
     @State private var voicePressStarted = false
     @State private var voicePressTriggered = false
     @State private var voicePressRejected = false
@@ -189,7 +189,7 @@ struct ChatInputBar: View {
     /// 用 simultaneousGesture 而不是 highPriorityGesture：后者的优先级会压过 TextField
     /// 的单击聚焦和 voicePanel 的 Button（S168 完成按钮失效；S169 单击输入框无法唤起键盘，
     /// 只能被长按识别抢先）。simultaneous 允许下层的聚焦/选择/按钮手势同时工作；
-    /// 按住 0.5s（自管计时）后我们立即收键盘并替换为 voicePanel，系统文本选择菜单也就没有机会展开。
+    /// 按住 0.35s（自管计时）后我们立即收键盘并替换为 voicePanel，系统文本选择菜单也就没有机会展开。
     @ViewBuilder
     private var messageFieldArea: some View {
         if voiceInputEnabled {
@@ -235,13 +235,13 @@ struct ChatInputBar: View {
                     voicePressToken = token
                     AppLogger.shared.info("[Voice] press start", category: "Voice")
                     Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        try? await Task.sleep(nanoseconds: 350_000_000)
                         guard !Task.isCancelled,
                               voicePressToken == token,
                               voicePressStarted, !voicePressTriggered,
                               voiceInputEnabled, !showsVoicePanel else { return }
                         voicePressTriggered = true
-                        AppLogger.shared.info("[Voice] press recognized 0.5s", category: "Voice")
+                        AppLogger.shared.info("[Voice] press recognized 0.35s", category: "Voice")
                         onVoicePress()
                     }
                     return
