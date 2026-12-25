@@ -32,6 +32,83 @@ enum ModelSlotFilter {
     }
 }
 
+/// [S195] 模型能力图标：文字/图片/音频/视频（看输入输出方向）+ 语音识别/语音合成/实时语音。
+enum ModelCapabilityKind: CaseIterable {
+    case text, image, audio, video, speechRecognition, speechSynthesis, realtimeVoice
+
+    var symbol: String {
+        switch self {
+        case .text: return "textformat"
+        case .image: return "photo"
+        case .audio: return "waveform"
+        case .video: return "video"
+        case .speechRecognition: return "mic"
+        case .speechSynthesis: return "speaker.wave.2"
+        case .realtimeVoice: return "phone.connection"
+        }
+    }
+}
+
+enum ModelCapabilityLevel: Equatable {
+    case both   // 输入+输出 → 绿色
+    case single // 仅输入或仅输出 → 黄色
+}
+
+struct ModelCapabilityBadge: Equatable {
+    let kind: ModelCapabilityKind
+    let level: ModelCapabilityLevel
+}
+
+enum ModelCapabilitySummary {
+    static func badges(for model: ModelConfig) -> [ModelCapabilityBadge] {
+        var result: [ModelCapabilityBadge] = []
+        func add(_ kind: ModelCapabilityKind, _ input: Bool, _ output: Bool) {
+            if input && output {
+                result.append(ModelCapabilityBadge(kind: kind, level: .both))
+            } else if input || output {
+                result.append(ModelCapabilityBadge(kind: kind, level: .single))
+            }
+        }
+        add(.text, model.inputText, model.outputText)
+        add(.image, model.inputImage, model.outputImage)
+        add(.audio, model.inputAudio, model.outputAudio)
+        // ModelConfig 目前只有 inputVideo（无 outputVideo）。
+        add(.video, model.inputVideo, false)
+        if ModelSlotFilter.speechRecognition.accepts(model) {
+            result.append(ModelCapabilityBadge(kind: .speechRecognition, level: .both))
+        }
+        if ModelSlotFilter.speechOutput.accepts(model) {
+            result.append(ModelCapabilityBadge(kind: .speechSynthesis, level: .both))
+        }
+        if ModelSlotFilter.realtimeVoice.accepts(model) {
+            result.append(ModelCapabilityBadge(kind: .realtimeVoice, level: .both))
+        }
+        return result
+    }
+}
+
+/// [S195] 模型卡副标题：一行能力图标。支持双向→绿，仅输入或仅输出→黄，不支持→不显示。
+struct ModelCapabilityIconRow: View {
+    let model: ModelConfig
+
+    var body: some View {
+        let badges = ModelCapabilitySummary.badges(for: model)
+        if !badges.isEmpty {
+            HStack(spacing: 4) {
+                ForEach(Array(badges.enumerated()), id: \.offset) { _, badge in
+                    Image(systemName: badge.kind.symbol)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(badge.level == .both
+                                         ? Color(uiColor: .systemGreen)
+                                         : Color(uiColor: .systemYellow))
+                        .frame(width: 15, height: 15)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 /// 解析 compositeKey（"{providerId}/{modelId}"）为对应的 provider 与 model。
 func resolveCompositeKey(
     _ compositeKey: String,
@@ -306,33 +383,13 @@ struct GroupsSettingsView: View {
         Section {
             ForEach(SystemSpeechCatalog.models) { model in
                 HStack(spacing: 12) {
-                    Image(systemName: "waveform")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(model.resolvedName)
                             .font(.body)
                             .foregroundStyle(.primary)
-                        Text(String(localized: "system_speech"))
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                        ModelCapabilityIconRow(model: model)
                     }
                     Spacer()
-                    if model.inputAudio {
-                        Text(String(localized: "voice_input"))
-                            .font(.caption2)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Color.accentColor.opacity(0.12), in: Capsule())
-                    }
-                    if model.outputAudio {
-                        Text(String(localized: "voice_output"))
-                            .font(.caption2)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Color.accentColor.opacity(0.12), in: Capsule())
-                    }
                 }
             }
         } header: {
@@ -361,36 +418,13 @@ struct GroupsSettingsView: View {
                                 )
                             } label: {
                                 HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 2) {
+                                    VStack(alignment: .leading, spacing: 4) {
                                         Text(model.resolvedName)
                                             .font(.body)
                                             .foregroundStyle(.primary)
-                                        if !model.displayName.trimmingCharacters(in: .whitespaces).isEmpty {
-                                            Text(model.modelId)
-                                                .font(.caption2)
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                        // [S186] 语音输入不是模型槽位，而是主模型自己的能力：
-                                        // 在模型卡上直接标记 audio 输入/输出能力，能不能原生收发一目了然。
-                                        if model.inputAudio || model.outputAudio {
-                                            HStack(spacing: 4) {
-                                                if model.inputAudio {
-                                                    Text(String(localized: "voice_input"))
-                                                        .font(.caption2)
-                                                        .padding(.horizontal, 5)
-                                                        .padding(.vertical, 1)
-                                                        .background(Color.accentColor.opacity(0.12), in: Capsule())
-                                                }
-                                                if model.outputAudio {
-                                                    Text(String(localized: "voice_output"))
-                                                        .font(.caption2)
-                                                        .padding(.horizontal, 5)
-                                                        .padding(.vertical, 1)
-                                                        .background(Color.accentColor.opacity(0.12), in: Capsule())
-                                                }
-                                            }
-                                            .foregroundStyle(.secondary)
-                                        }
+                                        // [S195] 副标题模型 ID 行改为模型能力图标（文字/图片/
+                                        // 音频/视频/语音识别/语音合成/实时语音）。
+                                        ModelCapabilityIconRow(model: model)
                                     }
                                     Spacer()
                                 }
