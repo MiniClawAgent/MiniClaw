@@ -13,6 +13,11 @@ struct ToolDefinition: Codable {
     var name: String = ""
     /// 工具描述（模型可见，作者撰写，不走 App 本地化查表——同技能正文）。
     var description: String = ""
+    /// [S200] 给用户看的「这个工具是干什么的」；插件详情页展示，不冒充模型描述。
+    var purpose: String = ""
+    /// [S200] 给 AI 的调用规则（何时用/何时不能用/边界）。注册时追加到 schema.description，
+    /// 模型调用前必须一起阅读；不写进用户可见的 purpose。
+    var rules: String = ""
     /// 参数 JSON Schema（对象），原样下发给模型。
     var parameters: JSONSchema = JSONSchema(type: "object")
     /// shell 命令模板：在会话沙箱 shell 中执行，参数 JSON 经 stdin 传入。
@@ -32,7 +37,7 @@ struct ToolDefinition: Codable {
     var backend: String = "shell"
 
     private enum CodingKeys: String, CodingKey {
-        case name, description, parameters, command, timeout, backend
+        case name, description, parameters, command, timeout, backend, purpose, rules
     }
 
     init(
@@ -41,10 +46,14 @@ struct ToolDefinition: Codable {
         parameters: JSONSchema = JSONSchema(type: "object"),
         command: String = "",
         timeout: Int = 120,
-        backend: String = "shell"
+        backend: String = "shell",
+        purpose: String = "",
+        rules: String = ""
     ) {
         self.name = name
         self.description = description
+        self.purpose = purpose
+        self.rules = rules
         self.parameters = parameters
         self.command = command
         self.timeout = timeout
@@ -56,6 +65,8 @@ struct ToolDefinition: Codable {
         let d = Self()
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? d.name
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? d.description
+        purpose = try c.decodeIfPresent(String.self, forKey: .purpose) ?? d.purpose
+        rules = try c.decodeIfPresent(String.self, forKey: .rules) ?? d.rules
         parameters = try c.decodeIfPresent(JSONSchema.self, forKey: .parameters) ?? d.parameters
         command = try c.decodeIfPresent(String.self, forKey: .command) ?? d.command
         timeoutWasExplicit = c.contains(.timeout)
@@ -150,6 +161,46 @@ struct DeclarativeShellTool: AgentTool {
         } catch {
             return ToolResult(success: false, text: error.localizedDescription)
         }
+    }
+}
+
+// MARK: - [S200] 插件规则注入
+
+/// 把 JSON 的 `rules` 追加到模型可见的工具说明，和原有 schema 描述一起组成
+/// “能不能调用”的完整判断依据。用户可见的 `purpose` 不混入模型文本。
+enum ToolPluginRulesText {
+    static let header = "使用规则（调用前必须逐条确认；不满足时不要调用）："
+
+    static func appending(rules: String, to description: String) -> String {
+        let trimmed = rules.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return description }
+        return description.isEmpty ? "\(header)\n\(trimmed)" : "\(description)\n\n\(header)\n\(trimmed)"
+    }
+}
+
+/// 包装任意 AgentTool（builtin 或 shell），只增强模型可见的 schema.description，
+/// 执行、超时、权限/确认策略全部透传原工具。
+struct ToolWithPluginRules: AgentTool {
+    let base: AgentTool
+    let rules: String
+
+    var name: String { base.name }
+    var resumePolicy: ResumePolicy { base.resumePolicy }
+    var activityParameterName: String { base.activityParameterName }
+    var executionTimeout: TimeInterval? { base.executionTimeout }
+    var schema: ToolSchema {
+        let original = base.schema
+        return ToolSchema(
+            type: original.type,
+            function: ToolSchema.FunctionDef(
+                name: original.function.name,
+                description: ToolPluginRulesText.appending(rules: rules, to: original.function.description),
+                parameters: original.function.parameters
+            )
+        )
+    }
+    func execute(_ parameters: [String: Any]) async throws -> ToolResult {
+        try await base.execute(parameters)
     }
 }
 
@@ -336,7 +387,7 @@ final class ToolPluginManager {
                     }
                     // 只有作者显式写了 timeout 才覆盖内置工具自己的默认值。
                     let configuredTimeout: Int? = def.timeoutWasExplicit ? def.timeout : nil
-                    result.append(factory(sessionID, configuredTimeout))
+                    result.append(ToolWithPluginRules(base: factory(sessionID, configuredTimeout), rules: def.rules))
                 case "shell":
                     guard !def.command.trimmingCharacters(in: .whitespaces).isEmpty else {
                         AppLogger.shared.warn(
@@ -345,7 +396,8 @@ final class ToolPluginManager {
                         )
                         continue
                     }
-                    result.append(DeclarativeShellTool(definition: def, currentSessionID: sessionID))
+                    result.append(ToolWithPluginRules(base: DeclarativeShellTool(definition: def, currentSessionID: sessionID),
+                                                     rules: def.rules))
                 default:
                     AppLogger.shared.warn(
                         "[ToolPlugin] 未知后端 \(def.backend)，跳过: \(pkg.directoryName)/\(def.name)",

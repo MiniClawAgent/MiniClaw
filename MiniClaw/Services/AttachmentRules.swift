@@ -34,6 +34,12 @@ enum AttachmentRules {
         }
     }
 
+    /// [S200] 本轮附件是否至少有一个会以原生音频（input_audio）送达模型。
+    /// 用于同轮隐藏 apple_speech：已被原生理解的音频不应再走 STT 工具。
+    static func containsNativeAudio(_ paths: [String], endpoint: ModelRouteEndpoint) -> Bool {
+        paths.contains { disposition(for: $0, endpoint: endpoint) == .nativeAudio }
+    }
+
     static func storedName(for fileName: String) -> String {
         "\(UUID().uuidString.prefix(8))_\(fileName.replacingOccurrences(of: "/", with: "_"))"
     }

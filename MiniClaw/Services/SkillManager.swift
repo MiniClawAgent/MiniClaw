@@ -468,6 +468,22 @@ final class SkillManager {
         }
     }
 
+    /// [S200] 读取一个 tool 插件包里的全部工具定义（按文件名排序）。
+    /// 插件详情页用 purpose 向用户解释；AI 用 rules（由 ToolPluginManager 注入 schema）。
+    func toolDefinitions(directoryName: String) -> [ToolDefinition] {
+        guard let dir = pluginDir(named: directoryName)?.appendingPathComponent("tools", isDirectory: true),
+              let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return []
+        }
+        return files
+            .filter { $0.pathExtension.lowercased() == "json" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .compactMap { url in
+                guard let data = try? Data(contentsOf: url) else { return nil }
+                return try? JSONDecoder().decode(ToolDefinition.self, from: data)
+            }
+    }
+
     /// 插件内某个文件的真实 URL（相对路径）。
     ///
     /// **文件打开统一走 `FilePreviewView`**：详情页把 URL 交给统一预览组件即可，

@@ -32,6 +32,7 @@ QA/
 ├─ Tests/VideoNativeInputTests.swift # 原生 video_url / input_video 与 Qwen audio data URI（S197）
 ├─ Tests/ModelRefreshTimestampTests.swift # 刷新快照时间格式 & lastModelRefreshAt 持久化（S198）
 ├─ Tests/VoiceAudioTimeFormatTests.swift # 未播放音频也显示「0:00 / 总时长」（S199）
+├─ Tests/ToolMetadataTests.swift # 40 工具 purpose/rules、schema 注入、原生音频隐藏 apple_speech（S200）
 ├─ Tests/VoiceInputEntryPolicyTests.swift # 长按语音入口：折叠态才可，展开态不行（S175 新增 4 例）
 ├─ Gates/height_gate.sh             # 只允许 HeightAuthority/TextKitLayout 单一入口
 ├─ Gates/render_gate.sh             # 滚动写点/usedRect/行投影入口的门禁

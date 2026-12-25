@@ -178,6 +178,12 @@ final class ToolRouter {
         tools[Self.canonical(tool.name)] = tool
     }
 
+    /// [S200] 从当前 router 移除一个工具（如原生音频轮次不暴露 apple_speech）。
+    @discardableResult
+    func unregister(_ name: String) -> Bool {
+        tools.removeValue(forKey: Self.canonical(name)) != nil
+    }
+
     /// 工具名规范形式：一律 `snake_case`（下划线）。
     ///
     /// [2026-11-21 命名统一·下划线] 与 DeepSeek / OpenAI / MCP 生态的既有习惯一致：

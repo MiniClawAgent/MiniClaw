@@ -228,6 +228,11 @@ private struct SkillDetailView: View {
         )
     }
 
+    /// [S200] 插件包内各工具的用户可读说明 + AI 调用规则（来自 tools/*.json）。
+    private var toolDefinitions: [ToolDefinition] {
+        SkillManager.shared.toolDefinitions(directoryName: skill.directoryName)
+    }
+
     var body: some View {
         List {
             Section(String(localized: "details")) {
@@ -285,6 +290,30 @@ private struct SkillDetailView: View {
             Section(String(localized: "description")) {
                 Text(skill.description)
                     .font(.callout)
+            }
+
+            if !toolDefinitions.isEmpty {
+                Section(String(localized: "included_tools")) {
+                    ForEach(toolDefinitions, id: \.name) { tool in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(tool.name)
+                                .font(.system(.footnote, design: .monospaced))
+                            if !tool.purpose.isEmpty {
+                                Text(tool.purpose)
+                                    .font(.callout)
+                            }
+                            if !tool.rules.isEmpty {
+                                Text(String(localized: "ai_usage_rules"))
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                Text(tool.rules)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
             }
 
             Section(String(localized: "files")) {

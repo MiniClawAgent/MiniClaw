@@ -196,6 +196,17 @@ final class AgentRunService {
     /// 启动（全新回复）与恢复（冷启动重放开检查点）共用。
     func buildEngine(session: ChatSession, assistantMessage: ChatMessage, routingPlan: ModelRoutingPlan, deepLinkCallback: (xSuccess: URL?, xError: URL?)? = nil, uiHooks: UIHooks? = nil) -> (AgentLoopEngine, ChatSessionRuntime, ToolRouter) {
         let toolRouter = AgentRunService.shared.buildToolRouter(sessionID: session.id)
+        // [S200] 当轮用户消息的音频已作为 input_audio 原生送达 → 同轮不向模型暴露
+        // apple_speech；否则模型会在已经听见音频的情况下再调 list_dir→apple_speech。
+        // 放在 buildEngine 统一处理：新发送 / 重试 / 冷恢复三条路径都命中同一规则。
+        if let endpoint = routingPlan.endpoints.first,
+           let latestUser = session.messages.last(where: { $0.role == .user }),
+           AttachmentRules.containsNativeAudio(latestUser.attachments, endpoint: endpoint),
+           toolRouter.unregister("apple_speech") {
+            AppLogger.shared.info(
+                "[NativeAudio] 本轮音频已原生传入，apple_speech 工具不暴露给模型",
+                category: "Agent", subsystem: "Tools")
+        }
         let engine = AgentLoopEngine(toolRouter: toolRouter)
         engine.configure(routingPlan: routingPlan)
         // P1-3：子代理委派模型池。未配置「子代理模型」槽位时为 nil，子引擎沿用主路由（旧行为）。
