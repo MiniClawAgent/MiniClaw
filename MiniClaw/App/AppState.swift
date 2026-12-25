@@ -360,6 +360,8 @@ final class AppState: ObservableObject {
         case .secondary: return session.secondaryModel
         case .speechInput: return session.speechInputModel
         case .speechOutput: return session.speechOutputModel
+        case .speechRecognition: return session.speechRecognitionModel
+        case .realtimeVoice: return session.realtimeVoiceModel
         case .subagent: return session.secondaryModel
         }
     }

@@ -65,7 +65,7 @@ struct ModelGroup: Identifiable, Codable, Equatable {
     }
 }
 
-/// 模型槽位选择：主/副/语音输入/语音输出可指向"模型组"或"单个模型"，也可不指定。
+/// 模型槽位选择：主/副/语音输入/语音输出/语音识别/实时语音可指向"模型组"或"单个模型"，也可不指定。
 /// [ModelEntry 重构] 单模型用 compositeKey("{providerId}/{modelId}") 定位，跨设备稳定。
 /// 对齐 SessionModelSource（directEntry + group）。
 enum ModelSelection: Codable, Equatable, Hashable {
@@ -139,6 +139,10 @@ struct SessionSettings: Codable, Equatable {
     var secondaryModel: ModelSelection = .none
     var speechInputModel: ModelSelection = .none
     var speechOutputModel: ModelSelection = .none
+    /// [S185] 只做语音转文字（ASR/STT）的模型，独立于对话/音频输入模型。
+    var speechRecognitionModel: ModelSelection = .none
+    /// [S185] 实时语音对话（音频进 + 音频出）模型。
+    var realtimeVoiceModel: ModelSelection = .none
 
     // MARK: 模型采样参数（nil = 不设置，使用 API 默认值）
 
@@ -158,6 +162,7 @@ struct SessionSettings: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case autoGenerateTitle, defaultModelId, maxContextMessages, streamResponses
         case mainModel, secondaryModel, speechInputModel, speechOutputModel
+        case speechRecognitionModel, realtimeVoiceModel
         case topP, frequencyPenalty, presencePenalty, seed, parallelToolCalls, responseFormat
     }
 
@@ -174,6 +179,8 @@ struct SessionSettings: Codable, Equatable {
         secondaryModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .secondaryModel)) ?? .none
         speechInputModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .speechInputModel)) ?? .none
         speechOutputModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .speechOutputModel)) ?? .none
+        speechRecognitionModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .speechRecognitionModel)) ?? .none
+        realtimeVoiceModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .realtimeVoiceModel)) ?? .none
 
         topP = try c.decodeIfPresent(Double.self, forKey: .topP)
         frequencyPenalty = try c.decodeIfPresent(Double.self, forKey: .frequencyPenalty)
@@ -193,6 +200,8 @@ struct SessionSettings: Codable, Equatable {
         try c.encode(secondaryModel, forKey: .secondaryModel)
         try c.encode(speechInputModel, forKey: .speechInputModel)
         try c.encode(speechOutputModel, forKey: .speechOutputModel)
+        try c.encode(speechRecognitionModel, forKey: .speechRecognitionModel)
+        try c.encode(realtimeVoiceModel, forKey: .realtimeVoiceModel)
         try c.encodeIfPresent(topP, forKey: .topP)
         try c.encodeIfPresent(frequencyPenalty, forKey: .frequencyPenalty)
         try c.encodeIfPresent(presencePenalty, forKey: .presencePenalty)

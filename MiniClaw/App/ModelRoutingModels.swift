@@ -7,6 +7,10 @@ enum ModelGroupPurpose {
     case secondary
     case speechInput
     case speechOutput
+    /// [S185] 只做语音转文字（ASR/STT）的独立槽位。
+    case speechRecognition
+    /// [S185] 实时语音对话槽位（音频进 + 音频出）。
+    case realtimeVoice
     /// 子代理委派池（P1-3）：dispatch_subagent 派生的子引擎专用。
     case subagent
 }
