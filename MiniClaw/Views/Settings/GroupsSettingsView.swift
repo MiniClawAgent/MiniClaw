@@ -35,6 +35,42 @@ enum ModelSlotFilter {
     }
 }
 
+/// [S198] 模型列表快照的"上次刷新"时间：持久化在 LLMProvider.lastModelRefreshAt，
+/// 标签放在模型刷新按钮左侧。格式固定 `yyyy-MM-dd HH:mm`（本地时区）。
+enum ModelRefreshTimestamp {
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f
+    }()
+
+    static func formatted(_ date: Date) -> String {
+        formatter.string(from: date)
+    }
+
+    static func text(for date: Date?) -> String {
+        guard let date else { return String(localized: "model_options_not_refreshed_yet") }
+        return String(format: String(localized: "model_options_last_refresh_at"), formatted(date))
+    }
+}
+
+struct ModelRefreshTimestampLabel: View {
+    let date: Date?
+
+    var body: some View {
+        Text(ModelRefreshTimestamp.text(for: date))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .accessibilityLabel(ModelRefreshTimestamp.text(for: date))
+    }
+}
+
 /// [S195] 模型能力图标：文字/图片/音频/视频（看输入输出方向）+ 语音识别/语音合成/实时语音。
 enum ModelCapabilityKind: CaseIterable {
     case text, image, audio, video, speechRecognition, speechSynthesis, realtimeVoice
@@ -454,9 +490,10 @@ struct GroupsSettingsView: View {
                 }
             }
         } header: {
-            HStack {
+            HStack(spacing: 8) {
                 Text(String(localized: "model_options"))
                 Spacer()
+                ModelRefreshTimestampLabel(date: modelSnapshotDate)
                 Button {
                     Task { await refreshAllProviderModels() }
                 } label: {
@@ -477,6 +514,11 @@ struct GroupsSettingsView: View {
 
     private var refreshableModelProviders: [LLMProvider] {
         appState.providers.filter { $0.isEnabled && $0.keyAdded }
+    }
+
+    /// 模型选项 header 展示的最近一次成功刷新时间（所有启用 provider 中最新的一次）。
+    private var modelSnapshotDate: Date? {
+        appState.providers.filter(\.isEnabled).compactMap(\.lastModelRefreshAt).max()
     }
 
     /// [S158] 与添加/编辑供应商页的刷新共用 ProviderModelFetcher（/models 请求 + 解析 + OpenRouter 补全），
@@ -500,6 +542,7 @@ struct GroupsSettingsView: View {
                                                                     providerType: providers[i].providerType)
                     providers[i].modelFetchError = nil
                     providers[i].modelFetchNotice = nil
+                    providers[i].lastModelRefreshAt = Date()
                 }
             } catch let failure as ProviderModelFetcher.Failure {
                 appState.updateProviders { providers in

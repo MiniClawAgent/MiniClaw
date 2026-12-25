@@ -332,9 +332,10 @@ struct ProviderDetailView: View {
                 Button(String(localized: "add_custom_model")) { showAddModel = true }
             }
         } header: {
-            HStack {
+            HStack(spacing: 8) {
                 Text(String(localized: "model_label"))
                 Spacer()
+                ModelRefreshTimestampLabel(date: draft.lastModelRefreshAt)
                 Button {
                     Task { await refreshModels() }
                 } label: {
@@ -500,6 +501,7 @@ struct ProviderDetailView: View {
         modelFetchNotice = nil
         draft.modelFetchError = nil
         draft.modelFetchNotice = nil
+        draft.lastModelRefreshAt = Date()
         // 合并规则见 ProviderModelMerge（纯函数，有单元测试覆盖）：
         // 接口返回的更新元数据，接口没返回的一律保留（并集），同 modelId 去重。
         draft.models = ProviderModelMerge.merge(
