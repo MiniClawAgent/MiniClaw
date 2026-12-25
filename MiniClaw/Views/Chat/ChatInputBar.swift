@@ -345,6 +345,11 @@ struct ChatInputBar: View {
                 Spacer(minLength: 4)
                 // [S176] 叉在左、完成在右；完成改成与发送键同规格的 30×30 圆形勾号（无文字）。
                 Button {
+                    // [S178] 按钮 action 通常先于同一摸的 DragGesture.onChanged 执行：
+                    // cancel() 把 phase 清 idle 后，迟到的 onChanged 会重新通过入口条件，
+                    // onEnded 又把 focus 设 true → 键盘弹出。先标 rejected 到 onEnded，
+                    // 这次「点叉」从头到尾都不再被当成长按/短按输入框的手势。
+                    voicePressRejected = true
                     onVoiceCancel()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
