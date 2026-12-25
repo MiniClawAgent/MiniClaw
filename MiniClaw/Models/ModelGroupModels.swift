@@ -125,6 +125,77 @@ enum ModelSelection: Codable, Equatable, Hashable {
     }
 }
 
+// MARK: - [S193] 内置系统语音（虚拟 provider / model，不落盘）
+
+/// 借 Minis 的 SystemVoiceProvider/SystemVoiceCatalog 做法：把 Apple 系统语音识别
+/// 与系统语音合成包装成内置虚拟 provider + 虚拟 ModelConfig，模型管理下拉里与
+/// API 模型同样可选；它们永不写进 providers.json / iCloud。
+enum SystemSpeechCatalog {
+    static let providerId = UUID(uuidString: "A1B2C3D4-E5F6-47A8-9B0C-0D1E2F3A4B5C")!
+    static let asrModelId = "system-asr"
+    static let ttsModelId = "system-tts"
+
+    private static let asrConfigId = UUID(uuidString: "B1B2C3D4-E5F6-47A8-9B0C-0D1E2F3A4B5C")!
+    private static let ttsConfigId = UUID(uuidString: "C1B2C3D4-E5F6-47A8-9B0C-0D1E2F3A4B5C")!
+
+    static let asrModel: ModelConfig = {
+        var m = ModelConfig()
+        m.id = asrConfigId
+        m.modelId = asrModelId
+        m.displayName = String(localized: "system_speech_recognition")
+        m.inputText = false
+        m.inputAudio = true
+        m.outputText = true
+        m.outputAudio = false
+        return m
+    }()
+
+    static let ttsModel: ModelConfig = {
+        var m = ModelConfig()
+        m.id = ttsConfigId
+        m.modelId = ttsModelId
+        m.displayName = String(localized: "system_speech_output")
+        m.inputText = true
+        m.inputAudio = false
+        m.outputText = false
+        m.outputAudio = true
+        return m
+    }()
+
+    static let models: [ModelConfig] = [asrModel, ttsModel]
+
+    static let provider: LLMProvider = {
+        var p = LLMProvider()
+        p.id = providerId
+        p.label = String(localized: "system_speech")
+        p.providerType = .custom
+        p.isEnabled = true
+        p.hasApiKey = true
+        p.models = models
+        return p
+    }()
+
+    static let recognitionSelection = ModelSelection.model(compositeKey: "\(providerId.uuidString)/\(asrModelId)")
+    static let synthesisSelection = ModelSelection.model(compositeKey: "\(providerId.uuidString)/\(ttsModelId)")
+
+    static func model(forId modelId: String) -> ModelConfig? {
+        models.first(where: { $0.modelId == modelId })
+    }
+
+    static func resolve(_ compositeKey: String) -> (provider: LLMProvider, model: ModelConfig)? {
+        let parts = compositeKey.split(separator: "/", maxSplits: 1)
+        guard parts.count == 2,
+              let pid = UUID(uuidString: String(parts[0])), pid == providerId,
+              let model = model(forId: String(parts[1])) else { return nil }
+        return (provider, model)
+    }
+
+    static func isSystemSelection(_ selection: ModelSelection) -> Bool {
+        if case .model(let key) = selection { return resolve(key) != nil }
+        return false
+    }
+}
+
 /// 会话默认设置（session）
 struct SessionSettings: Codable, Equatable {
     var autoGenerateTitle: Bool = true
@@ -138,9 +209,9 @@ struct SessionSettings: Codable, Equatable {
     /// 解码兼容旧版 settings.json 的 mainModelGroupId 等 UUID 字段（自动迁移为 .group）。
     var mainModel: ModelSelection = .none
     var secondaryModel: ModelSelection = .none
-    var speechOutputModel: ModelSelection = .none
+    var speechOutputModel: ModelSelection = SystemSpeechCatalog.synthesisSelection
     /// [S185] 只做语音转文字（ASR/STT）的模型，独立于对话/音频输入模型。
-    var speechRecognitionModel: ModelSelection = .none
+    var speechRecognitionModel: ModelSelection = SystemSpeechCatalog.recognitionSelection
     /// [S185] 实时语音对话（音频进 + 音频出）模型。
     var realtimeVoiceModel: ModelSelection = .none
 
@@ -177,8 +248,8 @@ struct SessionSettings: Codable, Equatable {
         // 无旧数据兼容：缺 key 直接解码失败（需删 App + 清 Derived Data 重装）。
         mainModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .mainModel)) ?? .none
         secondaryModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .secondaryModel)) ?? .none
-        speechOutputModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .speechOutputModel)) ?? .none
-        speechRecognitionModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .speechRecognitionModel)) ?? .none
+        speechOutputModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .speechOutputModel)) ?? SystemSpeechCatalog.synthesisSelection
+        speechRecognitionModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .speechRecognitionModel)) ?? SystemSpeechCatalog.recognitionSelection
         realtimeVoiceModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .realtimeVoiceModel)) ?? .none
 
         topP = try c.decodeIfPresent(Double.self, forKey: .topP)

@@ -37,6 +37,8 @@ func resolveCompositeKey(
     _ compositeKey: String,
     in providers: [LLMProvider]
 ) -> (provider: LLMProvider, model: ModelConfig)? {
+    // [S193] 内置系统语音是虚拟 provider/model，不在 providers.json 里；先解析。
+    if let system = SystemSpeechCatalog.resolve(compositeKey) { return system }
     let parts = compositeKey.split(separator: "/", maxSplits: 1)
     guard parts.count == 2,
           let providerId = UUID(uuidString: String(parts[0])) else { return nil }
@@ -202,10 +204,10 @@ struct GroupsSettingsView: View {
         Section {
             modelSlotPicker(String(localized: "primary_model"), selection: $sessionSettings.mainModel, filter: .chat)
             modelSlotPicker(String(localized: "sub_model"), selection: $sessionSettings.secondaryModel, filter: .chat)
-            modelSlotPicker(String(localized: "speech_recognition_model"), selection: $sessionSettings.speechRecognitionModel, filter: .speechRecognition,
-                            noneTitle: String(localized: "system_speech_recognition"))
-            modelSlotPicker(String(localized: "voice_output"), selection: $sessionSettings.speechOutputModel, filter: .speechOutput,
-                            noneTitle: String(localized: "system_speech_output"))
+            modelSlotPicker(String(localized: "speech_recognition_model"), selection: $sessionSettings.speechRecognitionModel,
+                            filter: .speechRecognition, showsNone: false)
+            modelSlotPicker(String(localized: "voice_output"), selection: $sessionSettings.speechOutputModel,
+                            filter: .speechOutput, showsNone: false)
             modelSlotPicker(String(localized: "realtime_voice_model"), selection: $sessionSettings.realtimeVoiceModel, filter: .realtimeVoice)
         } header: {
             Text(String(localized: "settings_group"))
@@ -220,9 +222,11 @@ struct GroupsSettingsView: View {
     /// 语音槽不会出现 DeepSeek 这类只有文本能力的模型；
     /// 模型组也只有“全部成员都满足该能力”时才出现在语音槽里，避免运行时组内回退到不支持语音的模型。
     private func modelSlotPicker(_ title: String, selection: Binding<ModelSelection>, filter: ModelSlotFilter,
-                                 noneTitle: String? = nil) -> some View {
+                                 showsNone: Bool = true) -> some View {
         Picker(title, selection: selection) {
-            Text(noneTitle ?? String(localized: "none")).tag(ModelSelection.none)
+            if showsNone {
+                Text(String(localized: "none")).tag(ModelSelection.none)
+            }
             let visibleGroups = groups.filter { groupSupports($0, filter: filter) }
             if !visibleGroups.isEmpty {
                 Section(String(localized: "model_groups")) {
@@ -246,6 +250,11 @@ struct GroupsSettingsView: View {
     /// 所有启用服务商下、满足槽位能力（`ModelSlotFilter`）的可见单模型，按名称排序。
     private func modelOptions(for filter: ModelSlotFilter) -> [(title: String, tag: ModelSelection)] {
         var options: [(title: String, tag: ModelSelection)] = []
+        // [S193] 系统 ASR/TTS 虚拟模型与 API 模型同列进候选；filter 决定它们进哪个槽。
+        for model in SystemSpeechCatalog.models where filter.accepts(model) {
+            options.append((model.resolvedName,
+                            .model(compositeKey: "\(SystemSpeechCatalog.providerId.uuidString)/\(model.modelId)")))
+        }
         let enabledProviders = appState.providers.filter { $0.isEnabled }
         let showProviderLabel = enabledProviders.count > 1
         for provider in enabledProviders {
@@ -485,6 +494,15 @@ struct GroupsSettingsView: View {
         }
         normalize(&sessionSettings.mainModel)
         normalize(&sessionSettings.secondaryModel)
+
+        // [S193] S189 之前语音识别/输出用 .none 代表系统；现在系统是显式虚拟模型，
+        // 老值一次性迁移到 SystemSpeechCatalog（之后这两个槽不再有“无”选项）。
+        if sessionSettings.speechRecognitionModel.isNone {
+            sessionSettings.speechRecognitionModel = SystemSpeechCatalog.recognitionSelection
+        }
+        if sessionSettings.speechOutputModel.isNone {
+            sessionSettings.speechOutputModel = SystemSpeechCatalog.synthesisSelection
+        }
 
         // S170：语音槽能力过滤收紧后，旧设置里选的纯文本模型/混合模型组不再允许保留。
         // 不静默留一个“列表里已经不存在的值”，否则 Picker 会显示旧模型名却看不到它。

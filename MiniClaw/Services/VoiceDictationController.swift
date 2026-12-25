@@ -614,7 +614,9 @@ enum SpeechModelRouting {
         case .speechOutput: selection = session.speechOutputModel
         default: return nil
         }
-        guard !selection.isNone else { return nil }
+        // [S193] .none 或显式选中的系统虚拟模型（system-asr / system-tts）都走系统 Apple；
+        // 不要把它送进 resolveModelRoutingPlan（虚拟 provider 不在 providers 数组里，会误回落主模型）。
+        guard !selection.isNone, !SystemSpeechCatalog.isSystemSelection(selection) else { return nil }
         guard let appState = AppState.shared,
               let plan = appState.resolveModelRoutingPlan(for: purpose),
               let route = plan.endpoints.first,
