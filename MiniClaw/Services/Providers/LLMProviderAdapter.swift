@@ -232,6 +232,7 @@ extension BuiltinModelInfo {
             || s.contains("voice") || s.contains("wav2vec") || s.contains("paraformer")
             || s.contains("funasr")
         let isASR = s.contains("asr") || s.contains("stt") || s.contains("whisper")
+            || s.contains("transcribe") || s.contains("transcription")
             || s.contains("speech-to-text") || s.contains("speech-recognition")
         guard isTTS || isASR else { return }
         config.inputText = false
