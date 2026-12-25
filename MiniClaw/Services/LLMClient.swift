@@ -210,6 +210,8 @@ final class LLMClient: @unchecked Sendable {
             return AnthropicContentBlock(type: "audio", text: nil, id: nil, name: nil, input: nil,
                                          toolUseId: nil, content: nil,
                                          source: AnthropicContentBlock.AnthropicImageSource(mediaType: mediaType, data: data))
+        case .videoURL:
+            return nil // Anthropic 无官方原生视频输入块
         case .file(let fd, _, _):
             guard let fd else { return nil }
             let (mime, base64, isURI) = parseDataURI(fd)
@@ -232,12 +234,22 @@ final class LLMClient: @unchecked Sendable {
         case .inputAudio(let data, let format):
             let mime = Self.audioMimeType(format)
             return .inlineData(mimeType: mime, data: data)
+        case .videoURL(let url):
+            let (mime, base64, isURI) = parseDataURI(url)
+            guard isURI else { return nil }
+            return .inlineData(mimeType: mime ?? "video/mp4", data: base64)
         case .file(let fd, _, _):
             guard let fd else { return nil }
             let (mime, base64, isURI) = parseDataURI(fd)
             guard isURI else { return nil }
             return .inlineData(mimeType: mime ?? "application/octet-stream", data: base64)
         }
+    }
+
+    /// [S197] Qwen 的 input_audio.data Base64 示例带 data URI 前缀；OpenAI 原版是纯 base64。
+    static func qwenAudioDataURI(data: String, format: String) -> String {
+        if data.hasPrefix("data:") { return data }
+        return "data:\(audioMimeType(format));base64,\(data)"
     }
 
     /// 音频格式后缀 → MIME（Anthropic / Gemini 要求带 subtype 的 audio/*）。
@@ -301,6 +313,9 @@ final class LLMClient: @unchecked Sendable {
                 parts.append(.imageURL(url: "data:\(mime);base64,\(base64)", detail: "auto"))
             case "mp3","m4a","wav","aac","ogg","flac","webm":
                 parts.append(.inputAudio(data: base64, format: ext == "m4a" ? "m4a" : ext))
+            case "mp4","mov","m4v":
+                // [S197] 视频按原生 video_url data URI（Qwen OpenAI 兼容格式）发送。
+                parts.append(.videoURL(url: "data:\(mime);base64,\(base64)"))
             default:
                 parts.append(.file(fileData: "data:\(mime);base64,\(base64)", fileId: nil, filename: url.lastPathComponent))
             }

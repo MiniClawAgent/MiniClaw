@@ -29,6 +29,7 @@ QA/
 ├─ Tests/SpeechAPIEndpointTests.swift # DeepSeek tools / OpenAI audio 语音 API 端点分流（S190）
 ├─ Tests/SystemSpeechCatalogTests.swift # 系统 ASR/TTS 虚拟模型与默认槽（S193）
 ├─ Tests/ModelCapabilitySummaryTests.swift # 模型能力图标 both/single/none（S195）
+├─ Tests/VideoNativeInputTests.swift # 原生 video_url / input_video 与 Qwen audio data URI（S197）
 ├─ Tests/VoiceInputEntryPolicyTests.swift # 长按语音入口：折叠态才可，展开态不行（S175 新增 4 例）
 ├─ Gates/height_gate.sh             # 只允许 HeightAuthority/TextKitLayout 单一入口
 ├─ Gates/render_gate.sh             # 滚动写点/usedRect/行投影入口的门禁

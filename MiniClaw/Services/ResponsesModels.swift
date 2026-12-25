@@ -32,14 +32,17 @@ enum ResponsesContentPart: Encodable {
     case inputText(String)
     case inputImage(url: String, detail: String?)
     case inputAudio(data: String, format: String)
+    /// [S197] Responses API 的 input_video（video_url 字段是 data URI 或 URL）。
+    case inputVideo(videoURL: String)
     case inputFile(fileData: String?, fileId: String?, filename: String?)
 
     enum CodingKeys: String, CodingKey {
         case type, text
         case imageURL = "image_url"
         case inputAudio = "input_audio"
+        case inputVideo = "input_video"
         case inputFile = "input_file"
-        case url, detail, data, format
+        case url, detail, data, format, videoURL = "video_url"
         case fileData = "file_data"
         case fileId = "file_id"
         case filename
@@ -59,6 +62,9 @@ enum ResponsesContentPart: Encodable {
         case .inputAudio(let data, let format):
             try c.encode("input_audio", forKey: .type)
             try c.encode(["data": data, "format": format], forKey: .inputAudio)
+        case .inputVideo(let videoURL):
+            try c.encode("input_video", forKey: .type)
+            try c.encode(videoURL, forKey: .videoURL)
         case .inputFile(let fd, let fid, let fn):
             try c.encode("input_file", forKey: .type)
             var f: [String: String?] = [:]

@@ -201,6 +201,8 @@ enum ContentPart: Codable {
     case text(String)
     case imageURL(url: String, detail: String)
     case inputAudio(data: String, format: String)
+    /// [S197] 视频原生输入（OpenAI 兼容 Chat Completions / Qwen 的 video_url）。
+    case videoURL(url: String)
     case file(fileData: String?, fileId: String?, filename: String?)
 
     enum CodingKeys: String, CodingKey {
@@ -208,6 +210,7 @@ enum ContentPart: Codable {
         case text
         case imageURL = "image_url"
         case inputAudio = "input_audio"
+        case videoURL = "video_url"
         case file
         // DeepSeek Files API 的引用是**扁平**形状（官方规范，亦见本项目
         // DeepSeekFilesClient 头注释）：`{"type":"file","file_id":"file-api-…"}`。
@@ -223,6 +226,10 @@ enum ContentPart: Codable {
 
     enum AudioCodingKeys: String, CodingKey {
         case data, format
+    }
+
+    enum VideoCodingKeys: String, CodingKey {
+        case url
     }
 
     enum FileCodingKeys: String, CodingKey {
@@ -250,6 +257,9 @@ enum ContentPart: Codable {
                 data: try nested.decode(String.self, forKey: .data),
                 format: try nested.decode(String.self, forKey: .format)
             )
+        case "video_url":
+            let nested = try container.nestedContainer(keyedBy: VideoCodingKeys.self, forKey: .videoURL)
+            self = .videoURL(url: try nested.decode(String.self, forKey: .url))
         case "file":
             // 优先按**扁平**形状解（现行编码 + DeepSeek 官方形状）。
             let flatData = try? container.decode(String.self, forKey: .fileData)
@@ -288,6 +298,10 @@ enum ContentPart: Codable {
             var nested = container.nestedContainer(keyedBy: AudioCodingKeys.self, forKey: .inputAudio)
             try nested.encode(data, forKey: .data)
             try nested.encode(format, forKey: .format)
+        case .videoURL(let url):
+            try container.encode("video_url", forKey: .type)
+            var nested = container.nestedContainer(keyedBy: VideoCodingKeys.self, forKey: .videoURL)
+            try nested.encode(url, forKey: .url)
         case .file(let fileData, let fileId, let filename):
             // 守卫：两个 payload 都没有时**绝不产出 file 块** —— 服务商对空 file 块直接
             // 400「file must have a file_id or file_data」（2026-09-12 真机实证：

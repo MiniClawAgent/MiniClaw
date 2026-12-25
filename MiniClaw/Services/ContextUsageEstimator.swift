@@ -147,6 +147,8 @@ enum ContextUsageEstimator {
                     media += estimateImageTokens(dataURI: url, detail: detail)
                 case .inputAudio(let data, _):
                     media += estimateBinaryTokens(base64Length: data.count)
+                case .videoURL(let url):
+                    media += estimateBinaryTokens(base64Length: url.count)
                 case .file(let fileData, _, let filename):
                     media += estimateBinaryTokens(base64Length: fileData?.count ?? 0)
                     text += estimate(text: filename ?? "", density: .prose)

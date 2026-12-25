@@ -247,10 +247,11 @@ class OpenAIProviderAdapter: LLMProviderAdapter, @unchecked Sendable {
                 copy.reasoningContent = nil
                 return copy
             }
+        let encodedMessages = qwenAdaptAudioData(reqMessages)
         AppLogger.shared.warn("[Provider] model=\(adjusted.model) base=\(config.endpointURL) fmt=\(effectiveFormat(for: request).rawValue)", category: "LLMClient", subsystem: "Adapter")
         let cc = ChatCompletionRequest(
             model: adjusted.model,
-            messages: reqMessages,
+            messages: encodedMessages,
             stream: true,
             // [缓存稳定性 · 2026-11-23] 按名字排序（同 Responses 分支）：tools 在缓存前缀里，
             // 顺序必须只由"工具集"决定，不能由调用方遍历顺序决定。
@@ -360,6 +361,23 @@ class OpenAIProviderAdapter: LLMProviderAdapter, @unchecked Sendable {
         return (try? Self.cacheStableEncoder.encode(req)) ?? Data()
     }
 
+    /// [S197] 千问 Chat Completions 的 input_audio Base64 示例是 data URI；
+    /// OpenAI 原版要求纯 base64。只在 qwen provider 上补前缀，其它供应商原样。
+    private func qwenAdaptAudioData(_ messages: [ChatCompletionMessage]) -> [ChatCompletionMessage] {
+        guard config.providerType == .qwen else { return messages }
+        return messages.map { message in
+            guard case .parts(let parts)? = message.content else { return message }
+            var copy = message
+            copy.content = .parts(parts.map { part in
+                if case .inputAudio(let data, let format) = part {
+                    return .inputAudio(data: LLMClient.qwenAudioDataURI(data: data, format: format), format: format)
+                }
+                return part
+            })
+            return copy
+        }
+    }
+
     /// 把 system/developer 消息上的 volatileSuffix 从 system 剥离,追加为消息流末尾的独立 user 消息。
     ///
     /// 为什么不能拼回 system 末尾:DeepSeek/OpenAI 的上下文缓存是「请求前缀自动匹配」,
@@ -398,6 +416,8 @@ class OpenAIProviderAdapter: LLMProviderAdapter, @unchecked Sendable {
             return .inputImage(url: url, detail: detail == "auto" ? nil : detail)
         case .inputAudio(let data, let format):
             return .inputAudio(data: data, format: format)
+        case .videoURL(let url):
+            return .inputVideo(videoURL: url)
         case .file(let fd, let fid, let fn):
             return .inputFile(fileData: fd, fileId: fid, filename: fn)
         }
