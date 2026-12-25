@@ -328,14 +328,22 @@ struct ChatInputBar: View {
         }
     }
 
+    /// [S179] 面板顶部展示「输入框已有草稿 + 本次语音转写」的合成预览。
+    /// 必须和完成时 `VoiceTranscriptComposer.append(spoken,to:inputText)` 用同一口径，
+    /// 这样长按已有内容进语音时，草稿立刻出现在面板里，而不会变成空的小面板；
+    /// 完成回填也不会丢/重复草稿。
+    private var voicePanelText: String {
+        VoiceTranscriptComposer.append(voiceInput.transcript, to: text)
+    }
+
     /// S169：识别文案放上排主位；「正在听…」等状态置下排。
     /// [S177] 叉/勾固定在最下面一行的右侧（像文字输入的发送键一样锚在右下角），
     /// 不再塞进转写那一行跟着多行文字上下跑。转写变长只向上长高；按钮位置不动。
     @ViewBuilder
     private var voicePanel: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !voiceInput.transcript.isEmpty {
-                Text(voiceInput.transcript)
+            if !voicePanelText.isEmpty {
+                Text(voicePanelText)
                     .font(.body)
                     .lineLimit(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
