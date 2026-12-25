@@ -237,7 +237,13 @@ struct ChatInputBar: View {
                         voiceInputEnabled: voiceInputEnabled,
                         isInputExpanded: isExpanded,
                         voiceIsActive: voiceInput.phase != .idle
-                    ) else { return }
+                    ) else {
+                        // [S176] 这一摸从头到尾都不算语音手势：比如手指在语音面板的叉/勾按钮上，
+                        // 或者输入框已经展开。必须记住 rejected 到 onEnded，不能让 cancel()
+                        // 把 phase 清成 idle 后，同一摸的后续 onChanged 又通过条件、onEnded 聚焦。
+                        voicePressRejected = true
+                        return
+                    }
                     voicePressStarted = true
                     voicePressTriggered = false
                     let token = voicePressToken &+ 1
@@ -267,6 +273,7 @@ struct ChatInputBar: View {
                 }
             }
             .onEnded { _ in
+                let wasStarted = voicePressStarted
                 let wasTriggered = voicePressTriggered
                 let wasRejected = voicePressRejected
                 voicePressToken &+= 1
@@ -275,8 +282,10 @@ struct ChatInputBar: View {
                 voicePressRejected = false
                 if wasTriggered {
                     if voiceInputEnabled { onVoiceRelease() }
-                } else if !wasRejected, !showsVoicePanel, voiceInputEnabled, !isExpanded {
-                    // 折叠态短按：TextField 此态 allowsHitTesting=false，由这里代为聚焦。
+                } else if wasStarted, !wasRejected, !showsVoicePanel, voiceInputEnabled, !isExpanded {
+                    // [S176] 只有从折叠态 TextField 起手的短按才代为聚焦。
+                    // 点语音面板上的叉/勾按钮时 wasStarted=false；若 X 的 cancel 先把 phase
+                    // 清成 idle，旧条件会在 onEnded 里再把 focus 设 true → 键盘弹出来。
                     focus.wrappedValue = true
                 }
             }
@@ -299,9 +308,7 @@ struct ChatInputBar: View {
     @ViewBuilder
     private var voiceStatusIcon: some View {
         if case .listening = voiceInput.phase {
-            Image(systemName: "waveform")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color(uiColor: ChatLayoutMetrics.accentColor))
+            VoiceAudioWaveform(levels: voiceInput.audioLevels)
         } else if case .failed = voiceInput.phase {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 15, weight: .semibold))
@@ -335,11 +342,7 @@ struct ChatInputBar: View {
                         .lineLimit(4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if case .listening = voiceInput.phase {
-                    Button(String(localized: "voice_input_finish")) { onVoiceFinish() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                }
+                // [S176] 叉在左、完成在右；完成改成与发送键同规格的 30×30 圆形勾号（无文字）。
                 Button {
                     onVoiceCancel()
                 } label: {
@@ -349,6 +352,17 @@ struct ChatInputBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(String(localized: "voice_input_cancel")))
+                if case .listening = voiceInput.phase {
+                    Button { onVoiceFinish() } label: {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Color(uiColor: ChatLayoutMetrics.accentColor))
+                            .frame(width: 30, height: 30)
+                            .background(Color(.secondarySystemBackground), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(String(localized: "voice_input_finish")))
+                }
             }
             if !voiceInput.transcript.isEmpty {
                 voiceStatusRow
@@ -481,6 +495,25 @@ struct ChatInputBar: View {
     }
 }
 
+
+/// [S176] 真实麦克风 RMS 驱动的波形条（最近 12 帧 × 50ms，约 0.6s 时间窗）。
+/// 不是静止 SF Symbol；电平来自 SpeechAudioTapSink 的 PCM 计算。
+private struct VoiceAudioWaveform: View {
+    let levels: [CGFloat]
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 2) {
+            ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
+                Capsule(style: .continuous)
+                    .fill(Color(uiColor: ChatLayoutMetrics.accentColor))
+                    .frame(width: 2.5, height: max(2.5, 2.5 + 15 * level))
+            }
+        }
+        .frame(width: 56, height: 18)
+        .animation(.linear(duration: 0.06), value: levels)
+        .accessibilityHidden(true)
+    }
+}
 
 // MARK: - 输入栏主按钮四态（S61 第一档7）
 

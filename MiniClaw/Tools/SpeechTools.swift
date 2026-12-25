@@ -133,8 +133,40 @@ extension AppleSpeechTool {
 /// 盒子传递（`append` 本身允许任意线程调用）。
 final class SpeechAudioTapSink: @unchecked Sendable {
     private let request: SFSpeechAudioBufferRecognitionRequest
-    init(_ request: SFSpeechAudioBufferRecognitionRequest) { self.request = request }
-    func append(_ buffer: AVAudioPCMBuffer) { request.append(buffer) }
+    /// 可选：真实音频电平（0...1）。S176 起语音面板的波形用它驱动；apple_speech 工具不传则不做事。
+    private let onLevel: (@Sendable (Float) -> Void)?
+
+    init(_ request: SFSpeechAudioBufferRecognitionRequest,
+         onLevel: (@Sendable (Float) -> Void)? = nil) {
+        self.request = request
+        self.onLevel = onLevel
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        request.append(buffer)
+        guard let onLevel else { return }
+        onLevel(Self.normalizedLevel(of: buffer))
+    }
+
+    /// 从真实 PCM buffer 算各声道最大 RMS，再按 dB 映射到 0...1（-55dB→0，0dB→1）。
+    private static func normalizedLevel(of buffer: AVAudioPCMBuffer) -> Float {
+        guard let channels = buffer.floatChannelData, buffer.frameLength > 0 else { return 0 }
+        let frames = Int(buffer.frameLength)
+        let count = max(1, min(Int(buffer.format.channelCount), 2))
+        var maxRms: Float = 0
+        for channel in 0..<count {
+            let samples = channels[channel]
+            var sum: Float = 0
+            for frame in 0..<frames {
+                let sample = samples[frame]
+                sum += sample * sample
+            }
+            let rms = (sum / Float(frames)).squareRoot()
+            if rms > maxRms { maxRms = rms }
+        }
+        let db = 20 * log10(Double(max(maxRms, 0.0001)))
+        return Float(max(0, min(1, (db + 55) / 55)))
+    }
 }
 
 enum SpeechAudioTap {

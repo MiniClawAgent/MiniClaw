@@ -147,6 +147,7 @@ struct ChatView: View {
                              onVoiceCancel: {
                                  AppLogger.shared.info("[Voice] tap cancel button", category: "Voice")
                                  voiceInput.cancel()
+                                 isInputFocused = false
                              })
                     // [S85] 提示不占高度：作为 ChatInputBar 的 overlay 画在栏下方，
                     // 不再放进外层 VStack（S80 曾因此把整个输入栏抬高约 16pt）。

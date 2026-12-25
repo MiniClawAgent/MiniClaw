@@ -21,6 +21,8 @@ final class VoiceDictationController: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var transcript: String = ""
     @Published private(set) var startedAt: Date?
+    /// [S176] 最近 12 个 50ms 采样的真实麦克风电平（0...1），驱动语音面板的声波条。
+    @Published private(set) var audioLevels: [CGFloat] = Array(repeating: 0, count: VoiceDictationController.audioLevelBarCount)
 
     var isActive: Bool { phase != .idle }
 
@@ -36,6 +38,9 @@ final class VoiceDictationController: ObservableObject {
     /// 异步权限请求期间用户可能取消/重新开始。用 generation 丢掉上一代回调，
     /// 防止旧 Task 回来时把新一代的 listening 会话当成自己的继续跑。
     private var generation = 0
+    private static let audioLevelBarCount = 12
+    private var audioLevelMeter: VoiceAudioLevelMeter?
+    private var audioLevelTask: Task<Void, Never>?
 
     // MARK: - 对外入口
 
@@ -49,6 +54,7 @@ final class VoiceDictationController: ObservableObject {
         transcript = ""
         startedAt = Date()
         finishWhenReady = false
+        resetAudioLevels()
         phase = .requestingPermission
         AppLogger.shared.info("[Voice] begin token=\(token)", category: "Voice")
         Task { @MainActor [weak self] in
@@ -87,6 +93,7 @@ final class VoiceDictationController: ObservableObject {
         phase = .idle
         transcript = ""
         startedAt = nil
+        resetAudioLevels()
     }
 
     // MARK: - 权限 / 启动
@@ -145,7 +152,9 @@ final class VoiceDictationController: ObservableObject {
         }
         // 不能在这里直接写闭包：写在 @MainActor 方法里的 tap 闭包会被 Swift 6 推断为
         // MainActor，而 Core Audio 在实时线程调用它，首个 buffer 到达即触发隔离断言。
-        let tapSink = SpeechAudioTapSink(request)
+        let meter = VoiceAudioLevelMeter()
+        audioLevelMeter = meter
+        let tapSink = SpeechAudioTapSink(request, onLevel: { level in meter.store(level) })
         input.installTap(onBus: 0, bufferSize: 1024, format: format,
                          block: SpeechAudioTap.block(for: tapSink))
         tapInstalled = true
@@ -164,6 +173,7 @@ final class VoiceDictationController: ObservableObject {
             }
             phase = .listening
             AppLogger.shared.info("[Voice] listening token=\(token)", category: "Voice")
+            startAudioLevelSampling(meter: meter)
             if finishWhenReady {
                 finishWhenReady = false
                 finish()
@@ -233,6 +243,7 @@ final class VoiceDictationController: ObservableObject {
         startedAt = nil
         finishWhenReady = false
         phase = .idle
+        resetAudioLevels()
         let callback = onFinal
         onFinal = nil
         callback?(text)
@@ -252,9 +263,35 @@ final class VoiceDictationController: ObservableObject {
         startedAt = nil
         finishWhenReady = false
         phase = .failed(message)
+        resetAudioLevels()
+    }
+
+    private func startAudioLevelSampling(meter: VoiceAudioLevelMeter) {
+        audioLevelTask?.cancel()
+        audioLevelTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard !Task.isCancelled, let self else { return }
+                guard self.phase == .listening else { return }
+                var next = self.audioLevels
+                if next.count != Self.audioLevelBarCount {
+                    next = Array(repeating: 0, count: Self.audioLevelBarCount)
+                }
+                next.removeFirst()
+                next.append(max(0, min(1, meter.current())))
+                self.audioLevels = next
+            }
+        }
+    }
+
+    private func resetAudioLevels() {
+        audioLevels = Array(repeating: 0, count: Self.audioLevelBarCount)
     }
 
     private func stopCapture() {
+        audioLevelTask?.cancel()
+        audioLevelTask = nil
+        audioLevelMeter = nil
         if tapInstalled, let engine = audioEngine {
             engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
@@ -262,6 +299,25 @@ final class VoiceDictationController: ObservableObject {
         audioEngine?.stop()
         audioEngine = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+/// Core Audio 线程写、主线程每 50ms 读的实时电平盒子。
+private final class VoiceAudioLevelMeter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest: CGFloat = 0
+
+    func store(_ level: Float) {
+        lock.lock()
+        latest = CGFloat(max(0, min(1, level)))
+        lock.unlock()
+    }
+
+    func current() -> CGFloat {
+        lock.lock()
+        let value = latest
+        lock.unlock()
+        return value
     }
 }
 
