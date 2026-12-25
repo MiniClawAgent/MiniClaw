@@ -37,6 +37,10 @@ final class VoiceDictationController: ObservableObject {
     private var onAudioFinal: ((URL) -> Void)?
     private var rawAudioURL: URL?
     private var audioRecorder: AVAudioRecorder?
+    // [S190] speechRecognitionModel 选了 API 模型时的云端转写状态；nil → 系统 Apple Speech。
+    private var apiRecognitionEndpoint: SpeechModelEndpoint?
+    private var apiRecognitionURL: URL?
+    private var apiRecognitionTask: Task<Void, Never>?
     private var tapInstalled = false
     /// 抬手直发模式：长按刚满 0.35s 就松手时，finish() 可能发生在权限/引擎尚未 ready 的
     /// requestingPermission 阶段。这里记下待结束请求，startListening 一进入 listening 就立刻 finish。
@@ -59,6 +63,8 @@ final class VoiceDictationController: ObservableObject {
         self.onFinal = onFinal
         self.onAudioFinal = nil
         self.rawAudioURL = nil
+        self.apiRecognitionEndpoint = SpeechModelRouting.endpoint(for: .speechRecognition)
+        self.apiRecognitionURL = nil
         transcript = ""
         startedAt = Date()
         finishWhenReady = false
@@ -80,6 +86,8 @@ final class VoiceDictationController: ObservableObject {
         self.onFinal = nil
         self.onAudioFinal = onFinal
         self.rawAudioURL = destinationURL
+        self.apiRecognitionEndpoint = nil
+        self.apiRecognitionURL = nil
         transcript = ""
         startedAt = Date()
         finishWhenReady = false
@@ -106,6 +114,10 @@ final class VoiceDictationController: ObservableObject {
             finishRawAudioRecording(token: generation)
             return
         }
+        if apiRecognitionURL != nil {
+            finishAPIRecognition(token: generation)
+            return
+        }
         stopCapture()
         recognitionRequest?.endAudio()
         scheduleFinalWatchdog()
@@ -121,6 +133,10 @@ final class VoiceDictationController: ObservableObject {
         recognitionTask?.cancel()
         recognitionTask = nil
         recognitionRequest = nil
+        apiRecognitionTask?.cancel()
+        apiRecognitionTask = nil
+        apiRecognitionEndpoint = nil
+        discardAPIRecognitionFile()
         onFinal = nil
         onAudioFinal = nil
         finishWhenReady = false
@@ -142,8 +158,8 @@ final class VoiceDictationController: ObservableObject {
             fail(String(localized: "speech_mic_denied"))
             return
         }
-        if rawAudioURL == nil {
-            // 原生音频模式不请求也不使用 Apple speech，只申请麦克风权限。
+        if rawAudioURL == nil && apiRecognitionEndpoint == nil {
+            // 原生音频与 API ASR 模式不请求也不使用 Apple speech，只申请麦克风权限。
             let speech = await permissions.requestPermission("speech")
             guard generation == token, phase == .requestingPermission else { return }
             AppLogger.shared.info("[Voice] speech permission=\(speech.rawValue) token=\(token)", category: "Voice")
@@ -159,6 +175,10 @@ final class VoiceDictationController: ObservableObject {
         guard generation == token, phase == .requestingPermission else { return }
         if let url = rawAudioURL {
             startRawAudioRecording(token: token, url: url)
+            return
+        }
+        if let endpoint = apiRecognitionEndpoint {
+            startAPIRecognition(token: token, endpoint: endpoint)
             return
         }
         guard let recognizer = SFSpeechRecognizer() ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
@@ -281,6 +301,10 @@ final class VoiceDictationController: ObservableObject {
         stopCapture()
         recognitionTask = nil
         recognitionRequest = nil
+        apiRecognitionTask?.cancel()
+        apiRecognitionTask = nil
+        apiRecognitionEndpoint = nil
+        discardAPIRecognitionFile()
         transcript = text
         startedAt = nil
         finishWhenReady = false
@@ -301,6 +325,10 @@ final class VoiceDictationController: ObservableObject {
         recognitionTask?.cancel()
         recognitionTask = nil
         recognitionRequest = nil
+        apiRecognitionTask?.cancel()
+        apiRecognitionTask = nil
+        apiRecognitionEndpoint = nil
+        discardAPIRecognitionFile()
         onFinal = nil
         onAudioFinal = nil
         discardRawAudioFile()
@@ -369,6 +397,84 @@ final class VoiceDictationController: ObservableObject {
         let callback = onAudioFinal
         onAudioFinal = nil
         callback?(url)
+    }
+
+    // MARK: - [S190] API 语音识别（speechRecognitionModel 非 .none）
+
+    private func startAPIRecognition(token: Int, endpoint: SpeechModelEndpoint) {
+        guard generation == token, phase == .requestingPermission else { return }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("miniclaw-asr-\(UUID().uuidString).wav")
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            let settings: [String: Any] = [
+                AVFormatIDKey: Int(kAudioFormatLinearPCM),
+                AVSampleRateKey: 16_000.0,
+                AVNumberOfChannelsKey: 1,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false
+            ]
+            let recorder = try AVAudioRecorder(url: url, settings: settings)
+            recorder.isMeteringEnabled = true
+            guard recorder.record() else {
+                try? FileManager.default.removeItem(at: url)
+                fail(String(localized: "speech_failed"))
+                return
+            }
+            audioRecorder = recorder
+            apiRecognitionURL = url
+            phase = .listening
+            AppLogger.shared.info("[Voice] api asr recording token=\(token) provider=\(endpoint.providerType.rawValue) model=\(endpoint.modelId)", category: "Voice")
+            startRawAudioLevelSampling(recorder)
+            if finishWhenReady {
+                finishWhenReady = false
+                finish()
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            fail(String(localized: "speech_failed") + error.localizedDescription)
+        }
+    }
+
+    private func finishAPIRecognition(token: Int) {
+        guard generation == token, let url = apiRecognitionURL,
+              let endpoint = apiRecognitionEndpoint else { return }
+        let duration = audioRecorder?.currentTime ?? 0
+        stopCapture()
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
+        guard duration > 0.05, size > 44 else {
+            discardAPIRecognitionFile()
+            fail(String(localized: "speech_no_speech"))
+            return
+        }
+        AppLogger.shared.info("[Voice] api asr request duration=\(String(format: "%.1f", duration)) size=\(size) token=\(token)", category: "Voice")
+        finalizeTask?.cancel()
+        finalizeTask = nil
+        phase = .finishing
+        apiRecognitionTask = Task { @MainActor [weak self] in
+            do {
+                let text = try await SpeechAPIClient.transcribe(fileURL: url, endpoint: endpoint)
+                guard let self, self.generation == token, self.phase == .finishing else { return }
+                self.apiRecognitionTask = nil
+                self.discardAPIRecognitionFile()
+                self.complete(with: text)
+            } catch {
+                guard let self, self.generation == token, self.phase == .finishing else { return }
+                self.apiRecognitionTask = nil
+                self.fail(String(localized: "speech_failed") + error.localizedDescription)
+            }
+        }
+    }
+
+    private func discardAPIRecognitionFile() {
+        if let url = apiRecognitionURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        apiRecognitionURL = nil
     }
 
     private func startRawAudioLevelSampling(_ recorder: AVAudioRecorder) {
@@ -474,5 +580,213 @@ enum VoiceTranscriptComposer {
 enum VoiceInputEntryPolicy {
     static func allowsLongPress(voiceInputEnabled: Bool, isInputExpanded: Bool, voiceIsActive: Bool) -> Bool {
         voiceInputEnabled && !isInputExpanded && !voiceIsActive
+    }
+}
+
+// MARK: - [S190] 语音识别 / 语音输出 API 适配
+
+/// 从模型槽位解析出的语音 API 端点（provider 决定走 DeepSeek tools 还是 OpenAI 标准音频端点）。
+struct SpeechModelEndpoint: Sendable {
+    let providerType: ProviderType
+    let baseURL: String
+    let apiKey: String
+    let modelId: String
+    let customHeaders: [String: String]
+    let azureEnabled: Bool
+
+    var usesDeepSeekToolsAPI: Bool {
+        providerType == .deepSeek || baseURL.lowercased().contains("deepseek.com")
+    }
+
+    func url(_ path: String) -> URL? {
+        URL(string: baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/" + path)
+    }
+}
+
+@MainActor
+enum SpeechModelRouting {
+    /// 语音识别/输出槽为 .none 时返回 nil → 调用方走系统 Apple Speech / AVSpeechSynthesizer。
+    static func endpoint(for purpose: ModelGroupPurpose) -> SpeechModelEndpoint? {
+        let session = SettingsStore.shared.settings.session
+        let selection: ModelSelection
+        switch purpose {
+        case .speechRecognition: selection = session.speechRecognitionModel
+        case .speechOutput: selection = session.speechOutputModel
+        default: return nil
+        }
+        guard !selection.isNone else { return nil }
+        guard let appState = AppState.shared,
+              let plan = appState.resolveModelRoutingPlan(for: purpose),
+              let route = plan.endpoints.first,
+              let provider = appState.providers.first(where: { $0.id == route.providerId }) else {
+            return nil
+        }
+        let raw = provider.customBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let configured = raw.isEmpty ? provider.providerType.defaultBaseURL : raw
+        var base = configured.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        if base.hasSuffix("/v1") { base.removeLast(3) }
+        while base.hasSuffix("/") { base.removeLast() }
+        guard !base.isEmpty else { return nil }
+        return SpeechModelEndpoint(providerType: provider.providerType,
+                                   baseURL: base,
+                                   apiKey: route.apiKey,
+                                   modelId: route.modelId,
+                                   customHeaders: provider.customHeaders,
+                                   azureEnabled: provider.azureEnabled)
+    }
+}
+
+enum SpeechAPIClientError: LocalizedError {
+    case invalidConfiguration
+    case invalidResponse
+    case http(status: Int, message: String)
+    case emptyText
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidConfiguration: return "语音服务未配置或供应商不支持"
+        case .invalidResponse: return "语音服务返回格式异常"
+        case .http(let status, let message): return "语音服务请求失败 HTTP \(status): \(message)"
+        case .emptyText: return "语音转写结果为空"
+        }
+    }
+}
+
+enum SpeechAPIClient {
+    private static func standardHeaders(for endpoint: SpeechModelEndpoint, request: inout URLRequest) {
+        request.setValue("Bearer \(endpoint.apiKey)", forHTTPHeaderField: "Authorization")
+        if endpoint.azureEnabled {
+            request.setValue(endpoint.apiKey, forHTTPHeaderField: "api-key")
+        }
+        for (key, value) in endpoint.customHeaders {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+    }
+
+    private static func errorText(from data: Data, status: Int) -> String {
+        if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let error = object["error"] as? [String: Any],
+               let message = error["message"] as? String { return message }
+            if let message = object["message"] as? String { return message }
+        }
+        let text = String(data: data, encoding: .utf8) ?? ""
+        return String(text.prefix(300))
+    }
+
+    static func transcriptionPath(for endpoint: SpeechModelEndpoint) -> String {
+        endpoint.usesDeepSeekToolsAPI ? "v1/tools/asr" : "v1/audio/transcriptions"
+    }
+
+    static func speechPath(for endpoint: SpeechModelEndpoint) -> String {
+        endpoint.usesDeepSeekToolsAPI ? "v1/tools/tts" : "v1/audio/speech"
+    }
+
+    /// 语音转文字：DeepSeek 用 /v1/tools/asr（multipart 只带 file）；
+    /// 其它 OpenAI 兼容供应商用 /v1/audio/transcriptions（额外带 model）。
+    static func transcribe(fileURL: URL, endpoint: SpeechModelEndpoint) async throws -> String {
+        let fileData = try Data(contentsOf: fileURL)
+        guard !fileData.isEmpty else { throw SpeechAPIClientError.emptyText }
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var body = Data()
+        func append(_ string: String) { body.append(Data(string.utf8)) }
+        append("--\(boundary)\r\n")
+        append("Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n")
+        append("Content-Type: audio/wav\r\n\r\n")
+        body.append(fileData)
+        append("\r\n")
+        if !endpoint.usesDeepSeekToolsAPI {
+            append("--\(boundary)\r\n")
+            append("Content-Disposition: form-data; name=\"model\"\r\n\r\n")
+            append(endpoint.modelId)
+            append("\r\n")
+            append("--\(boundary)\r\n")
+            append("Content-Disposition: form-data; name=\"response_format\"\r\n\r\njson\r\n")
+        }
+        append("--\(boundary)--\r\n")
+
+        let path = transcriptionPath(for: endpoint)
+        guard let url = endpoint.url(path) else { throw SpeechAPIClientError.invalidConfiguration }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 180
+        request.httpBody = body
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        standardHeaders(for: endpoint, request: &request)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw SpeechAPIClientError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            throw SpeechAPIClientError.http(status: http.statusCode, message: errorText(from: data, status: http.statusCode))
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let text = object["text"] as? String else {
+            throw SpeechAPIClientError.invalidResponse
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw SpeechAPIClientError.emptyText }
+        return trimmed
+    }
+
+    /// 文字转语音：DeepSeek 用 /v1/tools/tts（无 model 字段，voice_id=stella，wav）；
+    /// 其它 OpenAI 兼容供应商用 /v1/audio/speech（model/input/voice=alloy/response_format=wav）。
+    static func synthesize(text: String, endpoint: SpeechModelEndpoint) async throws -> Data {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw SpeechAPIClientError.emptyText }
+        let payload: [String: Any]
+        let path: String
+        path = speechPath(for: endpoint)
+        if endpoint.usesDeepSeekToolsAPI {
+            payload = ["text": trimmed, "voice_id": "stella", "format": "wav", "filter_markdown": true]
+        } else {
+            payload = ["model": endpoint.modelId, "input": trimmed,
+                       "voice": "alloy", "response_format": "wav"]
+        }
+        guard let url = endpoint.url(path) else { throw SpeechAPIClientError.invalidConfiguration }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 180
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        standardHeaders(for: endpoint, request: &request)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw SpeechAPIClientError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            throw SpeechAPIClientError.http(status: http.statusCode, message: errorText(from: data, status: http.statusCode))
+        }
+        guard !data.isEmpty else { throw SpeechAPIClientError.invalidResponse }
+        return data
+    }
+}
+
+/// [S190] 语音输出：speechOutputModel 为 .none 时走系统 AVSpeechSynthesizer；
+/// 选择了 API 模型时按 provider 适配 DeepSeek/OpenAI TTS 并播放返回的音频。
+@MainActor
+final class SpeechOutputService {
+    static let shared = SpeechOutputService()
+    private let synthesizer = AVSpeechSynthesizer()
+    private var audioPlayer: AVAudioPlayer?
+
+    private init() {}
+
+    func speak(text: String, language: String?, rate: Float) async throws {
+        if let endpoint = SpeechModelRouting.endpoint(for: .speechOutput) {
+            let data = try await SpeechAPIClient.synthesize(text: text, endpoint: endpoint)
+            audioPlayer?.stop()
+            let player = try AVAudioPlayer(data: data)
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
+            try? AVAudioSession.sharedInstance().setActive(true)
+            player.prepareToPlay()
+            audioPlayer = player
+            player.play()
+            AppLogger.shared.info("[Voice] tts api played bytes=\(data.count)", category: "Voice")
+        } else {
+            let utterance = AVSpeechUtterance(string: text)
+            if let language { utterance.voice = AVSpeechSynthesisVoice(language: language) }
+            utterance.rate = max(0.0, min(1.0, rate))
+            synthesizer.speak(utterance)
+            AppLogger.shared.info("[Voice] tts system chars=\(text.count)", category: "Voice")
+        }
     }
 }

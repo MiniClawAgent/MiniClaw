@@ -156,14 +156,10 @@ struct AppleSpeakTool: AgentTool {
         }
         let language = parameters["language"] as? String
         let rate = Float(parameters["rate"] as? Double ?? 0.5)
-        await MainActor.run {
-            let utterance = AVSpeechUtterance(string: text)
-            if let lang = language {
-                utterance.voice = AVSpeechSynthesisVoice(language: lang)
-            }
-            utterance.rate = max(0.0, min(1.0, rate))
-            AVSpeechSynthesizer().speak(utterance)
-        }
+        // [S190] 语音输出槽为 .none 时仍是系统 AVSpeechSynthesizer；
+        // 选到 API 模型时按 provider 适配 DeepSeek /v1/tools/tts 或 OpenAI /v1/audio/speech。
+        let speechOutput = await MainActor.run { SpeechOutputService.shared }
+        try await speechOutput.speak(text: text, language: language, rate: rate)
         return ToolResult(success: true, text: String(format: String(localized: "apple_speaking"), text.count))
     }
 }
