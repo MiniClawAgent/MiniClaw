@@ -120,7 +120,8 @@ struct ChatInputBar: View {
     /// 默认（旧）输入胶囊：附件缩略图 + 多行文本 + 发送键。
     private var legacyPill: some View {
         VStack(spacing: 8) {
-            if !attachments.isEmpty { attachmentRow }
+            voiceInputAudioRows
+            if !regularAttachments.isEmpty { attachmentRow }
             HStack(alignment: .center, spacing: 6) {
                 messageFieldArea
                 if !showsVoicePanel { sendButton }
@@ -165,7 +166,8 @@ struct ChatInputBar: View {
     /// TextField 保持同一结构身份，展开/收起只增减同级按钮，不会重建输入框丢焦点。
     private var experimentalPill: some View {
         VStack(spacing: 8) {
-            if !attachments.isEmpty { attachmentRow }
+            voiceInputAudioRows
+            if !regularAttachments.isEmpty { attachmentRow }
             HStack(alignment: .center, spacing: 6) {
                 messageFieldArea
                 if !isExpanded && !showsVoicePanel { sendButton }
@@ -417,10 +419,38 @@ struct ChatInputBar: View {
     }
 
     /// 附件在输入框内以正方形缩略图占位：图片只显图，文件显名称+格式，右上角删除。
+    private var regularAttachments: [InputAttachment] {
+        attachments.filter { !$0.isVoiceInput }
+    }
+
+    private var voiceInputAttachments: [InputAttachment] {
+        attachments.filter(\.isVoiceInput)
+    }
+
+    /// [S181] 原生语音属于「输入」，不属于附件：在输入框里用和发送后相同的语音条
+    /// （播放按钮 + 进度 + 时间），而不是平时的方形附件 chip。发送时仍走同一 attachments 数组。
+    @ViewBuilder
+    private var voiceInputAudioRows: some View {
+        if !voiceInputAttachments.isEmpty {
+            ChatVoiceAudioMessageView(
+                urls: voiceInputAttachments.map(\.url),
+                title: String(localized: "voice_message"),
+                bubbleColor: Color(.tertiarySystemFill),
+                onRemove: { url in
+                    if let attachment = voiceInputAttachments.first(where: { $0.url == url }) {
+                        VoiceAudioMessagePlayer.shared.stop()
+                        ChatAttachmentStore.remove(attachment)
+                        attachments.removeAll { $0.id == attachment.id }
+                    }
+                },
+                leadingInset: 0)
+        }
+    }
+
     private var attachmentRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: ChatLayoutMetrics.queueRowSpacing) {
-                ForEach(attachments) { attachment in
+                ForEach(regularAttachments) { attachment in
                     thumbnail(attachment)
                 }
             }

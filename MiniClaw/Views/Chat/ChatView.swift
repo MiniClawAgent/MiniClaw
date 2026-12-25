@@ -816,7 +816,8 @@ struct ChatView: View {
             id: UUID(),
             url: url,
             fileName: AttachmentRules.displayName(forStoredName: url.lastPathComponent),
-            kind: .audio
+            kind: .audio,
+            isVoiceInput: true
         )
         pendingAttachments.append(attachment)
         if sendImmediately, send(inputText) {

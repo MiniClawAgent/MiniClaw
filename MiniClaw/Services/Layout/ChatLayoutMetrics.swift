@@ -55,9 +55,11 @@ enum ChatLayoutMetrics {
     /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。
     static let queueRowHeight: CGFloat = 36
     static let queueRowSpacing: CGFloat = 6
-    /// [S180] 纯音频用户消息卡片：一行播放器高度 / 气泡最大宽。
-    static let voiceAudioRowHeight: CGFloat = 56
+    /// [S180] 纯音频用户消息卡片宽度。
     static let voiceAudioBubbleWidth: CGFloat = 260
+    /// [S181] 语音条行高与「单行用户文字气泡」一致：默认 16.5 字体排版高 28
+    /// （TextKit 实测）+ 上下 bubblePaddingV 20 = 48。不能另起一个 56 的高行。
+    static let voiceAudioRowHeight: CGFloat = 48
     /// 排队带最多平铺几行，超出滚动；带高与绘制都读它。
     static let queueMaxVisibleRows = 3
 

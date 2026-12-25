@@ -600,15 +600,20 @@ final class VoiceAudioMessagePlayer: ObservableObject {
 
 /// 纯音频用户消息在列表里的播放卡片（一个消息只发一个音频时即一张卡）。
 @MainActor
-private struct ChatVoiceAudioMessageView: View {
+struct ChatVoiceAudioMessageView: View {
     let urls: [URL]
     let title: String
     let bubbleColor: Color
+    /// 只有输入框里的待发送语音条传这个；会话里已发出的消息不显示删除。
+    var onRemove: ((URL) -> Void)? = nil
+    /// 会话消息与单行文字气泡同样右侧对齐留 60pt；输入框内没这个留白，用 0。
+    var leadingInset: CGFloat = ChatLayoutMetrics.bubbleLeadingSpacer
 
     var body: some View {
         VStack(spacing: ChatLayoutMetrics.queueRowSpacing) {
             ForEach(Array(urls.enumerated()), id: \.offset) { _, url in
-                ChatVoiceAudioMessageRow(url: url, title: title, bubbleColor: bubbleColor)
+                ChatVoiceAudioMessageRow(url: url, title: title, bubbleColor: bubbleColor,
+                                         onRemove: onRemove, leadingInset: leadingInset)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -620,6 +625,8 @@ private struct ChatVoiceAudioMessageRow: View {
     let url: URL
     let title: String
     let bubbleColor: Color
+    var onRemove: ((URL) -> Void)? = nil
+    var leadingInset: CGFloat = ChatLayoutMetrics.bubbleLeadingSpacer
 
     @ObservedObject private var player = VoiceAudioMessagePlayer.shared
 
@@ -636,7 +643,7 @@ private struct ChatVoiceAudioMessageRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Spacer(minLength: ChatLayoutMetrics.bubbleLeadingSpacer)
+            Spacer(minLength: leadingInset)
             Button { player.toggle(url: url) } label: {
                 HStack(spacing: 10) {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")
@@ -675,6 +682,16 @@ private struct ChatVoiceAudioMessageRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(title))
+            if let onRemove {
+                Button { onRemove(url) } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(String(localized: "voice_input_cancel")))
+            }
         }
     }
 

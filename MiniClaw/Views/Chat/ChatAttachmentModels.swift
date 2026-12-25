@@ -15,6 +15,9 @@ struct InputAttachment: Identifiable, Equatable {
     /// 若来自底部面板的「最近照片」，记录对应 PHAsset.localIdentifier；
     /// 用来在面板里显示已选勾、并在再次点击时反选而不是重复添加。
     var sourcePhotoAssetID: String? = nil
+    /// [S181] 原生语音输入：输入框里按「语音条」展示（属于输入，不是普通附件 tile）。
+    /// 发送时仍放进 attachments 通道，由 AttachmentRules 决定原生 input_audio 或附件降级。
+    var isVoiceInput: Bool = false
 
     /// 落盘后的会话相对路径（消息与发送管线唯一认这个格式）。
     var relativePath: String { "attachments/\(url.lastPathComponent)" }
