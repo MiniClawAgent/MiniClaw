@@ -329,19 +329,20 @@ struct ChatInputBar: View {
     }
 
     /// S169：识别文案放上排主位；「正在听…」等状态置下排。
+    /// [S177] 叉/勾固定在最下面一行的右侧（像文字输入的发送键一样锚在右下角），
+    /// 不再塞进转写那一行跟着多行文字上下跑。转写变长只向上长高；按钮位置不动。
     @ViewBuilder
     private var voicePanel: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if !voiceInput.transcript.isEmpty {
+                Text(voiceInput.transcript)
+                    .font(.body)
+                    .lineLimit(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack(alignment: .center, spacing: 8) {
-                if voiceInput.transcript.isEmpty {
-                    voiceStatusRow
-                    Spacer(minLength: 4)
-                } else {
-                    Text(voiceInput.transcript)
-                        .font(.body)
-                        .lineLimit(4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                voiceStatusRow
+                Spacer(minLength: 4)
                 // [S176] 叉在左、完成在右；完成改成与发送键同规格的 30×30 圆形勾号（无文字）。
                 Button {
                     onVoiceCancel()
@@ -363,9 +364,6 @@ struct ChatInputBar: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(String(localized: "voice_input_finish")))
                 }
-            }
-            if !voiceInput.transcript.isEmpty {
-                voiceStatusRow
             }
         }
         .padding(.vertical, 2)
