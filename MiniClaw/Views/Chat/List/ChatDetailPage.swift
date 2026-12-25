@@ -10,6 +10,7 @@ extension IndicatorBadge.Tone {
         case .running: return ChatLayoutMetrics.accentColor
         case .interrupted: return .systemOrange
         case .neutral: return .secondaryLabel
+        case .failure: return .systemRed
         }
     }
 }
@@ -19,11 +20,14 @@ extension IndicatorBadge.Tone {
 private enum LiveSheetPage: Identifiable {
     case thinking(id: UUID, text: String)
     case tool(ToolDetail)
+    /// [S203] 消息状态屏幕（已完成/暂停/失败等）→ 回复快照页。
+    case replyStatus(messageID: UUID, status: RowStatus)
 
     var id: UUID {
         switch self {
         case .thinking(let id, _): return id
         case .tool(let detail): return detail.id
+        case .replyStatus(let messageID, _): return messageID
         }
     }
 }
@@ -139,6 +143,49 @@ private struct ToolIndicatorSheetHeader: View {
     }
 }
 
+/// [S203] 结果框的唯一实现：工具结果、思考结果、错误详情与回复快照共用同一卡片格式。
+private struct ToolResultCard: View {
+    let title: String
+    let symbol: String
+    let content: String
+    let mono: Bool
+    let fontSize: CGFloat
+
+    init(title: String, symbol: String, content: String, mono: Bool = false, fontSize: CGFloat = 14) {
+        self.title = title
+        self.symbol = symbol
+        self.content = content
+        self.mono = mono
+        self.fontSize = fontSize
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Color(uiColor: .tertiarySystemFill))
+            Divider()
+            Text(content)
+                .font(mono ? .system(size: fontSize, design: .monospaced) : .system(size: fontSize))
+                .foregroundStyle(Color(uiColor: .label))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+        }
+        .background(Color(uiColor: .secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
+    }
+}
+
 // MARK: - Live Sheet 根视图
 
 struct ChatLiveSheetView: View {
@@ -163,6 +210,8 @@ struct ChatLiveSheetView: View {
             return [.thinking(id: id, text: text)]
         case .tools(let details):
             return details.map { .tool($0) }
+        case .replyStatus(let messageID, let status):
+            return [.replyStatus(messageID: messageID, status: status)]
         }
     }
 
@@ -325,6 +374,8 @@ struct ChatLiveSheetView: View {
                 ToolLivePageView(detail: detail, model: model, index: index,
                                  total: total, followTail: $followTail)
                     .id(detail.id)   // [S145] screenshot state per tool call, not per page slot
+            case .replyStatus(_, let status):
+                ReplyStatusLivePageView(status: status, index: index, total: total)
             }
         }
     }
@@ -385,32 +436,102 @@ struct ChatLiveSheetView: View {
 
     /// 思考内容与工具结果共用同一个「结果框」样式。
     private func thinkingResultCard(_ text: String) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "wand.and.stars").font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                Text(String(localized: "tool_detail_result"))
-                    .font(.system(size: 13, weight: .medium))
-            }
-            // [S163] 结果标题的图标+文字与其他板块一致靠左，并按正文 14pt 内容内距对齐。
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Color(uiColor: .tertiarySystemFill))
-            Divider()
-            Text(text)
-                .font(.system(size: 15))
-                .foregroundStyle(Color(uiColor: .label))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-        }
-        .background(Color(uiColor: .secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
+        ToolResultCard(title: String(localized: "tool_detail_result"),
+                       symbol: "wand.and.stars", content: text,
+                       mono: false, fontSize: 15)
     }
 
+}
+
+// MARK: - [S203] 消息状态快照（回复详情）
+
+private struct ReplyStatusLivePageView: View {
+    let status: RowStatus
+    let index: Int
+    let total: Int
+
+    private static let finishedDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale.current
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter
+    }()
+
+    private var stateTitle: String {
+        switch status.state {
+        case .responding: return String(localized: "replying")
+        case .paused: return String(localized: "paused")
+        case .completed: return String(localized: "completed")
+        case .stopped: return String(localized: "stopped")
+        case .interrupted: return String(localized: "interrupted")
+        case .error: return String(localized: "failed")
+        }
+    }
+
+    private var stateSymbol: String {
+        switch status.state {
+        case .responding: return "arrow.triangle.2.circlepath"
+        case .paused: return "pause.circle.fill"
+        case .completed: return "checkmark.circle.fill"
+        case .stopped: return "stop.circle.fill"
+        case .interrupted, .error: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var stateTone: IndicatorBadge.Tone {
+        switch status.state {
+        case .responding: return .running
+        case .paused, .stopped: return .interrupted
+        case .completed: return .success
+        case .interrupted, .error: return .failure
+        }
+    }
+
+    private func tokenText(_ value: Int?) -> String {
+        guard let value else { return "—" }
+        return NumberFormatter.localizedString(from: NSNumber(value: max(0, value)), number: .decimal)
+    }
+
+    private var snapshotText: String {
+        let usage = status.tokenUsage
+        let model = status.modelName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let modelValue = (model?.isEmpty == false ? model! : "—")
+        let timeValue = status.finishedAt.map { Self.finishedDateFormatter.string(from: $0) } ?? "—"
+        let hitRate = usage?.cacheHitRate.map { String(format: "%.1f%%", $0 * 100) } ?? "—"
+        return [
+            "\(String(localized: "reply_model_used")): \(modelValue)",
+            "\(String(localized: "reply_finished_at")): \(timeValue)",
+            "\(String(localized: "reply_token_total")): \(tokenText(usage?.total))",
+            "\(String(localized: "cache_hit_rate")): \(hitRate)",
+            "\(String(localized: "cache_reads")): \(tokenText(usage?.cachedRead))",
+            "\(String(localized: "reply_uncached_input")): \(tokenText(usage?.uncachedInput))",
+            "\(String(localized: "output")): \(tokenText(usage?.output))",
+        ].joined(separator: "\n")
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ToolIndicatorSheetHeader(symbol: stateSymbol,
+                                     title: stateTitle,
+                                     subtitle: String(localized: "reply_snapshot_title"),
+                                     tone: stateTone, index: index, total: total)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if case .error(let message, _) = status.state {
+                        ToolResultCard(title: String(localized: "reply_error_detail"),
+                                       symbol: "exclamationmark.triangle",
+                                       content: message.isEmpty ? "—" : message, mono: false)
+                    }
+                    ToolResultCard(title: String(localized: "reply_snapshot_title"),
+                                   symbol: "list.bullet.clipboard",
+                                   content: snapshotText, mono: false)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+        }
+    }
 }
 
 // MARK: - 工具 live 页面（按工具类型）
@@ -833,30 +954,8 @@ private struct ToolLivePageView: View {
 
     /// Minis 同款「结果」块：整宽标题栏（图标+结果）+ 分隔线 + 等宽文本。
     private func resultCard(_ body: String, mono: Bool = true, symbol: String = "doc.text") -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                Text(String(localized: "tool_detail_result"))
-                    .font(.system(size: 13, weight: .medium))
-            }
-            // [S163] 结果标题的图标+文字与其他板块一致靠左，并按正文 14pt 内容内距对齐。
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Color(uiColor: .tertiarySystemFill))
-            Divider()
-            Text(body)
-                .font(mono ? .system(size: 12, design: .monospaced) : .system(size: 14))
-                .foregroundStyle(Color(uiColor: .label))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-        }
-        .background(Color(uiColor: .secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .stroke(Color(uiColor: .separator).opacity(0.5), lineWidth: 0.5))
+        ToolResultCard(title: String(localized: "tool_detail_result"),
+                       symbol: symbol, content: body, mono: mono)
     }
 
     private func section(_ title: String, _ body: String, mono: Bool) -> some View {

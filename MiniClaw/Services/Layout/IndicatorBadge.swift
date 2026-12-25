@@ -4,6 +4,8 @@ import Foundation
 enum IndicatorContent: Equatable {
     case thinking(id: UUID, text: String)
     case tools([ToolDetail])
+    /// [S203] 点击消息状态指示器（完成/暂停/失败/停止/中断/回复中）打开的回复快照。
+    case replyStatus(messageID: UUID, status: RowStatus)
 }
 
 /// **所有指示器共用的唯一外观描述**：思考、工具、+N 都是同一个 badge。
@@ -14,6 +16,8 @@ struct IndicatorBadge: Equatable {
         case running
         case interrupted
         case neutral
+        /// [S203] 回复失败（红色；工具失败仍用 interrupted 橙色）。
+        case failure
     }
 
     /// 显示形态：思考是带文案/耗时的胶囊，工具与 +N 是纯图标圆球。

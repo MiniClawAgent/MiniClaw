@@ -39,6 +39,8 @@ extension AgentRunService {
         assistantMessage.session = session
         // 确保 createdAt 严格晚于用户消息，避免同毫秒导致 ForEach 排序错乱
         assistantMessage.createdAt = Date(timeIntervalSinceNow: 0.001)
+        // [S203] 回复快照的初始模型（终态/路由切换时会再更新实际模型）。
+        assistantMessage.replyModelName = session.modelName
         session.messages.append(assistantMessage)
 
         let (engine, runtime, toolRouter) = buildEngine(

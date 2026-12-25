@@ -75,6 +75,12 @@ enum DomainProjection {
         msg.previewText = m.previewText
         msg.taskElapsedSeconds = m.taskElapsedSeconds
         msg.outputSpeedTPS = m.outputSpeedTPS
+        msg.replyModelName = m.replyModelName
+        msg.replyFinishedAt = m.replyFinishedAt
+        if let json = m.replyUsageJSON, let data = json.data(using: .utf8),
+           let usage = try? JSONDecoder().decode(ReplyTokenUsage.self, from: data) {
+            msg.replyUsage = usage
+        }
         msg.toolCalls = m.blocks.filter { $0.kind == .toolCall }.compactMap { block in
             guard let json = block.payloadJSON?.data(using: .utf8) else { return nil }
             return try? JSONDecoder().decode(ToolCallEvent.self, from: json)

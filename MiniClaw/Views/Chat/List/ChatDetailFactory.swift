@@ -86,6 +86,13 @@ final class ChatLiveSheetModel: ObservableObject {
                     return
                 }
             }
+        case .replyStatus(let messageID, _):
+            // [S203] 状态快照随 message（session）变化更新：完成/停止/暂停/出错后重读到最新状态。
+            if let row = rows.first(where: { $0.id == "\(messageID.uuidString):status" }),
+               case .status(let latest) = row.kind {
+                let next = IndicatorContent.replyStatus(messageID: messageID, status: latest)
+                if next != content { content = next }
+            }
         case .tools(let details):
             // [S86] 找到当前这组所在 row 的整组工具，整组替换（同轮新工具出现时也会加进来）。
             var groupByID: [UUID: [ToolDetail]] = [:]

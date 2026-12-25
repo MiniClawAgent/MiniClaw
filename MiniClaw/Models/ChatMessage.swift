@@ -1,5 +1,29 @@
 import Foundation
 
+/// [S203] 本条回复（一个 assistant 气泡）的累计 token 用量快照。
+/// 来源：AgentLoopEngine 每次模型调用上报的 TokenUsageReport（经 onTokenUsage 累加）；
+/// input 含缓存读取部分，output 为模型输出；一次回复可能含多轮工具循环与子代理，全部累计。
+struct ReplyTokenUsage: Codable, Equatable {
+    var input: Int = 0
+    var output: Int = 0
+    var cachedRead: Int = 0
+    var cachedWrite: Int = 0
+
+    var total: Int { max(0, input) + max(0, output) }
+    var uncachedInput: Int { max(0, input - cachedRead) }
+    /// 缓存命中率 = 缓存读取 ÷ 总输入（含缓存）；输入为 0 时无意义，返回 nil。
+    var cacheHitRate: Double? {
+        input > 0 ? Double(cachedRead) / Double(input) : nil
+    }
+
+    mutating func add(_ report: TokenUsageReport) {
+        input += max(0, report.input)
+        output += max(0, report.output)
+        cachedRead += max(0, report.cachedRead)
+        cachedWrite += max(0, report.cachedWrite)
+    }
+}
+
 /// 会话消息。iOS16 适配(2026-08-12):由 SwiftData @Model 改为普通 Codable class,
 /// 持久化经 SessionManager 的 JSON 文件存储(Documents/MiniClaw-Sessions/<uuid>/session.json)。
 /// `session` 为内存反向引用(不参与编码),缓存属性不落盘。
@@ -34,6 +58,13 @@ final class ChatMessage: Identifiable, Codable {
     var errorText: String?
     /// 错误分类（network / auth / timeout / cancelledByUser …），只用于文案与图标分档。
     var errorKind: String?
+
+    /// [S203] 本条回复使用的模型名（终态快照，不随会话随后切换主模型而改变）。
+    var replyModelName: String?
+    /// [S203] 本条回复到达终态（完成/暂停/失败/停止/中断）的具体时间。
+    var replyFinishedAt: Date?
+    /// [S203] 本条回复本轮累计的 token 用量（含多轮工具循环与子代理调用）。
+    var replyUsage: ReplyTokenUsage?
 
     /// 用户是否主动中断了本条 智能体回复。可选类型兼容旧数据。
     var wasStopped: Bool?
@@ -164,7 +195,8 @@ final class ChatMessage: Identifiable, Codable {
     private enum CodingKeys: String, CodingKey {
         case id, roleRaw, content, createdAt, isStreaming, wasStopped, wasInterrupted,
              taskElapsedSeconds, outputSpeedTPS, toolCallName, toolCallResult, toolCallsData, attachmentsData,
-             reasoning, previewText, reasoningSegmentsData
+             reasoning, previewText, reasoningSegmentsData,
+             replyModelName, replyFinishedAt, replyUsage
     }
 
     init(from decoder: Decoder) throws {
@@ -185,6 +217,9 @@ final class ChatMessage: Identifiable, Codable {
         reasoning = try c.decodeIfPresent(String.self, forKey: .reasoning)
         previewText = try c.decodeIfPresent(String.self, forKey: .previewText)
         reasoningSegmentsData = try c.decodeIfPresent(Data.self, forKey: .reasoningSegmentsData)
+        replyModelName = try c.decodeIfPresent(String.self, forKey: .replyModelName)
+        replyFinishedAt = try c.decodeIfPresent(Date.self, forKey: .replyFinishedAt)
+        replyUsage = try c.decodeIfPresent(ReplyTokenUsage.self, forKey: .replyUsage)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -205,6 +240,9 @@ final class ChatMessage: Identifiable, Codable {
         try c.encodeIfPresent(reasoning, forKey: .reasoning)
         try c.encodeIfPresent(previewText, forKey: .previewText)
         try c.encodeIfPresent(reasoningSegmentsData, forKey: .reasoningSegmentsData)
+        try c.encodeIfPresent(replyModelName, forKey: .replyModelName)
+        try c.encodeIfPresent(replyFinishedAt, forKey: .replyFinishedAt)
+        try c.encodeIfPresent(replyUsage, forKey: .replyUsage)
     }
 }
 

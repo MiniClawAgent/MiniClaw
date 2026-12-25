@@ -289,17 +289,22 @@ final class AgentRunService {
                 uiHooks?.onContextUsage(snapshot)
             }
         }
-        engine.onTokenUsage = { report in
+        engine.onTokenUsage = { [assistantMessage] report in
             // [2026-11-21] 全局 + 会话级合并成一次写入：此前 record + recordSession 各 save 一次，
             // 每次用量把整个 settings.json 全量重写两遍（审计 D9）。
             TokenUsageTracker.recordCall(report, sessionID: session.id)
+            // [S203] 本条回复的 token 快照：按气泡累计全部模型调用（含多轮工具循环与子代理转发）。
+            var usage = assistantMessage.replyUsage ?? ReplyTokenUsage()
+            usage.add(report)
+            assistantMessage.replyUsage = usage
             // 上下文圆环占比由 engine.onContextUsage 单独驱动（与压缩判定同源），
             // 圆环已不再展示缓存数字，此处只做用量统计落盘。
         }
-        engine.onRouteChange = { [session, weak runtime] modelName in
+        engine.onRouteChange = { [session, assistantMessage, weak runtime] modelName in
             MainActor.assumeIsolated {
                 guard let runtime, runtime.streamingMessageID == responseMessageID else { return }
                 session.modelName = modelName
+                assistantMessage.replyModelName = modelName
             }
         }
         // 直接引用架构：挂载执行上下文（分配位置与顺序），落盘收集也在 runtime。
@@ -372,8 +377,11 @@ final class AgentRunService {
                 if !toolEvents.isEmpty {
                     assistantMessage.toolCalls = toolEvents
                 }
+                let finishedAt = Date()
+                assistantMessage.replyModelName = session.modelName
+                assistantMessage.replyFinishedAt = finishedAt
                 ConversationRuntimeStore.shared.set(session, to: .completed, reason: "run.complete")
-                session.updatedAt = Date()
+                session.updatedAt = finishedAt
                 // [四开关合并] isResponding/isPaused 由状态漏斗投影，不再单独写。
                 // 终态清除消息级暂停标志：曾被暂停、续跑完成的回复不再残留「已暂停」横幅
                 // （该标志由 onPaused 落盘，终态不清除会在 runtime 销毁后经持久化值复活横幅）。
@@ -467,8 +475,11 @@ final class AgentRunService {
                 if !toolEvents.isEmpty {
                     assistantMessage.toolCalls = toolEvents
                 }
+                let finishedAt = Date()
+                assistantMessage.replyModelName = session.modelName
+                assistantMessage.replyFinishedAt = finishedAt
                 ConversationRuntimeStore.shared.set(session, to: .error, reason: "run.error")
-                session.updatedAt = Date()
+                session.updatedAt = finishedAt
                 // [四开关合并] 同上：状态已由漏斗写入并投影。
                 // 终态清除消息级暂停标志：否则曾被暂停的回复在完成后横幅复活
                 // （MiniClawChatBridge 在 runtime 销毁后回落读持久化的 message.isPaused）。
@@ -520,8 +531,11 @@ final class AgentRunService {
                 runtime?.retryState = nil
                 // 2026-08-12 治本:暂停如实写 status(.paused),首页行(@ObservedObject 订阅)
                 // 立即停止转圈,不再依赖 reload 时序;@Published statusRaw 自动驱动刷新。
+                let pausedAt = Date()
+                assistantMessage.replyModelName = session.modelName
+                assistantMessage.replyFinishedAt = pausedAt
                 ConversationRuntimeStore.shared.set(session, to: .paused, reason: "run.pause")
-                session.updatedAt = Date()
+                session.updatedAt = pausedAt
                 // 暂停落盘必须同步完成——异步写会被"暂停后立刻退出 App"丢掉,
                 // 导致重启后只剩用户消息(2026-08-12 治本,同步变体与 AgentTaskStore 一致)。
                 // [2026-11-21] 改成「只同步写这条气泡 + 会话状态」：语义不变，但不再在主线程
@@ -591,8 +605,11 @@ final class AgentRunService {
                     assistantMessage.toolCalls = toolEvents
                 }
                 // [四开关合并] 直接写 status 会绕过漏斗（审计看不见），改走漏斗。
+                let finishedAt = Date()
+                assistantMessage.replyModelName = session.modelName
+                assistantMessage.replyFinishedAt = finishedAt
                 ConversationRuntimeStore.shared.set(session, to: .error, reason: "run.interrupt")
-                session.updatedAt = Date()
+                session.updatedAt = finishedAt
                 // 终态清除消息级暂停标志（同 onComplete/onError，防横幅经持久化脏值复活）。
                 assistantMessage.setPhase(.finished)
                 AppState.shared?.chatRuntimes[sessionID] = nil
@@ -808,6 +825,8 @@ extension AgentRunService {
             msg.content = runtime.streamingContent
             msg.wasStopped = true
             msg.setPhase(.finished)
+            msg.replyModelName = session.modelName
+            msg.replyFinishedAt = stoppedAt
             msg.reasoningSegments = runtime.streamingReasoningSegments
             if !runtime.streamingReasoningSegments.isEmpty {
                 msg.reasoning = runtime.streamingReasoningSegments.map { $0.text }.joined(separator: "\n\n")

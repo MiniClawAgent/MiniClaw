@@ -72,6 +72,23 @@ struct RowStatus: Equatable {
     let state: State
     let elapsed: Double?
     let speed: Double?
+    /// [S203] 回复快照：本条回复实际使用的模型名。
+    let modelName: String?
+    /// [S203] 本条回复终态时间（完成/暂停/失败/停止/中断）；旧消息可能为 nil。
+    let finishedAt: Date?
+    /// [S203] 本条回复本轮累计 token 用量；旧消息可能为 nil。
+    let tokenUsage: ReplyTokenUsage?
+
+    init(state: State, elapsed: Double?, speed: Double?,
+         modelName: String? = nil, finishedAt: Date? = nil,
+         tokenUsage: ReplyTokenUsage? = nil) {
+        self.state = state
+        self.elapsed = elapsed
+        self.speed = speed
+        self.modelName = modelName
+        self.finishedAt = finishedAt
+        self.tokenUsage = tokenUsage
+    }
 }
 
 /// 行的种类。携带绘图所需的最小信息，不含任何布局/高度状态。
@@ -190,7 +207,10 @@ struct RowSource: Equatable {
             state = .completed
         }
         return RowStatus(state: state, elapsed: message.taskElapsedSeconds,
-                         speed: message.outputSpeedTPS)
+                         speed: message.outputSpeedTPS,
+                         modelName: message.replyModelName,
+                         finishedAt: message.replyFinishedAt,
+                         tokenUsage: message.replyUsage)
     }
 }
 

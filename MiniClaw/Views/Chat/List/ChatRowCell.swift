@@ -196,6 +196,10 @@ private final class ChatRowCanvas: UIView {
         for (rect, content, anchorToolID) in badgeRects where rect.contains(point) {
             return .badge(content, anchorToolID)
         }
+        // [S203] 状态行没有 badge 图块，但整行可点开「回复快照」卡；命中用当前 layout 后的整行 bounds。
+        if let row, case .status(let status) = row.kind, bounds.contains(point) {
+            return .badge(.replyStatus(messageID: row.messageID, status: status), nil)
+        }
         return nil
     }
 
