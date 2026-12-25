@@ -132,37 +132,32 @@ enum ModelSelection: Codable, Equatable, Hashable {
 /// API 模型同样可选；它们永不写进 providers.json / iCloud。
 enum SystemSpeechCatalog {
     static let providerId = UUID(uuidString: "A1B2C3D4-E5F6-47A8-9B0C-0D1E2F3A4B5C")!
-    static let asrModelId = "system-asr"
-    static let ttsModelId = "system-tts"
+    /// [S196] 一个系统语音模型同时承载「语音识别 + 语音合成」两个能力；
+    /// 旧 S193 的两个模型 id 只用于迁移（见 isLegacySystemSelection）。
+    static let voiceModelId = "system-voice"
+    static let legacyASRModelId = "system-asr"
+    static let legacyTTSModelId = "system-tts"
 
-    private static let asrConfigId = UUID(uuidString: "B1B2C3D4-E5F6-47A8-9B0C-0D1E2F3A4B5C")!
-    private static let ttsConfigId = UUID(uuidString: "C1B2C3D4-E5F6-47A8-9B0C-0D1E2F3A4B5C")!
+    private static let voiceConfigId = UUID(uuidString: "B1B2C3D4-E5F6-47A8-9B0C-0D1E2F3A4B5C")!
 
-    static let asrModel: ModelConfig = {
+    /// 模态位不是它的能力表达（输入输出文本/音频都关闭）；语音识别/合成能力由
+    /// ModelSlotFilter 的 systemVoice 特判提供，这样同一个模型可同时通过两个槽。
+    static let voiceModel: ModelConfig = {
         var m = ModelConfig()
-        m.id = asrConfigId
-        m.modelId = asrModelId
-        m.displayName = String(localized: "system_speech_recognition")
+        m.id = voiceConfigId
+        m.modelId = voiceModelId
+        m.displayName = String(localized: "system_speech")
         m.inputText = false
-        m.inputAudio = true
-        m.outputText = true
-        m.outputAudio = false
-        return m
-    }()
-
-    static let ttsModel: ModelConfig = {
-        var m = ModelConfig()
-        m.id = ttsConfigId
-        m.modelId = ttsModelId
-        m.displayName = String(localized: "system_speech_output")
-        m.inputText = true
-        m.inputAudio = false
         m.outputText = false
-        m.outputAudio = true
+        m.inputImage = false
+        m.outputImage = false
+        m.inputAudio = false
+        m.outputAudio = false
+        m.inputVideo = false
         return m
     }()
 
-    static let models: [ModelConfig] = [asrModel, ttsModel]
+    static let models: [ModelConfig] = [voiceModel]
 
     static let provider: LLMProvider = {
         var p = LLMProvider()
@@ -175,19 +170,28 @@ enum SystemSpeechCatalog {
         return p
     }()
 
-    static let recognitionSelection = ModelSelection.model(compositeKey: "\(providerId.uuidString)/\(asrModelId)")
-    static let synthesisSelection = ModelSelection.model(compositeKey: "\(providerId.uuidString)/\(ttsModelId)")
+    static let voiceSelection = ModelSelection.model(compositeKey: "\(providerId.uuidString)/\(voiceModelId)")
+    static let recognitionSelection = voiceSelection
+    static let synthesisSelection = voiceSelection
 
-    static func model(forId modelId: String) -> ModelConfig? {
-        models.first(where: { $0.modelId == modelId })
+    static func isSystemVoice(_ model: ModelConfig) -> Bool {
+        model.modelId == voiceModelId
+    }
+
+    /// 兼容 S193 旧值：旧 system-asr/system-tts 仍视为系统语音（待 normalize 迁到 voiceSelection）。
+    static func isLegacySystemSelection(_ selection: ModelSelection) -> Bool {
+        guard case .model(let key) = selection,
+              let id = key.split(separator: "/", maxSplits: 1).last else { return false }
+        return id == legacyASRModelId || id == legacyTTSModelId
     }
 
     static func resolve(_ compositeKey: String) -> (provider: LLMProvider, model: ModelConfig)? {
         let parts = compositeKey.split(separator: "/", maxSplits: 1)
         guard parts.count == 2,
-              let pid = UUID(uuidString: String(parts[0])), pid == providerId,
-              let model = model(forId: String(parts[1])) else { return nil }
-        return (provider, model)
+              let pid = UUID(uuidString: String(parts[0])), pid == providerId else { return nil }
+        let modelId = String(parts[1])
+        guard modelId == voiceModelId || modelId == legacyASRModelId || modelId == legacyTTSModelId else { return nil }
+        return (provider, voiceModel)
     }
 
     static func isSystemSelection(_ selection: ModelSelection) -> Bool {

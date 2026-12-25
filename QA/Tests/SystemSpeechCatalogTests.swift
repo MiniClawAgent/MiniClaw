@@ -1,35 +1,39 @@
 import XCTest
 @testable import MiniClaw
 
-/// [S193] 借 Minis 的虚拟 SystemVoiceProvider 做法：系统 ASR/TTS 是模型管理里
-/// 与 API 模型同级的可选虚拟模型，而不是特殊的“无”。
+/// [S193/S196] 借 Minis 的虚拟 SystemVoiceProvider 做法：系统语音是模型管理里
+/// 与 API 模型同级的可选虚拟模型；S196 合并为一个模型，同时具备识别与合成两个能力。
 final class SystemSpeechCatalogTests: XCTestCase {
-    func testDefaultSpeechSlotsSelectSystemVirtualModels() {
+    func testDefaultSpeechSlotsSelectSameSystemVoiceModel() {
         let settings = SessionSettings()
-        XCTAssertEqual(settings.speechRecognitionModel, SystemSpeechCatalog.recognitionSelection)
-        XCTAssertEqual(settings.speechOutputModel, SystemSpeechCatalog.synthesisSelection)
+        XCTAssertEqual(settings.speechRecognitionModel, SystemSpeechCatalog.voiceSelection)
+        XCTAssertEqual(settings.speechOutputModel, SystemSpeechCatalog.voiceSelection)
         XCTAssertTrue(SystemSpeechCatalog.isSystemSelection(settings.speechRecognitionModel))
         XCTAssertTrue(SystemSpeechCatalog.isSystemSelection(settings.speechOutputModel))
         XCTAssertFalse(settings.speechRecognitionModel.isNone)
     }
 
-    func testSystemVirtualModelsPassOnlyTheirOwnSpeechFilter() {
-        XCTAssertTrue(ModelSlotFilter.speechRecognition.accepts(SystemSpeechCatalog.asrModel))
-        XCTAssertFalse(ModelSlotFilter.chat.accepts(SystemSpeechCatalog.asrModel))
-        XCTAssertFalse(ModelSlotFilter.speechOutput.accepts(SystemSpeechCatalog.asrModel))
-        XCTAssertFalse(ModelSlotFilter.realtimeVoice.accepts(SystemSpeechCatalog.asrModel))
+    func testSystemVoiceModelPassesBothSpeechFiltersButNotOthers() {
+        let model = SystemSpeechCatalog.voiceModel
+        XCTAssertTrue(ModelSlotFilter.speechRecognition.accepts(model))
+        XCTAssertTrue(ModelSlotFilter.speechOutput.accepts(model))
+        XCTAssertFalse(ModelSlotFilter.chat.accepts(model))
+        XCTAssertFalse(ModelSlotFilter.realtimeVoice.accepts(model))
 
-        XCTAssertTrue(ModelSlotFilter.speechOutput.accepts(SystemSpeechCatalog.ttsModel))
-        XCTAssertFalse(ModelSlotFilter.chat.accepts(SystemSpeechCatalog.ttsModel))
-        XCTAssertFalse(ModelSlotFilter.speechRecognition.accepts(SystemSpeechCatalog.ttsModel))
-        XCTAssertFalse(ModelSlotFilter.realtimeVoice.accepts(SystemSpeechCatalog.ttsModel))
+        let badges = ModelCapabilitySummary.badges(for: model)
+        XCTAssertEqual(badges.map(\.kind), [.speechRecognition, .speechSynthesis])
+        XCTAssertEqual(badges.map(\.level), [.both, .both])
     }
 
-    func testSystemVirtualModelsResolveCompositeKeysWithoutPersistedProvider() {
-        let asrKey = "\(SystemSpeechCatalog.providerId.uuidString)/\(SystemSpeechCatalog.asrModelId)"
-        let ttsKey = "\(SystemSpeechCatalog.providerId.uuidString)/\(SystemSpeechCatalog.ttsModelId)"
-        XCTAssertEqual(resolveCompositeKey(asrKey, in: [])?.model.modelId, SystemSpeechCatalog.asrModelId)
-        XCTAssertEqual(resolveCompositeKey(ttsKey, in: [])?.model.modelId, SystemSpeechCatalog.ttsModelId)
-        XCTAssertNil(resolveCompositeKey("00000000-0000-0000-0000-000000000000/nope", in: []))
+    func testSystemVoiceResolvesVoiceAndLegacyCompositeKeysWithoutPersistedProvider() {
+        let voiceKey = "\(SystemSpeechCatalog.providerId.uuidString)/\(SystemSpeechCatalog.voiceModelId)"
+        let oldASRKey = "\(SystemSpeechCatalog.providerId.uuidString)/\(SystemSpeechCatalog.legacyASRModelId)"
+        let oldTTSKey = "\(SystemSpeechCatalog.providerId.uuidString)/\(SystemSpeechCatalog.legacyTTSModelId)"
+        XCTAssertEqual(resolveCompositeKey(voiceKey, in: [])?.model.modelId, SystemSpeechCatalog.voiceModelId)
+        XCTAssertEqual(resolveCompositeKey(oldASRKey, in: [])?.model.modelId, SystemSpeechCatalog.voiceModelId)
+        XCTAssertEqual(resolveCompositeKey(oldTTSKey, in: [])?.model.modelId, SystemSpeechCatalog.voiceModelId)
+        XCTAssertTrue(SystemSpeechCatalog.isLegacySystemSelection(.model(compositeKey: oldASRKey)))
+        XCTAssertTrue(SystemSpeechCatalog.isLegacySystemSelection(.model(compositeKey: oldTTSKey)))
+        XCTAssertFalse(SystemSpeechCatalog.isLegacySystemSelection(SystemSpeechCatalog.voiceSelection))
     }
 }

@@ -22,11 +22,14 @@ enum ModelSlotFilter {
         case .chat:
             return model.inputText && model.outputText
         case .speechRecognition:
+            if SystemSpeechCatalog.isSystemVoice(model) { return true }
             // ASR 是纯 audio→text：不能同时接受文字输入，否则就是普通音频对话模型。
             return model.inputAudio && model.outputText && !model.inputText
         case .speechOutput:
+            if SystemSpeechCatalog.isSystemVoice(model) { return true }
             return model.inputText && model.outputAudio
         case .realtimeVoice:
+            if SystemSpeechCatalog.isSystemVoice(model) { return false }
             return model.inputAudio && model.outputAudio
         }
     }
@@ -38,7 +41,7 @@ enum ModelCapabilityKind: CaseIterable {
 
     var symbol: String {
         switch self {
-        case .text: return "textformat"
+        case .text: return "t.square"
         case .image: return "photo"
         case .audio: return "waveform"
         case .video: return "video"
@@ -90,18 +93,23 @@ enum ModelCapabilitySummary {
 /// [S195] 模型卡副标题：一行能力图标。支持双向→绿，仅输入或仅输出→黄，不支持→不显示。
 struct ModelCapabilityIconRow: View {
     let model: ModelConfig
+    private static let iconSide: CGFloat = 14
+    private static let iconSpacing: CGFloat = 5
 
     var body: some View {
         let badges = ModelCapabilitySummary.badges(for: model)
         if !badges.isEmpty {
-            HStack(spacing: 4) {
+            HStack(spacing: Self.iconSpacing) {
                 ForEach(Array(badges.enumerated()), id: \.offset) { _, badge in
+                    // [S196] 统一 14×14 槽位 + resizable/scaledToFit：不拉伸变形，
+                    // 所有 SF 图标的占位和间距一致。
                     Image(systemName: badge.kind.symbol)
-                        .font(.system(size: 12, weight: .semibold))
+                        .resizable()
+                        .scaledToFit()
                         .foregroundStyle(badge.level == .both
                                          ? Color(uiColor: .systemGreen)
                                          : Color(uiColor: .systemYellow))
-                        .frame(width: 15, height: 15)
+                        .frame(width: Self.iconSide, height: Self.iconSide)
                 }
             }
             .accessibilityHidden(true)
@@ -569,11 +577,13 @@ struct GroupsSettingsView: View {
 
         // [S193] S189 之前语音识别/输出用 .none 代表系统；现在系统是显式虚拟模型，
         // 老值一次性迁移到 SystemSpeechCatalog（之后这两个槽不再有“无”选项）。
-        if sessionSettings.speechRecognitionModel.isNone {
-            sessionSettings.speechRecognitionModel = SystemSpeechCatalog.recognitionSelection
+        if sessionSettings.speechRecognitionModel.isNone
+            || SystemSpeechCatalog.isLegacySystemSelection(sessionSettings.speechRecognitionModel) {
+            sessionSettings.speechRecognitionModel = SystemSpeechCatalog.voiceSelection
         }
-        if sessionSettings.speechOutputModel.isNone {
-            sessionSettings.speechOutputModel = SystemSpeechCatalog.synthesisSelection
+        if sessionSettings.speechOutputModel.isNone
+            || SystemSpeechCatalog.isLegacySystemSelection(sessionSettings.speechOutputModel) {
+            sessionSettings.speechOutputModel = SystemSpeechCatalog.voiceSelection
         }
 
         // S170：语音槽能力过滤收紧后，旧设置里选的纯文本模型/混合模型组不再允许保留。
