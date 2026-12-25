@@ -16,9 +16,9 @@ struct IndicatorBadge: Equatable {
         case neutral
     }
 
-    /// 显示形态：思考是带文案/字数的胶囊，工具与 +N 是纯图标圆球。
+    /// 显示形态：思考是带文案/耗时的胶囊，工具与 +N 是纯图标圆球。
     enum Layout: Equatable {
-        case capsule(count: Int)
+        case capsule(durationText: String?)
         case circle
         case overflow(count: Int)
     }
@@ -38,11 +38,12 @@ struct IndicatorBadge: Equatable {
 enum IndicatorPresentation {
     static func badge(for indicator: Indicator, groupTools: [ToolDetail] = []) -> IndicatorBadge {
         switch indicator {
-        case .thinking(_, let id, let text):
+        case .thinking(_, let id, let text, let startedAt, let endedAt):
             return IndicatorBadge(symbol: "wand.and.stars",
                                   label: String(localized: "deep_thinking"),
                                   tone: .success,
-                                  layout: .capsule(count: text.count),
+                                  layout: .capsule(durationText: ThinkingDurationFormatter.text(
+                                      startedAt: startedAt, endedAt: endedAt)),
                                   content: .thinking(id: id, text: text),
                                   anchorToolID: nil)
         case .tool(let detail):
@@ -79,5 +80,21 @@ enum IndicatorPresentation {
         if name.contains("write") || name.contains("edit") { return "square.and.pencil" }
         if name.contains("read") || name.contains("document") { return "doc.text" }
         return "wrench.and.screwdriver"
+    }
+}
+
+
+/// [S188] 思考指示器的耗时文案：不到 1 分钟只显示秒（1s），否则 m分+s秒（1m30s）。
+enum ThinkingDurationFormatter {
+    static func text(startedAt: Date?, endedAt: Date?) -> String? {
+        guard let startedAt, let endedAt else { return nil }
+        return string(endedAt.timeIntervalSince(startedAt))
+    }
+
+    static func string(_ seconds: TimeInterval) -> String {
+        guard seconds.isFinite else { return "" }
+        let total = max(0, Int(seconds.rounded(.down)))
+        if total < 60 { return "\(total)s" }
+        return "\(total / 60)m\(total % 60)s"
     }
 }

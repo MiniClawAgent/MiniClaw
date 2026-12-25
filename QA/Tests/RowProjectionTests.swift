@@ -43,9 +43,9 @@ final class RowProjectionTests: XCTestCase {
 
         XCTAssertEqual(rows.map(\.kind), [
             .header(name: "Assistant"),
-            .indicators([.thinking(index: 1, id: r1.id, text: r1.text), .tool(t1.detail)]),
+            .indicators([.thinking(index: 1, id: r1.id, text: r1.text, startedAt: r1.startedAt, endedAt: r1.endedAt), .tool(t1.detail)]),
             .assistantText,
-            .indicators([.thinking(index: 2, id: r2.id, text: r2.text), .tool(t2.detail)]),
+            .indicators([.thinking(index: 2, id: r2.id, text: r2.text, startedAt: r2.startedAt, endedAt: r2.endedAt), .tool(t2.detail)]),
             .assistantText,
             .status(RowStatus(state: .completed, elapsed: 1, speed: 2)),
         ])
@@ -91,8 +91,8 @@ final class RowProjectionTests: XCTestCase {
         XCTAssertEqual(rows.count, 3)
         XCTAssertEqual(rows.map(\.kind), [
             .header(name: "Assistant"),
-            .indicators([.thinking(index: 1, id: r1.id, text: r1.text)]),
-            .indicators([.thinking(index: 2, id: r2.id, text: r2.text)]),
+            .indicators([.thinking(index: 1, id: r1.id, text: r1.text, startedAt: r1.startedAt, endedAt: r1.endedAt)]),
+            .indicators([.thinking(index: 2, id: r2.id, text: r2.text, startedAt: r2.startedAt, endedAt: r2.endedAt)]),
         ])
         XCTAssertFalse(rows.contains { if case .assistantText = $0.kind { return true }; return false })
     }

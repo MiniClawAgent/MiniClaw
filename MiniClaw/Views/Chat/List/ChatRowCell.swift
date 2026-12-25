@@ -361,9 +361,30 @@ private final class ChatRowCanvas: UIView {
 
     private func badgeWidth(_ badge: IndicatorBadge) -> CGFloat {
         switch badge.layout {
-        case .capsule: return ChatLayoutMetrics.indicatorCapsuleWidth
+        case .capsule(let durationText): return capsuleWidth(label: badge.label, durationText: durationText)
         case .circle, .overflow: return ChatLayoutMetrics.indicatorSize
         }
+    }
+
+    private func indicatorLabelFont() -> UIFont { .systemFont(ofSize: 13, weight: .semibold) }
+    private func indicatorTimeFont() -> UIFont {
+        .monospacedDigitSystemFont(ofSize: ChatLayoutMetrics.indicatorTimeSize, weight: .regular)
+    }
+    private func indicatorLabelSize(_ label: String) -> CGSize {
+        (label as NSString).size(withAttributes: [.font: indicatorLabelFont()])
+    }
+    private func indicatorTimeSize(_ text: String) -> CGSize {
+        (text as NSString).size(withAttributes: [.font: indicatorTimeFont()])
+    }
+
+    /// [S188] 胶囊按内容收缩（最大 150pt）：图标 + 深度思考 + 紧贴其后的耗时。
+    /// 文字/耗时分别用实测行高在 36pt 胶囊里垂直居中，不再固定 16pt rect 顶对齐。
+    private func capsuleWidth(label: String, durationText: String?) -> CGFloat {
+        let labelSize = indicatorLabelSize(label)
+        let timeSize = durationText.map(indicatorTimeSize) ?? .zero
+        let timePart = durationText == nil ? 0 : 4 + timeSize.width
+        let content = 8 + ChatLayoutMetrics.indicatorSymbolBox + 4 + labelSize.width + timePart + 10
+        return min(ChatLayoutMetrics.indicatorCapsuleWidth, ceil(content))
     }
 
     /// 本轮全部指示器统一经 IndicatorPresentation 转成同一种 badge，再逐个用 drawBadge 画。
@@ -412,19 +433,28 @@ private final class ChatRowCanvas: UIView {
             }
         }
         switch badge.layout {
-        case .capsule(let count):
+        case .capsule(let durationText):
             let labelX = x + 8 + symbolBox + 4
+            let labelSize = indicatorLabelSize(badge.label)
+            let labelRect = CGRect(x: labelX,
+                                   y: (size - labelSize.height) / 2,
+                                   width: ceil(labelSize.width),
+                                   height: ceil(labelSize.height))
             (badge.label as NSString).draw(
-                in: CGRect(x: labelX, y: (size - 16) / 2, width: 62, height: 16),
-                withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold),
-                                 .foregroundColor: UIColor.label])
-            let countText = "\(count)字" as NSString
-            countText.draw(in: CGRect(x: frame.maxX - 52, y: (size - 16) / 2, width: 44, height: 16),
-                           withAttributes: [.font: UIFont.monospacedSystemFont(
-                                                ofSize: ChatLayoutMetrics.indicatorCountSize,
-                                                weight: .regular),
-                                            .foregroundColor: UIColor.tertiaryLabel,
-                                            .paragraphStyle: truncatingParagraph(alignment: .right)])
+                in: labelRect,
+                withAttributes: [.font: indicatorLabelFont(), .foregroundColor: UIColor.label])
+            if let durationText, !durationText.isEmpty {
+                let timeSize = indicatorTimeSize(durationText)
+                let timeX = labelX + labelSize.width + 4
+                let timeRect = CGRect(x: timeX,
+                                      y: (size - timeSize.height) / 2,
+                                      width: ceil(timeSize.width),
+                                      height: ceil(timeSize.height))
+                (durationText as NSString).draw(
+                    in: timeRect,
+                    withAttributes: [.font: indicatorTimeFont(),
+                                     .foregroundColor: UIColor.tertiaryLabel])
+            }
         case .overflow(let count):
             ("+\(count)" as NSString).draw(
                 in: frame,

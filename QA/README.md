@@ -25,6 +25,7 @@ QA/
 ├─ Tests/VoiceTranscriptComposerTests.swift # 听写文字并入输入框草稿（S166 新增 5 例）
 ├─ Tests/ModelSlotFilterTests.swift # 语音识别/语音输出/实时语音候选过滤（S186 为 7 例）
 ├─ Tests/BrowserPopupHandlerTests.swift # 弹窗复用 configuration 不重复注册 script handler（S187）
+├─ Tests/ThinkingIndicatorDurationTests.swift # 思考胶囊时长格式与 RowProjection 时间传递（S188）
 ├─ Tests/VoiceInputEntryPolicyTests.swift # 长按语音入口：折叠态才可，展开态不行（S175 新增 4 例）
 ├─ Gates/height_gate.sh             # 只允许 HeightAuthority/TextKitLayout 单一入口
 ├─ Gates/render_gate.sh             # 滚动写点/usedRect/行投影入口的门禁

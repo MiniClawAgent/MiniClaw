@@ -46,12 +46,13 @@ extension ToolDetail {
 
 /// 一轮里的一个指示器。思考指示器开启新一轮，工具指示器跟在本轮思考指示器之后。
 enum Indicator: Equatable {
-    case thinking(index: Int, id: UUID, text: String)
+    /// [S188] startedAt/endedAt 来自 ReasoningSegment：胶囊时间显示用。
+    case thinking(index: Int, id: UUID, text: String, startedAt: Date?, endedAt: Date?)
     case tool(ToolDetail)
 
     var id: UUID {
         switch self {
-        case .thinking(_, let id, _): return id
+        case .thinking(_, let id, _, _, _): return id
         case .tool(let detail): return detail.id
         }
     }
@@ -108,6 +109,20 @@ struct RowSource: Equatable {
         let order: Int
         /// 迭代轮次（1-based）。
         let index: Int
+        /// [S188] 思考起止时间：列表思考胶囊显示耗时。
+        let startedAt: Date?
+        let endedAt: Date?
+
+        init(id: UUID, text: String, position: Int, order: Int, index: Int,
+             startedAt: Date? = nil, endedAt: Date? = nil) {
+            self.id = id
+            self.text = text
+            self.position = position
+            self.order = order
+            self.index = index
+            self.startedAt = startedAt
+            self.endedAt = endedAt
+        }
     }
 
     struct Tool: Equatable {
@@ -139,7 +154,8 @@ struct RowSource: Equatable {
             content: message.content,
             reasoning: message.reasoningSegments.map {
                 Reasoning(id: $0.id, text: $0.text, position: $0.position,
-                          order: $0.timelineOrder, index: $0.index)
+                          order: $0.timelineOrder, index: $0.index,
+                          startedAt: $0.startedAt, endedAt: $0.endedAt)
             },
             tools: message.toolCalls.map {
                 Tool(id: $0.id, name: $0.name, success: $0.success,
@@ -253,7 +269,8 @@ enum RowProjection {
             markers.append(Marker(order: r.order,
                                   position: min(max(0, r.position), count),
                                   startsRound: true, roundKey: r.id.uuidString,
-                                  indicator: .thinking(index: r.index, id: r.id, text: r.text)))
+                                  indicator: .thinking(index: r.index, id: r.id, text: r.text,
+                                                       startedAt: r.startedAt, endedAt: r.endedAt)))
         }
         for t in source.tools {
             markers.append(Marker(order: t.order,
@@ -300,7 +317,7 @@ enum RowProjection {
             }
             if visibleIndicators.isEmpty { continue }
             let thinkingText = showThinking ? group.indicators.compactMap {
-                if case .thinking(_, _, let text) = $0 { return text }
+                if case .thinking(_, _, let text, _, _) = $0 { return text }
                 return nil
             }.joined(separator: "\n") : ""
             rows.append(Row(id: "\(source.id.uuidString):\(group.key):indicators",

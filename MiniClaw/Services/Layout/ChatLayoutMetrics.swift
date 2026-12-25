@@ -19,14 +19,14 @@ enum ChatLayoutMetrics {
     /// 思考、工具、+N 全部读这一组值，改这里四种指示器一起变。
     static let indicatorSize: CGFloat = 36
     static let indicatorSpacing: CGFloat = 6
-    /// 思考胶囊（图标 + 深度思考 + 字数）的宽度；工具圆球宽度即 indicatorSize。
+    /// 思考胶囊（图标 + 深度思考 + 耗时）的最大宽度；按内容测量收缩，工具圆球宽度即 indicatorSize。
     static let indicatorCapsuleWidth: CGFloat = 150
     static let indicatorSymbolSize: CGFloat = 15
     /// [S141] 所有指示器 SF Symbol 的统一绘制槽（17pt 方框）；图标保持自身纵横比 aspect-fit 居中，
     /// 不能把图片硬拉满方形（person.2.fill 等非方形字形会被压缩变形）。
     static let indicatorSymbolBox: CGFloat = 17
     static let indicatorLabelSize: CGFloat = 11
-    static let indicatorCountSize: CGFloat = 11
+    static let indicatorTimeSize: CGFloat = 11
     static let indicatorMaxVisible = 3
     /// 状态行固定高（不参与文本测量）。
     static let statusRowHeight: CGFloat = 24

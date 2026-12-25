@@ -15,7 +15,8 @@ enum ChatSnapshot {
                 reasoning: runtime.streamingReasoningSegments.map {
                     RowSource.Reasoning(id: $0.id, text: $0.text,
                                         position: $0.position, order: $0.timelineOrder,
-                                        index: $0.index)
+                                        index: $0.index,
+                                        startedAt: $0.startedAt, endedAt: $0.endedAt)
                 },
                 tools: runtime.streamingToolEvents.map {
                     RowSource.Tool(id: $0.id, name: $0.name, success: $0.success,
