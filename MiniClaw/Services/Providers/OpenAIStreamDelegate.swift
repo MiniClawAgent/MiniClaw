@@ -94,7 +94,10 @@ final class OpenAIStreamDelegate: NSObject, URLSessionDataDelegate, @unchecked S
             return
         }
         if let statusCode = responseStatusCode, statusCode >= 400 {
-            let bodyText = String(data: responseBody.prefix(240), encoding: .utf8) ?? ""
+            // [S204] 日志保持 240 字截断；errorClassifier 用完整 body，避免 JSON 被截断解析失败
+            // → fallback 成通用 invalidResponse，丢失「max_tokens must be …」等真实原因。
+            let fullBodyText = String(data: responseBody, encoding: .utf8) ?? ""
+            let bodyText = String(fullBodyText.prefix(240))
             // [2026-09-11 诊断增强] 把服务端错误体写入日志。此前只记 `status=xxx`
             //（见 didReceive response），排查「子代理报 400」时拿不到任何原因，只能靠猜。
             // 400/422 的 body 通常直接点明请求哪里不合法（如 tool_calls 未配对、
@@ -102,7 +105,7 @@ final class OpenAIStreamDelegate: NSObject, URLSessionDataDelegate, @unchecked S
             AppLogger.shared.warn(
                 "适配器错误详情 status=\(statusCode) body=\(bodyText)",
                 category: "LLMClient", subsystem: "Adapter")
-            let classified = errorClassifier(statusCode, bodyText)
+            let classified = errorClassifier(statusCode, fullBodyText)
                 ?? LLMError.invalidResponse(statusCode)
             finish(failure: classified)
             return

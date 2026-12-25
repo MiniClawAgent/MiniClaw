@@ -182,8 +182,11 @@ class OpenAIProviderAdapter: LLMProviderAdapter, @unchecked Sendable {
         let delegate = OpenAIStreamDelegate(
             config: config,
             effectiveFormat: effectiveFormat(for: request),
-            errorClassifier: { [weak self] statusCode, body in
-                self?.classifyHTTPError(statusCode: statusCode, body: body)
+            errorClassifier: { [self] statusCode, body in
+                // [S204] 强持有 adapter 到请求结束：原 [weak self] 在 streamChat 返回后 adapter 即释放，
+                // classifier 永远返回 nil → 所有 HTTP 400 都退化成通用「服务商返回 HTTP 400」，
+                // 丢失 max_tokens 等真正的错误原因（状态快照卡也无从展示）。
+                self.classifyHTTPError(statusCode: statusCode, body: body)
             }
         )
         let session = URLSession(configuration: sessionConfig, delegate: delegate, delegateQueue: nil)
