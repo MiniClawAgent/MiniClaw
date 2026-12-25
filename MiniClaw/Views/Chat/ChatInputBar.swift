@@ -120,7 +120,6 @@ struct ChatInputBar: View {
     /// 默认（旧）输入胶囊：附件缩略图 + 多行文本 + 发送键。
     private var legacyPill: some View {
         VStack(spacing: 8) {
-            voiceInputAudioRows
             if !regularAttachments.isEmpty { attachmentRow }
             HStack(alignment: .center, spacing: 6) {
                 messageFieldArea
@@ -166,7 +165,6 @@ struct ChatInputBar: View {
     /// TextField 保持同一结构身份，展开/收起只增减同级按钮，不会重建输入框丢焦点。
     private var experimentalPill: some View {
         VStack(spacing: 8) {
-            voiceInputAudioRows
             if !regularAttachments.isEmpty { attachmentRow }
             HStack(alignment: .center, spacing: 6) {
                 messageFieldArea
@@ -194,7 +192,8 @@ struct ChatInputBar: View {
     /// 按住 0.35s（自管计时）后我们立即收键盘并替换为 voicePanel，系统文本选择菜单也就没有机会展开。
     @ViewBuilder
     private var messageFieldArea: some View {
-        if voiceInputEnabled {
+        // [S183] 输入框里已有待发送原声时，这一行是播放/删除控件，不能再被长按语音手势抢走。
+        if voiceInputEnabled && voiceInputAttachments.isEmpty {
             messageFieldContainer.simultaneousGesture(voicePressGesture)
         } else {
             messageFieldContainer
@@ -210,6 +209,10 @@ struct ChatInputBar: View {
     private var messageField: some View {
         if showsVoicePanel {
             voicePanel
+        } else if !voiceInputAttachments.isEmpty {
+            // [S183] 原生语音属于输入内容：就在输入框这一行里显示音波、播放、进度和删除，
+            // 不再在 TextField 上方另起一行灰卡片；外层仍是同一个 ChatGlass 液态玻璃胶囊。
+            voiceInputInlineView
         } else {
             messageTextField(enterToSend: settingsStore.settings.chat.enterToSend)
         }
@@ -370,7 +373,12 @@ struct ChatInputBar: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(String(localized: "voice_input_cancel")))
                 if case .listening = voiceInput.phase {
-                    Button { onVoiceFinish() } label: {
+                    Button {
+                        // [S183] 原生音频结束后输入栏要立刻收成单行语音输入；这一次点勾的迟到
+                        // DragGesture.onChanged 不能再把焦点抢回来（否则又展开成两行）。
+                        if voiceInput.isRecordingRawAudio { voicePressRejected = true }
+                        onVoiceFinish()
+                    } label: {
                         Image(systemName: "checkmark")
                             .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(Color(uiColor: ChatLayoutMetrics.accentColor))
@@ -427,24 +435,19 @@ struct ChatInputBar: View {
         attachments.filter(\.isVoiceInput)
     }
 
-    /// [S181] 原生语音属于「输入」，不属于附件：在输入框里用和发送后相同的语音条
-    /// （播放按钮 + 进度 + 时间），而不是平时的方形附件 chip。发送时仍走同一 attachments 数组。
-    @ViewBuilder
-    private var voiceInputAudioRows: some View {
-        if !voiceInputAttachments.isEmpty {
-            ChatVoiceAudioMessageView(
-                urls: voiceInputAttachments.map(\.url),
-                title: String(localized: "voice_message"),
-                bubbleColor: Color(.tertiarySystemFill),
-                onRemove: { url in
-                    if let attachment = voiceInputAttachments.first(where: { $0.url == url }) {
-                        VoiceAudioMessagePlayer.shared.stop()
-                        ChatAttachmentStore.remove(attachment)
-                        attachments.removeAll { $0.id == attachment.id }
-                    }
-                },
-                leadingInset: 0)
+    /// [S183] 待发送原生语音的单行内联输入视图。外层 ChatGlass 就是它的玻璃胶囊，
+    /// 不再另铺灰底/卡片；发送按钮与外层布局完全不改。
+    private var voiceInputInlineView: some View {
+        VStack(spacing: 4) {
+            ForEach(voiceInputAttachments) { attachment in
+                VoiceInputInlineAudioRow(attachment: attachment) {
+                    VoiceAudioMessagePlayer.shared.stop()
+                    ChatAttachmentStore.remove(attachment)
+                    attachments.removeAll { $0.id == attachment.id }
+                }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var attachmentRow: some View {
@@ -542,6 +545,79 @@ struct ChatInputBar: View {
     }
 }
 
+
+/// [S183] 输入框内的单行原生语音（播放/进度/时间/删除）。它的背景就是外层 ChatGlass，
+/// 不走灰底卡片；发送键仍由外层 HStack 的 sendButton 原地提供。
+@MainActor
+private struct VoiceInputInlineAudioRow: View {
+    let attachment: InputAttachment
+    let onRemove: () -> Void
+
+    @ObservedObject private var player = VoiceAudioMessagePlayer.shared
+
+    private var isCurrent: Bool { player.playingURL == attachment.url }
+    private var isPlaying: Bool { isCurrent && player.isPlaying }
+    private var progress: Double {
+        guard isCurrent, player.duration > 0 else { return 0 }
+        return min(1, max(0, player.currentTime / player.duration))
+    }
+    private var timeText: String {
+        guard isCurrent, player.duration > 0 else { return "" }
+        return "\(Self.format(player.currentTime)) / \(Self.format(player.duration))"
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { player.toggle(url: attachment.url) } label: {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(uiColor: ChatLayoutMetrics.accentColor))
+                    .frame(width: 28, height: 28)
+                    .background(Color.primary.opacity(0.07), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(String(localized: "voice_message")))
+
+            Text(String(localized: "voice_message"))
+                .font(.body)
+                .lineLimit(1)
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.12))
+                    Capsule()
+                        .fill(Color(uiColor: ChatLayoutMetrics.accentColor))
+                        .frame(width: geo.size.width * progress)
+                }
+            }
+            .frame(minWidth: 18, maxWidth: .infinity)
+            .frame(height: 3)
+
+            if !timeText.isEmpty {
+                Text(timeText)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Button(action: onRemove) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(String(localized: "voice_input_cancel")))
+        }
+        .frame(minHeight: 28)
+        .contentShape(Rectangle())
+    }
+
+    private static func format(_ seconds: TimeInterval) -> String {
+        let value = max(0, Int(seconds.rounded(.down)))
+        return String(format: "%d:%02d", value / 60, value % 60)
+    }
+}
 
 /// [S176] 真实麦克风 RMS 驱动的波形条（最近 12 帧 × 50ms，约 0.6s 时间窗）。
 /// 不是静止 SF Symbol；电平来自 SpeechAudioTapSink 的 PCM 计算。
