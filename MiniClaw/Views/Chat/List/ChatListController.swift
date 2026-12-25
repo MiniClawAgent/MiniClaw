@@ -540,6 +540,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
             return collectionView.dequeueReusableCell(withReuseIdentifier: ChatRowCell.reuseID,
                                                       for: indexPath)
         }
+        cell.audioBaseDirectory = SessionFileRouter.shared.sessionHostDirectory(for: session.id)
         cell.render(row: table.rows[indexPath.item],
                     layout: table.layouts[indexPath.item], style: style)
         cell.menuProvider = { [weak self] messageID in self?.messageMenu(for: messageID) }

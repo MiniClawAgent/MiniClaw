@@ -25,12 +25,18 @@ final class VoiceDictationController: ObservableObject {
     @Published private(set) var audioLevels: [CGFloat] = Array(repeating: 0, count: VoiceDictationController.audioLevelBarCount)
 
     var isActive: Bool { phase != .idle }
+    /// [S180] 当前这一轮是直接录音（原生音频）而非 Apple 听写：不请求 speech 权限。
+    var isRecordingRawAudio: Bool { rawAudioURL != nil }
 
     private var audioEngine: AVAudioEngine?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var finalizeTask: Task<Void, Never>?
     private var onFinal: ((String) -> Void)?
+    // [S180] 原生音频模式：直接录 WAV 文件，完成时把 URL 交回 ChatView 走附件通道。
+    private var onAudioFinal: ((URL) -> Void)?
+    private var rawAudioURL: URL?
+    private var audioRecorder: AVAudioRecorder?
     private var tapInstalled = false
     /// 抬手直发模式：长按刚满 0.35s 就松手时，finish() 可能发生在权限/引擎尚未 ready 的
     /// requestingPermission 阶段。这里记下待结束请求，startListening 一进入 listening 就立刻 finish。
@@ -51,12 +57,35 @@ final class VoiceDictationController: ObservableObject {
         generation &+= 1
         let token = generation
         self.onFinal = onFinal
+        self.onAudioFinal = nil
+        self.rawAudioURL = nil
         transcript = ""
         startedAt = Date()
         finishWhenReady = false
         resetAudioLevels()
         phase = .requestingPermission
         AppLogger.shared.info("[Voice] begin token=\(token)", category: "Voice")
+        Task { @MainActor [weak self] in
+            guard let self, self.generation == token else { return }
+            await self.askPermissionsThenStart(token: token)
+        }
+    }
+
+    /// [S180] 开发者语音选项「发送原生音频」：不调用 Apple 语音识别，
+    /// 直接把麦克风录成 WAV（16kHz/16-bit/mono，input_audio 通用），完成时交回 URL。
+    func beginRawAudio(destinationURL: URL, onFinal: @escaping (URL) -> Void) {
+        guard phase == .idle else { return }
+        generation &+= 1
+        let token = generation
+        self.onFinal = nil
+        self.onAudioFinal = onFinal
+        self.rawAudioURL = destinationURL
+        transcript = ""
+        startedAt = Date()
+        finishWhenReady = false
+        resetAudioLevels()
+        phase = .requestingPermission
+        AppLogger.shared.info("[Voice] begin raw audio token=\(token)", category: "Voice")
         Task { @MainActor [weak self] in
             guard let self, self.generation == token else { return }
             await self.askPermissionsThenStart(token: token)
@@ -73,6 +102,10 @@ final class VoiceDictationController: ObservableObject {
         guard phase == .listening else { return }
         phase = .finishing
         AppLogger.shared.info("[Voice] finish requested", category: "Voice")
+        if rawAudioURL != nil {
+            finishRawAudioRecording(token: generation)
+            return
+        }
         stopCapture()
         recognitionRequest?.endAudio()
         scheduleFinalWatchdog()
@@ -89,7 +122,9 @@ final class VoiceDictationController: ObservableObject {
         recognitionTask = nil
         recognitionRequest = nil
         onFinal = nil
+        onAudioFinal = nil
         finishWhenReady = false
+        discardRawAudioFile()
         phase = .idle
         transcript = ""
         startedAt = nil
@@ -107,18 +142,25 @@ final class VoiceDictationController: ObservableObject {
             fail(String(localized: "speech_mic_denied"))
             return
         }
-        let speech = await permissions.requestPermission("speech")
-        guard generation == token, phase == .requestingPermission else { return }
-        AppLogger.shared.info("[Voice] speech permission=\(speech.rawValue) token=\(token)", category: "Voice")
-        guard speech == .authorized else {
-            fail(String(localized: "voice_input_speech_denied"))
-            return
+        if rawAudioURL == nil {
+            // 原生音频模式不请求也不使用 Apple speech，只申请麦克风权限。
+            let speech = await permissions.requestPermission("speech")
+            guard generation == token, phase == .requestingPermission else { return }
+            AppLogger.shared.info("[Voice] speech permission=\(speech.rawValue) token=\(token)", category: "Voice")
+            guard speech == .authorized else {
+                fail(String(localized: "voice_input_speech_denied"))
+                return
+            }
         }
         startListening(token: token)
     }
 
     private func startListening(token: Int) {
         guard generation == token, phase == .requestingPermission else { return }
+        if let url = rawAudioURL {
+            startRawAudioRecording(token: token, url: url)
+            return
+        }
         guard let recognizer = SFSpeechRecognizer() ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
               recognizer.isAvailable else {
             fail(String(localized: "speech_unavailable"))
@@ -260,10 +302,105 @@ final class VoiceDictationController: ObservableObject {
         recognitionTask = nil
         recognitionRequest = nil
         onFinal = nil
+        onAudioFinal = nil
+        discardRawAudioFile()
         startedAt = nil
         finishWhenReady = false
         phase = .failed(message)
         resetAudioLevels()
+    }
+
+    // MARK: - [S180] 原生音频录音
+
+    private func startRawAudioRecording(token: Int, url: URL) {
+        guard generation == token, phase == .requestingPermission else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            let settings: [String: Any] = [
+                AVFormatIDKey: Int(kAudioFormatLinearPCM),
+                AVSampleRateKey: 16_000.0,
+                AVNumberOfChannelsKey: 1,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false
+            ]
+            let recorder = try AVAudioRecorder(url: url, settings: settings)
+            recorder.isMeteringEnabled = true
+            guard recorder.record() else {
+                fail(String(localized: "speech_failed"))
+                return
+            }
+            audioRecorder = recorder
+            phase = .listening
+            AppLogger.shared.info("[Voice] raw audio recording token=\(token)", category: "Voice")
+            startRawAudioLevelSampling(recorder)
+            if finishWhenReady {
+                finishWhenReady = false
+                finish()
+            }
+        } catch {
+            fail(String(localized: "speech_failed") + error.localizedDescription)
+        }
+    }
+
+    private func finishRawAudioRecording(token: Int) {
+        guard generation == token, let url = rawAudioURL else { return }
+        let duration = audioRecorder?.currentTime ?? 0
+        stopCapture()
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
+        guard duration > 0.05, size > 44 else {
+            discardRawAudioFile()
+            fail(String(localized: "speech_no_speech"))
+            return
+        }
+        AppLogger.shared.info("[Voice] raw audio ready duration=\(String(format: "%.1f", duration)) size=\(size) token=\(token)", category: "Voice")
+        generation &+= 1
+        finalizeTask?.cancel()
+        finalizeTask = nil
+        transcript = ""
+        startedAt = nil
+        finishWhenReady = false
+        rawAudioURL = nil
+        phase = .idle
+        resetAudioLevels()
+        let callback = onAudioFinal
+        onAudioFinal = nil
+        callback?(url)
+    }
+
+    private func startRawAudioLevelSampling(_ recorder: AVAudioRecorder) {
+        audioLevelTask?.cancel()
+        audioLevelTask = Task { @MainActor [weak self, weak recorder] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard !Task.isCancelled, let self, let recorder else { return }
+                guard self.phase == .listening else { return }
+                recorder.updateMeters()
+                let db = recorder.averagePower(forChannel: 0)
+                self.pushAudioLevel(CGFloat(max(0, min(1, (db + 55) / 55))))
+            }
+        }
+    }
+
+    private func discardRawAudioFile() {
+        if let url = rawAudioURL {
+            try? FileManager.default.removeItem(at: url)
+            AppLogger.shared.info("[Voice] raw audio discarded", category: "Voice")
+        }
+        rawAudioURL = nil
+    }
+
+    private func pushAudioLevel(_ raw: CGFloat) {
+        var next = audioLevels
+        if next.count != Self.audioLevelBarCount {
+            next = Array(repeating: 0, count: Self.audioLevelBarCount)
+        }
+        next.removeFirst()
+        next.append(max(0, min(1, raw)))
+        audioLevels = next
     }
 
     private func startAudioLevelSampling(meter: VoiceAudioLevelMeter) {
@@ -273,13 +410,7 @@ final class VoiceDictationController: ObservableObject {
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 guard !Task.isCancelled, let self else { return }
                 guard self.phase == .listening else { return }
-                var next = self.audioLevels
-                if next.count != Self.audioLevelBarCount {
-                    next = Array(repeating: 0, count: Self.audioLevelBarCount)
-                }
-                next.removeFirst()
-                next.append(max(0, min(1, meter.current())))
-                self.audioLevels = next
+                self.pushAudioLevel(meter.current())
             }
         }
     }
@@ -296,6 +427,8 @@ final class VoiceDictationController: ObservableObject {
             engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
+        audioRecorder?.stop()
+        audioRecorder = nil
         audioEngine?.stop()
         audioEngine = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

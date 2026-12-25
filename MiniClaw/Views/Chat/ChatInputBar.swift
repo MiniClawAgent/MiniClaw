@@ -298,7 +298,8 @@ struct ChatInputBar: View {
     private var voiceStatusText: String {
         switch voiceInput.phase {
         case .requestingPermission: return String(localized: "voice_input_preparing")
-        case .listening: return String(localized: "voice_input_listening")
+        case .listening:
+            return String(localized: voiceInput.isRecordingRawAudio ? "voice_input_recording" : "voice_input_listening")
         case .finishing: return String(localized: "voice_input_finishing")
         case .failed(let message): return message
         case .idle: return ""
@@ -477,10 +478,10 @@ struct ChatInputBar: View {
     @ViewBuilder
     private var sendButton: some View {
         if let runtime {
-            ChatRuntimePrimaryButton(runtime: runtime, trimmed: trimmed, action: send,
+            ChatRuntimePrimaryButton(runtime: runtime, hasContent: hasSendableContent, action: send,
                                       onPause: onPause, onResume: onResume, onStop: onStop)
         } else {
-            ChatIdlePrimaryButton(trimmed: trimmed, action: send)
+            ChatIdlePrimaryButton(hasContent: hasSendableContent, action: send)
         }
     }
 
@@ -500,8 +501,13 @@ struct ChatInputBar: View {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// [S180] 空文字但有附件（例如原生音频）也能点发送；按钮启用/高亮只认这一处。
+    private var hasSendableContent: Bool {
+        !trimmed.isEmpty || !attachments.isEmpty
+    }
+
     private func send() {
-        guard !trimmed.isEmpty else { return }
+        guard hasSendableContent else { return }
         if onSend(trimmed) { text = "" }
     }
 }
@@ -528,20 +534,20 @@ private struct VoiceAudioWaveform: View {
 
 // MARK: - 输入栏主按钮四态（S61 第一档7）
 
-/// 空闲态：只有「发送」一种动作（空文本禁用）。
+/// 空闲态：只有「发送」一种动作（空文本且无附件禁用）。
 private struct ChatIdlePrimaryButton: View {
-    let trimmed: String
+    let hasContent: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: "arrow.up")
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(trimmed.isEmpty ? Color(.quaternaryLabel) : Color(uiColor: ChatLayoutMetrics.accentColor))
+                .foregroundStyle(hasContent ? Color(uiColor: ChatLayoutMetrics.accentColor) : Color(.quaternaryLabel))
                 .frame(width: 30, height: 30)
                 .background(Color(.secondarySystemBackground), in: Circle())
         }
-        .disabled(trimmed.isEmpty)
+        .disabled(!hasContent)
     }
 }
 
@@ -550,13 +556,13 @@ private struct ChatIdlePrimaryButton: View {
 /// 单独成 View 是为了只观察 runtime.phase（@ObservedObject），不让流式内容刷新整个输入栏。
 private struct ChatRuntimePrimaryButton: View {
     @ObservedObject var runtime: ChatSessionRuntime
-    let trimmed: String
+    let hasContent: Bool
     let action: () -> Void
     let onPause: () -> Void
     let onResume: () -> Void
     let onStop: () -> Void
 
-    private var isEmpty: Bool { trimmed.isEmpty }
+    private var isEmpty: Bool { !hasContent }
     private var busy: Bool { runtime.isPaused || runtime.isResponding }
 
     private var primaryAction: () -> Void {

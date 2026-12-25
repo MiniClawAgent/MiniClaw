@@ -157,6 +157,8 @@ struct DeveloperOptionsView: View {
     @AppStorage("dev.voiceInput") private var voiceInputEnabled = false
     /// [S166] 抬手后继续听（默认）= false；抬手即结束识别并直接发送 = true。
     @AppStorage("dev.voiceInputSendOnRelease") private var voiceInputSendOnRelease = false
+    /// [S180] 关闭＝Apple 听写出的文字照旧；开启＝不识别文字，直接录 WAV 走音频 input_audio / 附件通道。
+    @AppStorage("dev.voiceInputSendAudio") private var voiceInputSendAudio = false
     @State private var dumpFiles: [(name: String, size: Int)] = []
 
     var body: some View {
@@ -177,6 +179,11 @@ struct DeveloperOptionsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if voiceInputEnabled {
+                    Toggle(String(localized: "developer_voice_input_send_audio_title"),
+                           isOn: $voiceInputSendAudio)
+                    Text(String(localized: "developer_voice_input_send_audio_desc"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     Toggle(String(localized: "developer_voice_input_send_on_release_title"),
                            isOn: $voiceInputSendOnRelease)
                     Text(String(localized: "developer_voice_input_send_on_release_desc"))

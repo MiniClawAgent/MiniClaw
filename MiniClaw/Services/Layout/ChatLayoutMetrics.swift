@@ -55,6 +55,9 @@ enum ChatLayoutMetrics {
     /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。
     static let queueRowHeight: CGFloat = 36
     static let queueRowSpacing: CGFloat = 6
+    /// [S180] 纯音频用户消息卡片：一行播放器高度 / 气泡最大宽。
+    static let voiceAudioRowHeight: CGFloat = 56
+    static let voiceAudioBubbleWidth: CGFloat = 260
     /// 排队带最多平铺几行，超出滚动；带高与绘制都读它。
     static let queueMaxVisibleRows = 3
 

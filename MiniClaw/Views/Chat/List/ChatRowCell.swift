@@ -1,4 +1,7 @@
 import UIKit
+import SwiftUI
+import AVFoundation
+import Combine
 
 private enum CanvasHit {
     case badge(IndicatorContent, UUID?)
@@ -20,6 +23,11 @@ final class ChatRowCell: UICollectionViewCell {
     private let attachmentHost = ChatAttachmentHostView()
     private let attachmentPresenter = ChatAttachmentPresenter()
     private let respondingRing = ChatRespondingRing()
+    /// [S180] 纯音频用户消息的播放卡片；播放状态在 VoiceAudioMessagePlayer 单例里，
+    /// 所以流式 reloadData / cell 复用不会打断正在播的语音。
+    private var audioHostingController: UIHostingController<ChatVoiceAudioMessageView>?
+    /// 会话 host 目录；ChatListController 在 render 前注入，用来解析 attachments/<name>。
+    var audioBaseDirectory: URL?
     private var renderedRow: Row?
     private var renderedLayout: TextKitLayout?
 
@@ -30,6 +38,12 @@ final class ChatRowCell: UICollectionViewCell {
         contentView.addSubview(respondingRing)
         // 附件视图在最上层：可点可滚，其余区域仍由透明选择宿主承接。
         contentView.addSubview(attachmentHost)
+        let audioHost = UIHostingController(rootView: ChatVoiceAudioMessageView(
+            urls: [], title: "", bubbleColor: Color(.tertiarySystemFill)))
+        audioHost.view.backgroundColor = .clear
+        audioHost.view.isHidden = true
+        contentView.addSubview(audioHost.view)
+        audioHostingController = audioHost
         // [S154] 无文字宿主的行（思考/工具指示器、状态行）由 canvas 承接长按菜单；
         // 文字行被上层透明 ChatSelectionTextView 覆盖，走其 editMenuForTextIn 扩展。
         canvas.addInteraction(UIContextMenuInteraction(delegate: self))
@@ -46,6 +60,7 @@ final class ChatRowCell: UICollectionViewCell {
         canvas.frame = contentView.bounds
         selectionHost.frame = selectionFrame(in: contentView.bounds)
         attachmentHost.frame = contentView.bounds
+        audioHostingController?.view.frame = contentView.bounds
         // 复用换高后按新 bounds 重摆一次附件视图，避免沿用旧 rect。
         attachmentPresenter.sync(host: attachmentHost, layout: renderedLayout,
                                  rect: contentView.bounds)
@@ -70,12 +85,23 @@ final class ChatRowCell: UICollectionViewCell {
             selectionHost.install(attributed: attributed, containerWidth: layout?.containerWidth ?? bounds.width)
         }
         attachmentPresenter.sync(host: attachmentHost, layout: layout, rect: contentView.bounds)
+        // [S180] 纯音频用户消息：替换 canvas 的附件 chip 行为独立音频卡片。
+        if case .audioMessage(let paths) = row.kind, let base = audioBaseDirectory {
+            audioHostingController?.rootView = ChatVoiceAudioMessageView(
+                urls: paths.map { base.appendingPathComponent($0) },
+                title: String(localized: "voice_message"),
+                bubbleColor: Color(uiColor: style.userBubbleColor))
+            audioHostingController?.view.isHidden = false
+        } else {
+            audioHostingController?.view.isHidden = true
+        }
         setNeedsLayout()
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
         attachmentPresenter.clear()
+        audioHostingController?.view.isHidden = true
     }
 
     /// 选中宿主的框与「绘制文字的起点」完全对齐（同一份常量，不另算一套）。
@@ -180,6 +206,8 @@ private final class ChatRowCanvas: UIView {
             drawUserBubble(rect, style: style)
         case .attachments(let paths):
             drawAttachments(paths, in: rect)
+        case .audioMessage:
+            break // [S180] 由 cell 的 audioHostingController 画可播放卡片
         case .header(let name):
             drawHeader(name, in: rect)
         case .assistantText:
@@ -477,5 +505,181 @@ private final class ChatAttachmentHostView: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
         return hit === self ? nil : hit
+    }
+}
+
+
+// MARK: - [S180] 纯音频消息播放
+
+/// 会话里所有纯音频消息共用的播放器。
+/// 播放状态放在单例中（不是 SwiftUI @State）→ 流式 reloadData / cell 复用不会打断。
+@MainActor
+final class VoiceAudioMessagePlayer: ObservableObject {
+    static let shared = VoiceAudioMessagePlayer()
+
+    @Published private(set) var playingURL: URL?
+    @Published private(set) var isPlaying = false
+    @Published private(set) var currentTime: TimeInterval = 0
+    @Published private(set) var duration: TimeInterval = 0
+
+    private var player: AVAudioPlayer?
+    private var progressTask: Task<Void, Never>?
+
+    private init() {}
+
+    /// 点 audio 消息卡片：同一文件切换播放/暂停；另一文件则停掉旧的从头播。
+    func toggle(url: URL) {
+        if playingURL == url, let player {
+            if player.isPlaying {
+                player.pause()
+                isPlaying = false
+                progressTask?.cancel()
+                progressTask = nil
+            } else {
+                if player.currentTime >= max(0, player.duration - 0.05) {
+                    player.currentTime = 0
+                    currentTime = 0
+                }
+                if player.play() {
+                    isPlaying = true
+                    startProgressTask()
+                }
+            }
+            return
+        }
+        stop()
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .default, options: [])
+            try? session.setActive(true)
+            let audioPlayer = try AVAudioPlayer(contentsOf: url)
+            audioPlayer.prepareToPlay()
+            player = audioPlayer
+            playingURL = url
+            duration = audioPlayer.duration
+            currentTime = 0
+            if audioPlayer.play() {
+                isPlaying = true
+                startProgressTask()
+            }
+        } catch {
+            AppLogger.shared.warn("[Voice] audio message play failed: \(error.localizedDescription)",
+                                  category: "Voice")
+            stop()
+        }
+    }
+
+    func stop() {
+        progressTask?.cancel()
+        progressTask = nil
+        player?.stop()
+        player = nil
+        isPlaying = false
+        playingURL = nil
+        currentTime = 0
+        duration = 0
+    }
+
+    private func startProgressTask() {
+        progressTask?.cancel()
+        progressTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard !Task.isCancelled, let self, self.isPlaying, let player = self.player else { return }
+                self.currentTime = player.currentTime
+                if !player.isPlaying || player.currentTime >= max(0, player.duration - 0.05) {
+                    player.currentTime = 0
+                    self.currentTime = 0
+                    self.isPlaying = false
+                    return
+                }
+            }
+        }
+    }
+}
+
+/// 纯音频用户消息在列表里的播放卡片（一个消息只发一个音频时即一张卡）。
+@MainActor
+private struct ChatVoiceAudioMessageView: View {
+    let urls: [URL]
+    let title: String
+    let bubbleColor: Color
+
+    var body: some View {
+        VStack(spacing: ChatLayoutMetrics.queueRowSpacing) {
+            ForEach(Array(urls.enumerated()), id: \.offset) { _, url in
+                ChatVoiceAudioMessageRow(url: url, title: title, bubbleColor: bubbleColor)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+@MainActor
+private struct ChatVoiceAudioMessageRow: View {
+    let url: URL
+    let title: String
+    let bubbleColor: Color
+
+    @ObservedObject private var player = VoiceAudioMessagePlayer.shared
+
+    private var isCurrent: Bool { player.playingURL == url }
+    private var isPlaying: Bool { isCurrent && player.isPlaying }
+    private var progress: Double {
+        guard isCurrent, player.duration > 0 else { return 0 }
+        return min(1, max(0, player.currentTime / player.duration))
+    }
+    private var timeText: String {
+        guard isCurrent, player.duration > 0 else { return "" }
+        return "\(Self.format(player.currentTime)) / \(Self.format(player.duration))"
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: ChatLayoutMetrics.bubbleLeadingSpacer)
+            Button { player.toggle(url: url) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color(uiColor: ChatLayoutMetrics.accentColor))
+                        .frame(width: 32, height: 32)
+                        .background(Color(.secondarySystemBackground), in: Circle())
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            Text(title)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(timeText)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.primary.opacity(0.12))
+                                Capsule()
+                                    .fill(Color(uiColor: ChatLayoutMetrics.accentColor))
+                                    .frame(width: geo.size.width * progress)
+                            }
+                        }
+                        .frame(height: 3)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(width: ChatLayoutMetrics.voiceAudioBubbleWidth,
+                       height: ChatLayoutMetrics.voiceAudioRowHeight)
+                .background(bubbleColor)
+                .clipShape(RoundedRectangle(cornerRadius: ChatLayoutMetrics.bubbleCornerRadius,
+                                            style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(title))
+        }
+    }
+
+    private static func format(_ seconds: TimeInterval) -> String {
+        let value = max(0, Int(seconds.rounded(.down)))
+        return String(format: "%d:%02d", value / 60, value % 60)
     }
 }

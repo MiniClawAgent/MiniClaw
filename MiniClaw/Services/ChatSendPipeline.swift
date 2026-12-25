@@ -63,8 +63,10 @@ enum ChatSendPipeline {
         session.updatedAt = Date()
         SessionManager.shared.persist(session)
 
-        // ⑤ 首条消息标题（必须在消息入库之后）
-        AgentRunService.shared.generateAITitleIfNeeded(session: session, firstUserText: request.text)
+        // ⑤ 首条消息标题（必须在消息入库之后）。纯音频首条消息正文为空，用「语音消息」作占位种子。
+        let titleSeed = request.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? String(localized: "voice_message") : request.text
+        AgentRunService.shared.generateAITitleIfNeeded(session: session, firstUserText: titleSeed)
 
         // ⑥ 唯一引擎启动口
         let started = AgentRunService.shared.startRun(

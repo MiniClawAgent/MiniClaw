@@ -1,6 +1,122 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "developer_voice_input_send_audio_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send raw audio (experimental)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "生音声を送信（実験的）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원본 오디오 전송 (실험적)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送原生音频（实验）"
+          }
+        }
+      }
+    },
+    "developer_voice_input_send_audio_desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: use Apple dictation and put/send the recognized text. On: skip Apple dictation, record WAV, and send it to the current model via input_audio. If the current model cannot accept audio input, the recording is kept as an attachment."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフ：Apple の音声認識で文字にして入力/送信。オン：Apple の音声認識を使わず WAV に録音し、input_audio で現在のモデルへ送信。音声入力に対応しないモデルでは添付として保持します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끔: Apple 받아쓰기로 인식한 텍스트를 입력/전송합니다. 켬: Apple 받아쓰기를 건너뛰고 WAV로 녹음해 input_audio로 현재 모델에 보냅니다. 오디오 입력을 지원하지 않는 모델에서는 첨부로 유지합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭：先用 Apple 系统听写识别成文字，再按现有流程填入或发送。开启：跳过 Apple 听写，直接录成 WAV，通过 input_audio 音频 API 发给当前模型；当前模型不支持音频输入时，录音会作为附件保留。"
+          }
+        }
+      }
+    },
+    "voice_input_recording" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録音中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "녹음 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在录音…"
+          }
+        }
+      }
+    },
+    "voice_message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice message"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声メッセージ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 메시지"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音消息"
+          }
+        }
+      }
+    },
     "developer_voice_input_section" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -65,25 +181,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When on, a long press on the input field starts Apple system dictation instead of showing the text selection menu. Off by default."
+            "value" : "When on, a long press on the input field starts voice input instead of showing the text selection menu. Choose Apple dictation or raw audio below. Off by default."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オンにすると、入力欄を長押しで Apple の音声入力が始まり、テキスト選択メニューは表示されません。既定はオフ。"
+            "value" : "オンにすると、入力欄を長押しすると音声入力が始まり、テキスト選択メニューは表示されません。下で Apple の音声認識か生音声を選べます。既定はオフ。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "켜면 입력란을 길게 누를 때 텍스트 선택 메뉴 대신 Apple 시스템 음성 받아쓰기가 시작됩니다. 기본값은 꺼짐."
+            "value" : "켜면 입력란을 길게 누를 때 텍스트 선택 메뉴 대신 음성 입력이 시작됩니다. 아래에서 Apple 받아쓰기 또는 원본 오디오를 선택할 수 있습니다. 기본값은 꺼짐."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启后，长按输入框会直接进入 Apple 系统语音听写，不再弹出文字选择菜单。默认关闭。"
+            "value" : "开启后，长按输入框会直接进入语音输入，不再弹出文字选择菜单。下面可选 Apple 系统听写或原生音频模式。默认关闭。"
           }
         }
       }

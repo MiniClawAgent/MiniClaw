@@ -58,6 +58,8 @@ struct ChatView: View {
     /// [S166] 语音输入两个实验开关。默认关闭；验收后同一套 key/逻辑可搬去正式的语音设置页。
     @AppStorage("dev.voiceInput") private var voiceInputEnabled = false
     @AppStorage("dev.voiceInputSendOnRelease") private var voiceInputSendOnRelease = false
+    /// [S180] 原生音频开关：true 不用 Apple 听写，录 WAV 走 input_audio/附件通道。
+    @AppStorage("dev.voiceInputSendAudio") private var voiceInputSendAudio = false
     @StateObject private var voiceInput = VoiceDictationController()
 
     /// 排队队列的展示快照；配件带高度由同一组常量算，交给列表侧作为 inset 输入。
@@ -281,7 +283,10 @@ struct ChatView: View {
                 }
             }
         }
-        .onDisappear { voiceInput.cancel() }
+        .onDisappear {
+            voiceInput.cancel()
+            VoiceAudioMessagePlayer.shared.stop()
+        }
         .onChange(of: voiceInputEnabled) { enabled in
             if !enabled { voiceInput.cancel() }
         }
@@ -697,8 +702,9 @@ struct ChatView: View {
     /// 发送的唯一分流：内置命令 → 技能剥离 → 普通文本，之后才进 ChatSendPipeline。
     private func send(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-        if let cmd = ChatCommandParser.builtinCommand(matching: trimmed, in: slashCommands) {
+        // [S180] 纯音频/纯附件消息：正文为空但 pendingAttachments 有内容也允许走同一个发送入口。
+        guard !trimmed.isEmpty || !pendingAttachments.isEmpty else { return false }
+        if !trimmed.isEmpty, let cmd = ChatCommandParser.builtinCommand(matching: trimmed, in: slashCommands) {
             switch cmd.kind {
             case .action, .toggle, .thinkingPicker:
                 ChatCommandActions.handle(cmd, session: session)
@@ -712,7 +718,7 @@ struct ChatView: View {
                 break
             }
         }
-        let parsed = ChatCommandParser.parseSkillCommand(trimmed)
+        let parsed = trimmed.isEmpty ? nil : ChatCommandParser.parseSkillCommand(trimmed)
         let text: String
         let skill: String?
         if let parsed {
@@ -763,8 +769,17 @@ struct ChatView: View {
         // 语音开始这一拍也主动 resign 一次，别等松手后 TextField 的迟到 tap 再弹键盘。
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         let sendImmediately = voiceInputSendOnRelease
-        voiceInput.begin { text in
-            handleVoiceResult(text, sendImmediately: sendImmediately)
+        // 录音前停掉正在播放的语音消息，避免麦克风录进扬声器声音。
+        VoiceAudioMessagePlayer.shared.stop()
+        if voiceInputSendAudio {
+            let destination = makeVoiceAudioDestinationURL()
+            voiceInput.beginRawAudio(destinationURL: destination) { url in
+                handleRawAudioResult(url, sendImmediately: sendImmediately)
+            }
+        } else {
+            voiceInput.begin { text in
+                handleVoiceResult(text, sendImmediately: sendImmediately)
+            }
         }
     }
 
@@ -783,6 +798,31 @@ struct ChatView: View {
             inputText = ""
         }
         // sendImmediately 但 send 失败：inputText 保留，attachmentNotice 已由 send 给出原因。
+    }
+
+    /// [S180] 原生音频录音的唯一目标文件：录音结束就作为普通 InputAttachment 进入
+    /// 既有 pendingAttachments/ChatSendPipeline（支持音频的模型自动走 input_audio，
+    /// 不支持的模型由 AttachmentRules 走附件提示；不在 UI 层另开第二条发送通道）。
+    private func makeVoiceAudioDestinationURL() -> URL {
+        let directory = AttachmentRules.directory(for: session.id)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fileName = String(localized: "voice_message") + ".wav"
+        return directory.appendingPathComponent(AttachmentRules.storedName(for: fileName))
+    }
+
+    private func handleRawAudioResult(_ url: URL, sendImmediately: Bool) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        let attachment = InputAttachment(
+            id: UUID(),
+            url: url,
+            fileName: AttachmentRules.displayName(forStoredName: url.lastPathComponent),
+            kind: .audio
+        )
+        pendingAttachments.append(attachment)
+        if sendImmediately, send(inputText) {
+            inputText = ""
+        }
+        // send 失败（例如未配模型）时附件和草稿都留着，用户可重试或删除。
     }
 
     /// [S143] 点添加密钥横幅：照旧打开服务商页并申请网络/本地网络权限（拒绝不闪退）。

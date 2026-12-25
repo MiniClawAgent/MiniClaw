@@ -78,6 +78,8 @@ enum RowKind: Equatable {
     case userText
     /// 用户消息随带的附件（会话相对路径），同一行平铺 chip。
     case attachments([String])
+    /// [S180] 无文字、纯音频的用户消息：内嵌语音消息卡片（点击播放）。
+    case audioMessage([String])
     /// 每条助手消息一行的身份头（✨ + 名字）。
     case header(name: String)
     case assistantText
@@ -201,9 +203,17 @@ enum RowProjection {
                     rows.append(textRow(source: source, start: 0, text: source.content, kind: .userText))
                 }
                 if !source.attachments.isEmpty {
+                    // [S180] 无文字、全部是音频的用户消息 → 独立 audioMessage 行（可点击播放）；
+                    // 带文字或混有其他附件仍走旧的 attachments chip 行。
+                    let isAudioOnly = source.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && source.attachments.allSatisfy {
+                            AttachmentKind.from(ext: ($0 as NSString).pathExtension) == .audio
+                        }
                     rows.append(Row(id: "\(source.id.uuidString):attachments",
                                     messageID: source.id, role: .user,
-                                    kind: .attachments(source.attachments), markdown: ""))
+                                    kind: isAudioOnly ? .audioMessage(source.attachments)
+                                                      : .attachments(source.attachments),
+                                    markdown: ""))
                 }
             case .assistant:
                 rows.append(Row(id: "\(source.id.uuidString):header", messageID: source.id,
