@@ -539,6 +539,22 @@ private final class ChatAttachmentHostView: UIView {
 }
 
 
+// MARK: - [S199] 语音进度时间文本（输入框 + 会话音频卡共用）
+
+enum VoiceAudioTimeFormat {
+    static func clock(_ seconds: TimeInterval) -> String {
+        let value = max(0, Int(seconds.rounded(.down)))
+        return String(format: "%d:%02d", value / 60, value % 60)
+    }
+
+    /// 始终「当前 / 总时长」；未播放时当前时间是 0:00，不能只显示总时长。
+    static func progress(current: TimeInterval, total: TimeInterval) -> String {
+        let safeTotal = max(0, total)
+        let safeCurrent = min(max(0, current), safeTotal)
+        return "\(clock(safeCurrent)) / \(clock(safeTotal))"
+    }
+}
+
 // MARK: - [S180] 纯音频消息播放
 
 /// 会话里所有纯音频消息共用的播放器。
@@ -718,7 +734,7 @@ private final class ChatVoiceAudioMessageCard: UIView {
         titleLabel.textColor = .label
         titleLabel.lineBreakMode = .byTruncatingTail
 
-        timeLabel.font = .systemFont(ofSize: 11)
+        timeLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         timeLabel.textColor = .secondaryLabel
         timeLabel.textAlignment = .right
 
@@ -762,14 +778,12 @@ private final class ChatVoiceAudioMessageCard: UIView {
         let symbol = playing ? "pause.fill" : "play.fill"
         let config = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
         playButton.setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)
-        // [S189] 未播放先显示总时长；播放/暂停时显示「当前 / 总时长」。
+        // [S199] 未播放也直接显示「0:00 / 总时长」，不要点了播放才出现当前时间。
         let total = url.flatMap { player.totalDuration(for: $0) } ?? 0
-        if current, total > 0 {
-            timeLabel.text = "\(Self.format(player.currentTime)) / \(Self.format(total))"
-            progress = min(1, max(0, CGFloat(player.currentTime / total)))
-        } else if total > 0 {
-            timeLabel.text = Self.format(total)
-            progress = 0
+        if total > 0 {
+            let elapsed = current ? player.currentTime : 0
+            timeLabel.text = VoiceAudioTimeFormat.progress(current: elapsed, total: total)
+            progress = min(1, max(0, CGFloat(elapsed / total)))
         } else {
             timeLabel.text = ""
             progress = 0
@@ -794,10 +808,5 @@ private final class ChatVoiceAudioMessageCard: UIView {
         timeLabel.frame = CGRect(x: contentX + contentWidth - timeWidth, y: 6, width: timeWidth, height: 18)
         progressTrack.frame = CGRect(x: contentX, y: h - 15, width: contentWidth, height: 3)
         progressFill.frame = CGRect(x: 0, y: 0, width: contentWidth * progress, height: 3)
-    }
-
-    private static func format(_ seconds: TimeInterval) -> String {
-        let value = max(0, Int(seconds.rounded(.down)))
-        return String(format: "%d:%02d", value / 60, value % 60)
     }
 }

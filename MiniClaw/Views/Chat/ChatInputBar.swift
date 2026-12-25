@@ -582,12 +582,10 @@ private struct VoiceInputInlineAudioRow: View {
         return min(1, max(0, player.currentTime / player.duration))
     }
     private var timeText: String {
-        // [S189] 未发送的录音也要先显示录制总时长（不用等播放）。
+        // [S199] 未播放也直接显示「0:00 / 总时长」；当前时间 + 总时长始终同屏。
         guard let total = player.totalDuration(for: attachment.url), total > 0 else { return "" }
-        if isCurrent, player.duration > 0 {
-            return "\(Self.format(player.currentTime)) / \(Self.format(total))"
-        }
-        return Self.format(total)
+        let elapsed = isCurrent ? player.currentTime : 0
+        return VoiceAudioTimeFormat.progress(current: elapsed, total: total)
     }
 
     var body: some View {
@@ -620,6 +618,7 @@ private struct VoiceInputInlineAudioRow: View {
             if !timeText.isEmpty {
                 Text(timeText)
                     .font(.system(size: 11))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -635,11 +634,6 @@ private struct VoiceInputInlineAudioRow: View {
         }
         .frame(minHeight: 28)
         .contentShape(Rectangle())
-    }
-
-    private static func format(_ seconds: TimeInterval) -> String {
-        let value = max(0, Int(seconds.rounded(.down)))
-        return String(format: "%d:%02d", value / 60, value % 60)
     }
 }
 
