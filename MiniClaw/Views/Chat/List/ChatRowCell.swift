@@ -23,9 +23,11 @@ final class ChatRowCell: UICollectionViewCell {
     private let attachmentHost = ChatAttachmentHostView()
     private let attachmentPresenter = ChatAttachmentPresenter()
     private let respondingRing = ChatRespondingRing()
-    /// [S180] 纯音频用户消息的播放卡片；播放状态在 VoiceAudioMessagePlayer 单例里，
-    /// 所以流式 reloadData / cell 复用不会打断正在播的语音。
-    private var audioHostingController: UIHostingController<ChatVoiceAudioMessageView>?
+    /// [S180] 纯音频用户消息的播放卡片。S182 改为纯 UIKit 控件：
+    /// cell 里的 UIHostingController 会继承 contentView 波动的 safeArea.top（实测 0→122→0），
+    /// 把 48pt 固定音频行挤得上下错位；UIKit 卡片用绝对 frame，不受 safe area 影响。
+    /// 播放状态仍在 VoiceAudioMessagePlayer 单例里，所以流式 reloadData / cell 复用不打断。
+    private let audioControl = ChatVoiceAudioMessageControl()
     /// 会话 host 目录；ChatListController 在 render 前注入，用来解析 attachments/<name>。
     var audioBaseDirectory: URL?
     private var renderedRow: Row?
@@ -38,12 +40,9 @@ final class ChatRowCell: UICollectionViewCell {
         contentView.addSubview(respondingRing)
         // 附件视图在最上层：可点可滚，其余区域仍由透明选择宿主承接。
         contentView.addSubview(attachmentHost)
-        let audioHost = UIHostingController(rootView: ChatVoiceAudioMessageView(
-            urls: [], title: "", bubbleColor: Color(.tertiarySystemFill)))
-        audioHost.view.backgroundColor = .clear
-        audioHost.view.isHidden = true
-        contentView.addSubview(audioHost.view)
-        audioHostingController = audioHost
+        audioControl.backgroundColor = .clear
+        audioControl.isHidden = true
+        contentView.addSubview(audioControl)
         // [S154] 无文字宿主的行（思考/工具指示器、状态行）由 canvas 承接长按菜单；
         // 文字行被上层透明 ChatSelectionTextView 覆盖，走其 editMenuForTextIn 扩展。
         canvas.addInteraction(UIContextMenuInteraction(delegate: self))
@@ -60,7 +59,7 @@ final class ChatRowCell: UICollectionViewCell {
         canvas.frame = contentView.bounds
         selectionHost.frame = selectionFrame(in: contentView.bounds)
         attachmentHost.frame = contentView.bounds
-        audioHostingController?.view.frame = contentView.bounds
+        audioControl.frame = contentView.bounds
         // 复用换高后按新 bounds 重摆一次附件视图，避免沿用旧 rect。
         attachmentPresenter.sync(host: attachmentHost, layout: renderedLayout,
                                  rect: contentView.bounds)
@@ -85,15 +84,15 @@ final class ChatRowCell: UICollectionViewCell {
             selectionHost.install(attributed: attributed, containerWidth: layout?.containerWidth ?? bounds.width)
         }
         attachmentPresenter.sync(host: attachmentHost, layout: layout, rect: contentView.bounds)
-        // [S180] 纯音频用户消息：替换 canvas 的附件 chip 行为独立音频卡片。
+        // [S180/S182] 纯音频用户消息：替换 canvas 的附件 chip 行为独立音频卡片。
         if case .audioMessage(let paths) = row.kind, let base = audioBaseDirectory {
-            audioHostingController?.rootView = ChatVoiceAudioMessageView(
-                urls: paths.map { base.appendingPathComponent($0) },
-                title: String(localized: "voice_message"),
-                bubbleColor: Color(uiColor: style.userBubbleColor))
-            audioHostingController?.view.isHidden = false
+            audioControl.configure(urls: paths.map { base.appendingPathComponent($0) },
+                                   title: String(localized: "voice_message"),
+                                   bubbleColor: style.userBubbleColor)
+            audioControl.isHidden = false
         } else {
-            audioHostingController?.view.isHidden = true
+            audioControl.isHidden = true
+            audioControl.clear()
         }
         setNeedsLayout()
     }
@@ -101,7 +100,8 @@ final class ChatRowCell: UICollectionViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         attachmentPresenter.clear()
-        audioHostingController?.view.isHidden = true
+        audioControl.isHidden = true
+        audioControl.clear()
     }
 
     /// 选中宿主的框与「绘制文字的起点」完全对齐（同一份常量，不另算一套）。
@@ -207,7 +207,7 @@ private final class ChatRowCanvas: UIView {
         case .attachments(let paths):
             drawAttachments(paths, in: rect)
         case .audioMessage:
-            break // [S180] 由 cell 的 audioHostingController 画可播放卡片
+            break // [S180/S182] 由 cell 的 audioControl（UIKit）画可播放卡片
         case .header(let name):
             drawHeader(name, in: rect)
         case .assistantText:
@@ -693,6 +693,162 @@ private struct ChatVoiceAudioMessageRow: View {
                 .accessibilityLabel(Text(String(localized: "voice_input_cancel")))
             }
         }
+    }
+
+    private static func format(_ seconds: TimeInterval) -> String {
+        let value = max(0, Int(seconds.rounded(.down)))
+        return String(format: "%d:%02d", value / 60, value % 60)
+    }
+}
+
+
+// MARK: - [S182] 会话内语音消息卡片（纯 UIKit）
+
+/// 音频消息行的容器：每一条音频一张卡片，靠右对齐。完全用 cell 的 bounds 绝对布局，
+/// 不读取 safeAreaInsets，所以滚动到顶/键盘显隐不会把卡片挤偏。
+private final class ChatVoiceAudioMessageControl: UIView {
+    private var cards: [ChatVoiceAudioMessageCard] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(urls: [URL], title: String, bubbleColor: UIColor) {
+        clear()
+        cards = urls.map { _ in ChatVoiceAudioMessageCard() }
+        for card in cards { addSubview(card) }
+        for (card, url) in zip(cards, urls) {
+            card.configure(url: url, title: title, bubbleColor: bubbleColor)
+        }
+        setNeedsLayout()
+    }
+
+    func clear() {
+        for card in cards {
+            card.removeFromSuperview()
+            card.clear()
+        }
+        cards.removeAll()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let cardWidth = min(ChatLayoutMetrics.voiceAudioBubbleWidth, bounds.width)
+        var y: CGFloat = 0
+        for card in cards {
+            card.frame = CGRect(x: max(0, bounds.width - cardWidth), y: y,
+                                width: cardWidth, height: ChatLayoutMetrics.voiceAudioRowHeight)
+            y += ChatLayoutMetrics.voiceAudioRowHeight + ChatLayoutMetrics.queueRowSpacing
+        }
+    }
+}
+
+/// 单条语音消息：播放/暂停 + 标题 + 进度 + 时间。播放状态只读全局播放器
+/// （VoiceAudioMessagePlayer），不把播放状态存进 cell，因此 reloadData 不会断播。
+private final class ChatVoiceAudioMessageCard: UIView {
+    private let playButton = UIButton(type: .system)
+    private let titleLabel = UILabel()
+    private let timeLabel = UILabel()
+    private let progressTrack = UIView()
+    private let progressFill = UIView()
+    private var url: URL?
+    private var progress: CGFloat = 0
+    private var cancellables = Set<AnyCancellable>()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setupViews()
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func setupViews() {
+        backgroundColor = .tertiarySystemFill
+        layer.cornerRadius = ChatLayoutMetrics.bubbleCornerRadius
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+
+        playButton.tintColor = ChatLayoutMetrics.accentColor
+        playButton.backgroundColor = .secondarySystemBackground
+        playButton.layer.cornerRadius = 16
+        playButton.addTarget(self, action: #selector(togglePlay), for: .touchUpInside)
+
+        titleLabel.font = .systemFont(ofSize: 14, weight: .medium)
+        titleLabel.textColor = .label
+        titleLabel.lineBreakMode = .byTruncatingTail
+
+        timeLabel.font = .systemFont(ofSize: 11)
+        timeLabel.textColor = .secondaryLabel
+        timeLabel.textAlignment = .right
+
+        progressTrack.backgroundColor = UIColor.label.withAlphaComponent(0.12)
+        progressTrack.layer.cornerRadius = 1.5
+        progressFill.backgroundColor = ChatLayoutMetrics.accentColor
+        progressFill.layer.cornerRadius = 1.5
+
+        addSubview(playButton)
+        addSubview(titleLabel)
+        addSubview(timeLabel)
+        addSubview(progressTrack)
+        progressTrack.addSubview(progressFill)
+    }
+
+    func configure(url: URL, title: String, bubbleColor: UIColor) {
+        self.url = url
+        backgroundColor = bubbleColor
+        titleLabel.text = title
+        playButton.accessibilityLabel = title
+        cancellables.removeAll()
+        VoiceAudioMessagePlayer.shared.objectWillChange
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.refresh() }
+            }
+            .store(in: &cancellables)
+        refresh()
+    }
+
+    func clear() {
+        cancellables.removeAll()
+        url = nil
+        progress = 0
+        timeLabel.text = ""
+    }
+
+    private func refresh() {
+        let player = VoiceAudioMessagePlayer.shared
+        let current = url != nil && player.playingURL == url
+        let playing = current && player.isPlaying
+        let symbol = playing ? "pause.fill" : "play.fill"
+        let config = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+        playButton.setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)
+        if current, player.duration > 0 {
+            timeLabel.text = "\(Self.format(player.currentTime)) / \(Self.format(player.duration))"
+            progress = min(1, max(0, CGFloat(player.currentTime / player.duration)))
+        } else {
+            timeLabel.text = ""
+            progress = 0
+        }
+        setNeedsLayout()
+    }
+
+    @objc private func togglePlay() {
+        guard let url else { return }
+        VoiceAudioMessagePlayer.shared.toggle(url: url)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let h = bounds.height
+        let buttonSide: CGFloat = 32
+        playButton.frame = CGRect(x: 12, y: (h - buttonSide) / 2, width: buttonSide, height: buttonSide)
+        let contentX: CGFloat = 54
+        let contentWidth: CGFloat = max(0, bounds.width - contentX - 12)
+        let timeWidth: CGFloat = 64
+        titleLabel.frame = CGRect(x: contentX, y: 6, width: max(0, contentWidth - timeWidth - 4), height: 18)
+        timeLabel.frame = CGRect(x: contentX + contentWidth - timeWidth, y: 6, width: timeWidth, height: 18)
+        progressTrack.frame = CGRect(x: contentX, y: h - 15, width: contentWidth, height: 3)
+        progressFill.frame = CGRect(x: 0, y: 0, width: contentWidth * progress, height: 3)
     }
 
     private static func format(_ seconds: TimeInterval) -> String {
