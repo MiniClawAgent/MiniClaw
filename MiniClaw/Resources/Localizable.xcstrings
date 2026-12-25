@@ -1,441 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "developer_voice_input_send_audio_title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send raw audio (experimental)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "生音声を送信（実験的）"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "원본 오디오 전송 (실험적)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "发送原生音频（实验）"
-          }
-        }
-      }
-    },
-    "developer_voice_input_send_audio_desc" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Off: use Apple dictation and put/send the recognized text. On: skip Apple dictation, record WAV, and send it to the current model via input_audio. If the current model cannot accept audio input, the recording is kept as an attachment."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフ：Apple の音声認識で文字にして入力/送信。オン：Apple の音声認識を使わず WAV に録音し、input_audio で現在のモデルへ送信。音声入力に対応しないモデルでは添付として保持します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "끔: Apple 받아쓰기로 인식한 텍스트를 입력/전송합니다. 켬: Apple 받아쓰기를 건너뛰고 WAV로 녹음해 input_audio로 현재 모델에 보냅니다. 오디오 입력을 지원하지 않는 모델에서는 첨부로 유지합니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭：先用 Apple 系统听写识别成文字，再按现有流程填入或发送。开启：跳过 Apple 听写，直接录成 WAV，通过 input_audio 音频 API 发给当前模型；当前模型不支持音频输入时，录音会作为附件保留。"
-          }
-        }
-      }
-    },
-    "voice_input_recording" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recording…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "録音中…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "녹음 중…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在录音…"
-          }
-        }
-      }
-    },
-    "voice_message" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voice message"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声メッセージ"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성 메시지"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "语音消息"
-          }
-        }
-      }
-    },
-    "developer_voice_input_section" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voice input"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声入力"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성 입력"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "语音输入"
-          }
-        }
-      }
-    },
-    "developer_voice_input_title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hold-to-talk voice input (experimental)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "入力欄を長押しして音声入力（実験的）"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "입력란 길게 눌러 음성 입력 (실험적)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "长按输入框语音输入（实验）"
-          }
-        }
-      }
-    },
-    "developer_voice_input_desc" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When on, a long press on the input field starts voice input instead of showing the text selection menu. Choose Apple dictation or raw audio below. Off by default."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オンにすると、入力欄を長押しすると音声入力が始まり、テキスト選択メニューは表示されません。下で Apple の音声認識か生音声を選べます。既定はオフ。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "켜면 입력란을 길게 누를 때 텍스트 선택 메뉴 대신 음성 입력이 시작됩니다. 아래에서 Apple 받아쓰기 또는 원본 오디오를 선택할 수 있습니다. 기본값은 꺼짐."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开启后，长按输入框会直接进入语音输入，不再弹出文字选择菜单。下面可选 Apple 系统听写或原生音频模式。默认关闭。"
-          }
-        }
-      }
-    },
-    "developer_voice_input_send_on_release_title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send on finger release (experimental)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "指を離したら送信（実験的）"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "손을 떼면 바로 전송 (실험적)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "抬手直接发送（实验）"
-          }
-        }
-      }
-    },
-    "developer_voice_input_send_on_release_desc" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Off: keep listening after you lift your finger; tap Done to put the text in the input field. On: stop recognizing and send as soon as you lift your finger."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフ：指を離しても聞き続け、「完了」で文字を入力欄へ。オン：指を離すと認識を終えてそのまま送信。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "끔: 손을 들어도 계속 듣고 ‘완료’를 누르면 입력란에 넣습니다. 켬: 손을 떼면 인식을 마치고 바로 전송합니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭：抬手后继续听，点「完成」才把文字填进输入框。开启：抬手即结束识别并直接发送。"
-          }
-        }
-      }
-    },
-    "voice_input_listening" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Listening…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "聞いています…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "듣는 중…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在听…"
-          }
-        }
-      }
-    },
-    "voice_input_finishing" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recognizing…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "認識しています…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "인식 중…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在识别…"
-          }
-        }
-      }
-    },
-    "voice_input_preparing" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preparing speech recognition…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声認識を準備しています…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성 인식 준비 중…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在准备语音识别…"
-          }
-        }
-      }
-    },
-    "voice_input_finish" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Done"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完了"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "완료"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完成"
-          }
-        }
-      }
-    },
-    "voice_input_cancel" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancel"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "キャンセル"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "취소"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消"
-          }
-        }
-      }
-    },
-    "voice_input_speech_denied" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speech recognition permission was denied. Turn on Speech Recognition for MiniClaw in Settings."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声認識の権限が拒否されました。設定で MiniClaw の「音声認識」をオンにしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성 인식 권한이 거부되었습니다. 설정에서 MiniClaw의 음성 인식을 켜 주세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "语音识别权限被拒绝。请在系统设置中为 MiniClaw 开启「语音识别」。"
-          }
-        }
-      }
-    },
     "；" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -533,7 +98,6 @@
 
     },
     "%@ · %@" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -557,6 +121,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ / %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ / %2$@"
           }
         }
       }
@@ -586,6 +160,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ tokens"
+          }
+        }
+      }
+    },
+    "%@. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@. %2$@"
           }
         }
       }
@@ -5000,15 +4584,6 @@
         }
       }
     },
-    "attachments_modal_notice" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld attachment(s) not sent natively (unsupported modality); passed as file path hints instead" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "%lld 件の添付は非対応モダリティのためネイティブ送信せず、ファイルパス提示に切り替えました" } },
-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "%lld개 첨부는 지원하지 않는 모달리티라 원본 전송 대신 파일 경로 힌트로 전달했습니다" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "%lld 个附件模型不支持原生读取，已改为文件路径提示" } }
-      }
-    },
     "attachments" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5034,6 +4609,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "附件"
+          }
+        }
+      }
+    },
+    "attachments_modal_notice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld attachment(s) not sent natively (unsupported modality); passed as file path hints instead"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件の添付は非対応モダリティのためネイティブ送信せず、ファイルパス提示に切り替えました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld개 첨부는 지원하지 않는 모달리티라 원본 전송 대신 파일 경로 힌트로 전달했습니다"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个附件模型不支持原生读取，已改为文件路径提示"
           }
         }
       }
@@ -9449,10 +9053,30 @@
     "char_count_format" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "%lld chars" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "%lld 文字" } },
-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "%lld자" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "%lld 字" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld chars"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 文字"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld자"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 字"
+          }
+        }
       }
     },
     "characters_1_d_2_d" : {
@@ -12384,6 +12008,35 @@
         }
       }
     },
+    "context_compacted_marker" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context compacted"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンテキストを圧縮済み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨텍스트 압축됨"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已压缩上下文"
+          }
+        }
+      }
+    },
     "context_limit" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12471,31 +12124,31 @@
         }
       }
     },
-    "context_compacted_marker" : {
+    "context_message_overhead" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Context compacted"
+            "value" : "Message structure overhead"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コンテキストを圧縮済み"
+            "value" : "メッセージ構造のオーバーヘッド"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "컨텍스트 압축됨"
+            "value" : "메시지 구조 오버헤드"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已压缩上下文"
+            "value" : "消息结构开销"
           }
         }
       }
@@ -12554,35 +12207,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上下文占用 %@"
-          }
-        }
-      }
-    },
-    "context_message_overhead" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Message structure overhead"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メッセージ構造のオーバーヘッド"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "메시지 구조 오버헤드"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "消息结构开销"
           }
         }
       }
@@ -15983,6 +15607,35 @@
         }
       }
     },
+    "developer_attachment_panel_input_desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, focus expands the composer to two lines and + opens an attachment panel the same height as the keyboard. When off, the original single-line composer and + menu remain."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オンにすると、フォーカス時にコンポーザーが 2 行になり、＋ でキーボードと同じ高さの添付パネルが開きます。オフのときは従来の 1 行入力と ＋ メニューのままです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜면 포커스 시 입력창이 두 줄로 바뀌고 + 를 누르면 키보드와 같은 높이의 첨부 패널이 열립니다. 끄면 기존 한 줄 입력과 + 메뉴를 유지합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后，聚焦时输入框变为两行，点 + 弹出与键盘等高的附件面板。关闭时保持原来的单行输入和外置 + 菜单。"
+          }
+        }
+      }
+    },
     "developer_attachment_panel_input_section" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16041,31 +15694,205 @@
         }
       }
     },
-    "developer_attachment_panel_input_desc" : {
+    "developer_voice_input_desc" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When on, focus expands the composer to two lines and + opens an attachment panel the same height as the keyboard. When off, the original single-line composer and + menu remain."
+            "value" : "When on, a long press on the input field starts voice input instead of showing the text selection menu. Choose Apple dictation or raw audio below. Off by default."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オンにすると、フォーカス時にコンポーザーが 2 行になり、＋ でキーボードと同じ高さの添付パネルが開きます。オフのときは従来の 1 行入力と ＋ メニューのままです。"
+            "value" : "オンにすると、入力欄を長押しすると音声入力が始まり、テキスト選択メニューは表示されません。下で Apple の音声認識か生音声を選べます。既定はオフ。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "켜면 포커스 시 입력창이 두 줄로 바뀌고 + 를 누르면 키보드와 같은 높이의 첨부 패널이 열립니다. 끄면 기존 한 줄 입력과 + 메뉴를 유지합니다."
+            "value" : "켜면 입력란을 길게 누를 때 텍스트 선택 메뉴 대신 음성 입력이 시작됩니다. 아래에서 Apple 받아쓰기 또는 원본 오디오를 선택할 수 있습니다. 기본값은 꺼짐."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启后，聚焦时输入框变为两行，点 + 弹出与键盘等高的附件面板。关闭时保持原来的单行输入和外置 + 菜单。"
+            "value" : "开启后，长按输入框会直接进入语音输入，不再弹出文字选择菜单。下面可选 Apple 系统听写或原生音频模式。默认关闭。"
+          }
+        }
+      }
+    },
+    "developer_voice_input_section" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice input"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声入力"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 입력"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音输入"
+          }
+        }
+      }
+    },
+    "developer_voice_input_send_audio_desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: use Apple dictation and put/send the recognized text. On: skip Apple dictation, record WAV, and send it to the current model via input_audio. If the current model cannot accept audio input, the recording is kept as an attachment."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフ：Apple の音声認識で文字にして入力/送信。オン：Apple の音声認識を使わず WAV に録音し、input_audio で現在のモデルへ送信。音声入力に対応しないモデルでは添付として保持します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끔: Apple 받아쓰기로 인식한 텍스트를 입력/전송합니다. 켬: Apple 받아쓰기를 건너뛰고 WAV로 녹음해 input_audio로 현재 모델에 보냅니다. 오디오 입력을 지원하지 않는 모델에서는 첨부로 유지합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭：先用 Apple 系统听写识别成文字，再按现有流程填入或发送。开启：跳过 Apple 听写，直接录成 WAV，通过 input_audio 音频 API 发给当前模型；当前模型不支持音频输入时，录音会作为附件保留。"
+          }
+        }
+      }
+    },
+    "developer_voice_input_send_audio_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send raw audio (experimental)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "生音声を送信（実験的）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원본 오디오 전송 (실험적)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送原生音频（实验）"
+          }
+        }
+      }
+    },
+    "developer_voice_input_send_on_release_desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: keep listening after you lift your finger; tap Done to put the text in the input field. On: stop recognizing and send as soon as you lift your finger."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフ：指を離しても聞き続け、「完了」で文字を入力欄へ。オン：指を離すと認識を終えてそのまま送信。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끔: 손을 들어도 계속 듣고 ‘완료’를 누르면 입력란에 넣습니다. 켬: 손을 떼면 인식을 마치고 바로 전송합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭：抬手后继续听，点「完成」才把文字填进输入框。开启：抬手即结束识别并直接发送。"
+          }
+        }
+      }
+    },
+    "developer_voice_input_send_on_release_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send on finger release (experimental)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指を離したら送信（実験的）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "손을 떼면 바로 전송 (실험적)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "抬手直接发送（实验）"
+          }
+        }
+      }
+    },
+    "developer_voice_input_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold-to-talk voice input (experimental)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力欄を長押しして音声入力（実験的）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력란 길게 눌러 음성 입력 (실험적)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "长按输入框语音输入（实验）"
           }
         }
       }
@@ -16388,9 +16215,6 @@
           }
         }
       }
-    },
-    "Done" : {
-
     },
     "downgrade_even_on_transient_errors_always" : {
       "extractionState" : "manual",
@@ -38003,9 +37827,6 @@
         }
       }
     },
-    "No Page" : {
-
-    },
     "no_agent_reply_yet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45749,6 +45570,35 @@
         }
       }
     },
+    "pause_generation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause reply"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信を一時停止"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응답 일시정지"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停回复"
+          }
+        }
+      }
+    },
     "pause_resume_hint" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -46876,16 +46726,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "地点"
-          }
-        }
-      }
-    },
-    "plan=%@ rendered=%@ prov=%@ cache=%@ gen=%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "plan=%1$@ rendered=%2$@ prov=%3$@ cache=%4$@ gen=%5$@"
           }
         }
       }
@@ -49264,6 +49104,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "含每个会话隔离目录与共享工作区中真实占用的磁盘空间。"
+          }
+        }
+      }
+    },
+    "realtime_voice_model" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Realtime voice"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リアルタイム音声"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실시간 음성"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实时语音"
           }
         }
       }
@@ -52081,6 +51950,35 @@
         }
       }
     },
+    "resume_generation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume reply"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信を再開"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응답 계속"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续回复"
+          }
+        }
+      }
+    },
     "Retry" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -52167,9 +52065,6 @@
           }
         }
       }
-    },
-    "Revert Compact" : {
-
     },
     "review_model" : {
       "extractionState" : "manual",
@@ -53099,6 +52994,35 @@
         }
       }
     },
+    "screenshot_copied_paste_hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screenshot copied — paste it where you like"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリーンショットをコピーしました。貼り付けて使用できます"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크린샷을 복사했습니다. 원하는 곳에 붙여넣으세요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "截图已复制，可前往粘贴"
+          }
+        }
+      }
+    },
     "search" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -53505,35 +53429,6 @@
         }
       }
     },
-    "screenshot_copied_paste_hint" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Screenshot copied — paste it where you like"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリーンショットをコピーしました。貼り付けて使用できます"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "스크린샷을 복사했습니다. 원하는 곳에 붙여넣으세요"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "截图已复制，可前往粘贴"
-          }
-        }
-      }
-    },
     "select" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -53849,6 +53744,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "；"
+          }
+        }
+      }
+    },
+    "send" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전송"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送"
           }
         }
       }
@@ -57623,6 +57547,35 @@
         }
       }
     },
+    "speech_recognition_model" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech recognition"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声認識"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 인식"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音识别"
+          }
+        }
+      }
+    },
     "speech_recognition_permission" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -58489,6 +58442,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "STDIO 传输需要填写启动命令。"
+          }
+        }
+      }
+    },
+    "stop_generation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop reply"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信を停止"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응답 중지"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止回复"
           }
         }
       }
@@ -60320,12 +60302,6 @@
         }
       }
     },
-    "Terminal" : {
-
-    },
-    "Terminal is not available in this tool view yet. Use Settings > Terminal." : {
-
-    },
     "terminal_banner_bound" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -60818,9 +60794,6 @@
           }
         }
       }
-    },
-    "The summary will be discarded and the messages it covered will become active again." : {
-
     },
     "the_agent_failed_or_was_interrupted" : {
       "extractionState" : "manual",
@@ -61376,10 +61349,30 @@
     "thinking_content" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Thinking" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "思考内容" } },
-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "사고 내용" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "思考内容" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thinking"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思考内容"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사고 내용"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思考内容"
+          }
+        }
       }
     },
     "thinking_control" : {
@@ -62516,28 +62509,88 @@
     "tool_detail_arguments" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Arguments" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "引数" } },
-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "인자" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "参数" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arguments"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引数"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인자"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "参数"
+          }
+        }
       }
     },
     "tool_detail_duration" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Duration" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "所要時間" } },
-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "소요 시간" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "耗时" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duration"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所要時間"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "소요 시간"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "耗时"
+          }
+        }
       }
     },
     "tool_detail_result" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Result" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "結果" } },
-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "결과" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "结果" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Result"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결과"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结果"
+          }
+        }
       }
     },
     "tool_indicator_desc" : {
@@ -65092,6 +65145,238 @@
         }
       }
     },
+    "voice_input_cancel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャンセル"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "취소"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消"
+          }
+        }
+      }
+    },
+    "voice_input_finish" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "완료"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成"
+          }
+        }
+      }
+    },
+    "voice_input_finishing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recognizing…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認識しています…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인식 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在识别…"
+          }
+        }
+      }
+    },
+    "voice_input_listening" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listening…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聞いています…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "듣는 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在听…"
+          }
+        }
+      }
+    },
+    "voice_input_preparing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing speech recognition…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声認識を準備しています…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 인식 준비 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在准备语音识别…"
+          }
+        }
+      }
+    },
+    "voice_input_recording" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録音中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "녹음 중…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在录音…"
+          }
+        }
+      }
+    },
+    "voice_input_speech_denied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech recognition permission was denied. Turn on Speech Recognition for MiniClaw in Settings."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声認識の権限が拒否されました。設定で MiniClaw の「音声認識」をオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 인식 권한이 거부되었습니다. 설정에서 MiniClaw의 음성 인식을 켜 주세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音识别权限被拒绝。请在系统设置中为 MiniClaw 开启「语音识别」。"
+          }
+        }
+      }
+    },
+    "voice_message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice message"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声メッセージ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 메시지"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音消息"
+          }
+        }
+      }
+    },
     "voice_output" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -67090,21 +67375,6 @@
         }
       }
     },
-    "代际落后数：尚未接线（D6 的另一半，需要假流式驱动验证后再启用），此页不显示伪值。" : {
-
-    },
-    "最近 %@ 条 [Row]（新→旧）" : {
-
-    },
-    "最近帧采集窗口（新→旧）" : {
-
-    },
-    "导出" : {
-
-    },
-    "已复制" : {
-
-    },
     "已暂停 — 点继续恢复" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -67152,9 +67422,6 @@
     "湘ICP备2023018958号-16A" : {
 
     },
-    "矩阵夹具" : {
-
-    },
     "继续" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -67184,194 +67451,11 @@
         }
       }
     },
-    "send" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "전송"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "发送"
-          }
-        }
-      }
-    },
-    "pause_generation" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pause reply"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "返信を一時停止"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "응답 일시정지"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂停回复"
-          }
-        }
-      }
-    },
-    "resume_generation" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resume reply"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "返信を再開"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "응답 계속"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "继续回复"
-          }
-        }
-      }
-    },
-    "stop_generation" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stop reply"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "返信を停止"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "응답 중지"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "停止回复"
-          }
-        }
-      }
-    },
     "行数/测量次数/缓存命中率/最大偏差/最近 50 条 [Row]，并可导出 render-health.json。" : {
-
-    },
-    "计数器" : {
-
-    },
-    "还没有行级样本（滚动或进入会话后产生）" : {
 
     },
     "还没有转储。开启上面的开关后，发一条消息就会生成。" : {
 
-    },
-    "逐块类型/状态的完整统计用 tools/matrix_coverage.sh 读测试库；这里只看会话在不在、有多少条。" : {
-
-    },
-    "speech_recognition_model" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speech recognition"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "语音识别"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声認識"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "음성 인식"
-          }
-        }
-      }
-    },
-    "realtime_voice_model" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Realtime voice"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "实时语音"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リアルタイム音声"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "실시간 음성"
-          }
-        }
-      }
     }
   },
   "version" : "1.0"

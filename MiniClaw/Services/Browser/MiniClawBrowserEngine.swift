@@ -389,8 +389,13 @@ public final class MiniClawBrowserEngine: NSObject,ObservableObject {
     }
 
     private func registerGestureHandler(on webView: WKWebView) {
-        webView.configuration.userContentController
-            .add(WeakScriptMessageHandler(self), name: Self.gestureMessageHandlerName)
+        let controller = webView.configuration.userContentController
+        // [S187] 弹窗 (window.open) 的 configuration 与 opener 共用同一个
+        // WKUserContentController；同一个 name 只能注册一个 handler，直接 add 会抛
+        // NSInvalidArgumentException「Attempt to add a script message handler with name ... already exists」→ App 崩溃。
+        // 与 print handler 一样先 remove 再 add：新弹窗 tab 接管本 tab 的 gesture 回调。
+        controller.removeScriptMessageHandler(forName: Self.gestureMessageHandlerName)
+        controller.add(WeakScriptMessageHandler(self), name: Self.gestureMessageHandlerName)
     }
 
     private func registerPrintHandler(on webView: WKWebView) {
