@@ -10,8 +10,11 @@ import Foundation
 /// 三条设计约束：
 /// 1. **只补空缺，绝不覆盖**：供应商自己给的值才是权威。OpenRouter 的 `context_length`
 ///    可能是它自身路由层的可用上限，直接覆盖会造出"看着对、请求却超限"的配置。
-/// 2. **匹配有歧义就放弃**：OpenRouter 的 id 是 `vendor/model[:variant]`，按去掉前缀的
-///    叶名匹配；若同一叶名对应多个条目（不同 vendor 或不同变体），宁可不补也不猜。
+/// 2. **按模型 ID 精确匹配汇总层，不跨变体取最大值**：OpenRouter 的 id 是
+///    `vendor/model[:variant]`。去掉 vendor 前缀后的完整模型 ID（含 `:variant` 后缀）
+///    作为匹配键——`deepseek-v4.1-flash-1214` 只能命中同名汇总条目，不能命中
+///    `:batch` / `:tee`。返回的是 `/models` 的汇总 `top_provider.max_completion_tokens`，
+///    不使用 `/models/.../endpoints` 的逐 endpoint 上限。相同键若有跨 vendor 歧义则放弃。
 /// 3. **失败静默降级**：拉不到目录不影响"保存 key / 显示模型列表"主流程。
 actor OpenRouterCatalog {
     static let shared = OpenRouterCatalog()
@@ -41,27 +44,33 @@ actor OpenRouterCatalog {
         guard let index = await loadIndex(), !index.isEmpty else { return models }
 
         return models.map { model in
-            guard let entry = index[Self.leafKey(model.modelId)] else { return model }
-            var enriched = model
-
-            // 上下文：只有供应商没给时才补
-            if enriched.contextLimit <= 0, let ctx = entry.contextLength, ctx > 0 {
-                enriched.contextLimit = ctx
-            }
-            // 最大输出：同上
-            if enriched.maxOutputTokens == nil, let maxOut = entry.maxCompletionTokens, maxOut > 0 {
-                enriched.maxOutputTokens = maxOut
-            }
-            // 模态：只"补真"，不把供应商说支持的改回不支持
-            if entry.inputModalities.contains("image") { enriched.inputImage = true }
-            if entry.inputModalities.contains("audio") { enriched.inputAudio = true }
-            if entry.outputModalities.contains("image") { enriched.outputImage = true }
-            if entry.outputModalities.contains("audio") { enriched.outputAudio = true }
-            // 思考能力：目录确认支持时打开；不支持则不动（供应商可能已声明支持）
-            if entry.supportsReasoning { enriched.deepThinking = true }
-
-            return enriched
+            guard let entry = index[Self.modelKey(model.modelId)] else { return model }
+            return Self.apply(entry: entry, to: model)
         }
+    }
+
+    /// 把一条汇总层目录项应用到模型（只补空缺，不覆盖供应商/用户已有值）。
+    /// 保持为静态纯函数，便于测试；匹配键是完整模型 ID（含 variant 后缀）。
+    static func apply(entry: Entry, to model: ModelConfig) -> ModelConfig {
+        var enriched = model
+
+        // 上下文：只有供应商没给时才补
+        if enriched.contextLimit <= 0, let ctx = entry.contextLength, ctx > 0 {
+            enriched.contextLimit = ctx
+        }
+        // 最大输出：只有供应商没给时才用汇总层 top_provider.max_completion_tokens
+        if enriched.maxOutputTokens == nil, let maxOut = entry.maxCompletionTokens, maxOut > 0 {
+            enriched.maxOutputTokens = maxOut
+        }
+        // 模态：只"补真"，不把供应商说支持的改回不支持
+        if entry.inputModalities.contains("image") { enriched.inputImage = true }
+        if entry.inputModalities.contains("audio") { enriched.inputAudio = true }
+        if entry.outputModalities.contains("image") { enriched.outputImage = true }
+        if entry.outputModalities.contains("audio") { enriched.outputAudio = true }
+        // 思考能力：目录确认支持时打开；不支持则不动（供应商可能已声明支持）
+        if entry.supportsReasoning { enriched.deepThinking = true }
+
+        return enriched
     }
 
     // MARK: - 目录加载（带磁盘缓存）
@@ -106,11 +115,10 @@ actor OpenRouterCatalog {
 
     /// 把 OpenRouter 的响应解析成「叶名 → 条目」。
     ///
-    /// 两条判定规则（基于实测 470 条数据校准）：
-    /// - **跨厂商同叶名 ⇒ 丢弃**：实测当前 0 组，但规则要留着，别赌它永远不冲突；
-    /// - **同厂商多条目 ⇒ 择优，不丢弃**：实测 91 组来自 `:free` / `:batch` / `:nitro` 变体，
-    ///   它们指向同一个模型。优先取无变体后缀的那条；都有后缀时取上下文更大的一条，
-    ///   再按 id 字典序兜底（保证同一份数据每次结果一致）。
+    /// 判定规则：
+    /// - **按完整模型 ID（去掉 vendor 前缀）逐条精确匹配**：`:free` / `:batch` / `:tee`
+    ///   是独立 key，绝不合并、绝不跨变体取最大值；调用方只拿同名汇总条目的值；
+    /// - **跨厂商同 ID ⇒ 丢弃**：含义不确定，宁可不补也不猜。
     static func parse(_ data: Data) -> [String: Entry] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = root["data"] as? [[String: Any]] else { return [:] }
@@ -118,7 +126,6 @@ actor OpenRouterCatalog {
         struct Candidate {
             let id: String
             let vendor: String
-            let hasVariantSuffix: Bool
             let entry: Entry
         }
 
@@ -138,39 +145,30 @@ actor OpenRouterCatalog {
                 supportsReasoning: params.contains("reasoning") || item["reasoning"] != nil
             )
             let vendor = id.split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
-            let leafPart = id.split(separator: "/", maxSplits: 1).last.map(String.init) ?? id
-            buckets[leafKey(id), default: []].append(Candidate(
+            buckets[modelKey(id), default: []].append(Candidate(
                 id: id,
                 vendor: vendor,
-                hasVariantSuffix: leafPart.contains(":"),
                 entry: entry
             ))
         }
 
         var result: [String: Entry] = [:]
         for (key, candidates) in buckets {
-            // 跨厂商同名 ⇒ 含义不确定，放弃
+            // 跨厂商同名 ⇒ 含义不确定，放弃；同键同 vendor 重复时按 id 字典序稳定取第一条。
             guard Set(candidates.map(\.vendor)).count == 1 else { continue }
-            let chosen = candidates.sorted { lhs, rhs in
-                if lhs.hasVariantSuffix != rhs.hasVariantSuffix { return !lhs.hasVariantSuffix }
-                let lc = lhs.entry.contextLength ?? 0
-                let rc = rhs.entry.contextLength ?? 0
-                if lc != rc { return lc > rc }
-                return lhs.id < rhs.id
-            }.first
-            if let chosen { result[key] = chosen.entry }
+            if let chosen = candidates.sorted(by: { $0.id < $1.id }).first {
+                result[key] = chosen.entry
+            }
         }
         return result
     }
 
-    /// `vendor/model:variant` → `model`（去掉厂商前缀与变体后缀）。
-    static func leafKey(_ id: String) -> String {
+    /// `vendor/model:variant` → `model:variant`（只去掉厂商前缀；**保留 variant 后缀**）。
+    /// 按完整模型 ID 精确匹配 OpenRouter `/models` 的汇总层参数。
+    static func modelKey(_ id: String) -> String {
         var leaf = id
         if let slash = leaf.firstIndex(of: "/") {
             leaf = String(leaf[leaf.index(after: slash)...])
-        }
-        if let colon = leaf.firstIndex(of: ":") {
-            leaf = String(leaf[..<colon])
         }
         return leaf.lowercased()
     }
@@ -191,7 +189,8 @@ actor OpenRouterCatalog {
     private func readCache() -> ([String: Entry], Date)? {
         let url = cacheURL
         guard let data = try? Data(contentsOf: url),
-              let payload = try? JSONDecoder().decode(CachePayload.self, from: data) else { return nil }
+              let payload = try? JSONDecoder().decode(CachePayload.self, from: data),
+              payload.schemaVersion == Self.cacheSchemaVersion else { return nil }
         return (payload.index, payload.savedAt)
     }
 
@@ -200,7 +199,7 @@ actor OpenRouterCatalog {
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let payload = CachePayload(savedAt: Date(), index: index)
+            let payload = CachePayload(schemaVersion: Self.cacheSchemaVersion, savedAt: Date(), index: index)
             let data = try JSONEncoder().encode(payload)
             try data.write(to: url, options: .atomic)
         } catch {
@@ -208,7 +207,11 @@ actor OpenRouterCatalog {
         }
     }
 
+    /// 目录结构版本：旧缓存是 leafKey（跨变体择优）算出的，不能再复用（可能保存了 943718 等旧值）。
+    private static let cacheSchemaVersion = 2
+
     private struct CachePayload: Codable {
+        let schemaVersion: Int?
         let savedAt: Date
         let index: [String: Entry]
     }
