@@ -390,8 +390,12 @@ struct ChatInputBar: View {
                 }
             }
         }
-        .padding(.vertical, 2)
+        // [S184] 不要加 padding：普通输入行的 HStack 高度就是发送键 30pt。
+        // voicePanel 的按钮行同为 30pt，之前多出的 `.padding(.vertical, 2)` 把
+        // 输入胶囊从 46 撑到 50，底边锚定 → 整个消息区被顶高 4pt（3x=12px）。
+        // minHeight 锁 30：requestingPermission/finishing 无 30pt 勾按钮时也不变矮。
         .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minHeight: 30)
     }
 
     /// [S143] 占位文案随对话状态变化（恢复旧版语义）：
