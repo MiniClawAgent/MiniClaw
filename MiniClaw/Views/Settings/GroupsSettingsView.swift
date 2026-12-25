@@ -202,8 +202,10 @@ struct GroupsSettingsView: View {
         Section {
             modelSlotPicker(String(localized: "primary_model"), selection: $sessionSettings.mainModel, filter: .chat)
             modelSlotPicker(String(localized: "sub_model"), selection: $sessionSettings.secondaryModel, filter: .chat)
-            modelSlotPicker(String(localized: "speech_recognition_model"), selection: $sessionSettings.speechRecognitionModel, filter: .speechRecognition)
-            modelSlotPicker(String(localized: "voice_output"), selection: $sessionSettings.speechOutputModel, filter: .speechOutput)
+            modelSlotPicker(String(localized: "speech_recognition_model"), selection: $sessionSettings.speechRecognitionModel, filter: .speechRecognition,
+                            noneTitle: String(localized: "system_speech_recognition"))
+            modelSlotPicker(String(localized: "voice_output"), selection: $sessionSettings.speechOutputModel, filter: .speechOutput,
+                            noneTitle: String(localized: "system_speech_output"))
             modelSlotPicker(String(localized: "realtime_voice_model"), selection: $sessionSettings.realtimeVoiceModel, filter: .realtimeVoice)
         } header: {
             Text(String(localized: "settings_group"))
@@ -217,9 +219,10 @@ struct GroupsSettingsView: View {
     /// 语音识别=纯音频转文字；语音输出=文字进、音频出；实时语音=音频进+音频出。
     /// 语音槽不会出现 DeepSeek 这类只有文本能力的模型；
     /// 模型组也只有“全部成员都满足该能力”时才出现在语音槽里，避免运行时组内回退到不支持语音的模型。
-    private func modelSlotPicker(_ title: String, selection: Binding<ModelSelection>, filter: ModelSlotFilter) -> some View {
+    private func modelSlotPicker(_ title: String, selection: Binding<ModelSelection>, filter: ModelSlotFilter,
+                                 noneTitle: String? = nil) -> some View {
         Picker(title, selection: selection) {
-            Text(String(localized: "none")).tag(ModelSelection.none)
+            Text(noneTitle ?? String(localized: "none")).tag(ModelSelection.none)
             let visibleGroups = groups.filter { groupSupports($0, filter: filter) }
             if !visibleGroups.isEmpty {
                 Section(String(localized: "model_groups")) {

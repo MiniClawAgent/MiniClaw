@@ -554,8 +554,22 @@ final class VoiceAudioMessagePlayer: ObservableObject {
 
     private var player: AVAudioPlayer?
     private var progressTask: Task<Void, Never>?
+    /// [S189] 文件总时长缓存：未播放时也显示录制总时长（输入框语音条 + 会话语音卡共用）。
+    private var durationCache: [URL: TimeInterval] = [:]
 
     private init() {}
+
+    /// 未播放也能拿到的总时长；先查缓存/当前 player，再懒加载 AVAudioPlayer 读 duration。
+    func totalDuration(for url: URL) -> TimeInterval? {
+        if playingURL == url, duration > 0 { return duration }
+        if let cached = durationCache[url], cached > 0 { return cached }
+        guard let audioPlayer = try? AVAudioPlayer(contentsOf: url) else { return nil }
+        audioPlayer.prepareToPlay()
+        let value = audioPlayer.duration
+        guard value > 0 else { return nil }
+        durationCache[url] = value
+        return value
+    }
 
     /// 点 audio 消息卡片：同一文件切换播放/暂停；另一文件则停掉旧的从头播。
     func toggle(url: URL) {
@@ -748,9 +762,14 @@ private final class ChatVoiceAudioMessageCard: UIView {
         let symbol = playing ? "pause.fill" : "play.fill"
         let config = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
         playButton.setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)
-        if current, player.duration > 0 {
-            timeLabel.text = "\(Self.format(player.currentTime)) / \(Self.format(player.duration))"
-            progress = min(1, max(0, CGFloat(player.currentTime / player.duration)))
+        // [S189] 未播放先显示总时长；播放/暂停时显示「当前 / 总时长」。
+        let total = url.flatMap { player.totalDuration(for: $0) } ?? 0
+        if current, total > 0 {
+            timeLabel.text = "\(Self.format(player.currentTime)) / \(Self.format(total))"
+            progress = min(1, max(0, CGFloat(player.currentTime / total)))
+        } else if total > 0 {
+            timeLabel.text = Self.format(total)
+            progress = 0
         } else {
             timeLabel.text = ""
             progress = 0

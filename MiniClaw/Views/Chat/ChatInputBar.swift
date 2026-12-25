@@ -331,7 +331,23 @@ struct ChatInputBar: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
+            // [S189] 仅原生音频录音显示计时；文本听写（Apple/API ASR）不显示时间，
+            // 因为它最终会变成文字内容。
+            if voiceInput.isRecordingRawAudio, let startedAt = voiceInput.startedAt,
+               case .listening = voiceInput.phase {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(Self.audioDurationText(context.date.timeIntervalSince(startedAt)))
+                        .font(.callout)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
+    }
+
+    private static func audioDurationText(_ seconds: TimeInterval) -> String {
+        let value = max(0, Int(seconds.rounded(.down)))
+        return String(format: "%d:%02d", value / 60, value % 60)
     }
 
     /// [S179] 面板顶部展示「输入框已有草稿 + 本次语音转写」的合成预览。
@@ -566,8 +582,12 @@ private struct VoiceInputInlineAudioRow: View {
         return min(1, max(0, player.currentTime / player.duration))
     }
     private var timeText: String {
-        guard isCurrent, player.duration > 0 else { return "" }
-        return "\(Self.format(player.currentTime)) / \(Self.format(player.duration))"
+        // [S189] 未发送的录音也要先显示录制总时长（不用等播放）。
+        guard let total = player.totalDuration(for: attachment.url), total > 0 else { return "" }
+        if isCurrent, player.duration > 0 {
+            return "\(Self.format(player.currentTime)) / \(Self.format(total))"
+        }
+        return Self.format(total)
     }
 
     var body: some View {
