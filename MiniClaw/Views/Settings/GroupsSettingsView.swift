@@ -301,6 +301,44 @@ struct GroupsSettingsView: View {
             provider.models.contains(where: { !$0.hidden })
         }
 
+        // [S194] 与 Minis 的 SystemVoiceProvider section 对齐：模型选项里也能看到
+        // 内置系统语音的两个虚拟模型（不在 providers.json、不可编辑/不刷 API）。
+        Section {
+            ForEach(SystemSpeechCatalog.models) { model in
+                HStack(spacing: 12) {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.resolvedName)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                        Text(String(localized: "system_speech"))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    Spacer()
+                    if model.inputAudio {
+                        Text(String(localized: "voice_input"))
+                            .font(.caption2)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                    }
+                    if model.outputAudio {
+                        Text(String(localized: "voice_output"))
+                            .font(.caption2)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                    }
+                }
+            }
+        } header: {
+            Text(String(localized: "system_speech"))
+        }
+
         Section {
             if enabledProviders.isEmpty {
                 Text(String(localized: "no_enabled_providers_yet"))
