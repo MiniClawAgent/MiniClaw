@@ -45,6 +45,27 @@ final class ToolMetadataTests: XCTestCase {
         XCTAssertTrue(speech?.rules.contains("apple_speech") ?? false)
     }
 
+    func testPluginCreatorSkillMandatesPurposeAndRules() throws {
+        let mpks = Bundle.main.urls(forResourcesWithExtension: "mpk", subdirectory: nil) ?? []
+        guard let mpk = mpks.first(where: { $0.lastPathComponent.contains("plugin-creator") }) else {
+            return XCTFail("缺少内置 plugin-creator mpk")
+        }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("s201-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try ZipArchive.extract(at: mpk, into: tmp)
+        let skillURL = try XCTUnwrap(
+            FileManager.default.enumerator(at: tmp, includingPropertiesForKeys: nil)?
+                .compactMap { $0 as? URL }
+                .first(where: { $0.lastPathComponent == "SKILL.md" })
+        )
+        let text = try String(contentsOf: skillURL, encoding: .utf8)
+        XCTAssertTrue(text.contains("purpose"))
+        XCTAssertTrue(text.contains("rules"))
+        XCTAssertTrue(text.contains("缺任一项视为不合格"))
+        XCTAssertTrue(text.contains("plugin.json"))
+    }
+
     func testRulesAreAppendedToModelVisibleSchemaAndRouterCanHideTool() {
         let wrapped = ToolWithPluginRules(base: DummyMetadataTool(), rules: "仅当用户明确要求时调用。")
         let router = ToolRouter()

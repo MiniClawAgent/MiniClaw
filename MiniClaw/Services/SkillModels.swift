@@ -42,8 +42,8 @@ struct PluginManifest: Codable {
     var conflictsWith: [String] = []
     var author: String = ""
     var license: String = ""
-    /// 一句话描述（≤30 字）：插件列表与详情页展示，让用户一眼明白插件用途。
-    /// 内置插件必填；第三方选填，缺省时显示"无描述"。
+    /// 面向用户的用途说明：写清插件做什么、什么时候适用（不能只写「XX 工具集」这种泛泛分类）。
+    /// 插件列表与详情页展示；内置插件必填，第三方选填，缺省时显示"无描述"。
     var description: String = ""
     var icon: String = ""
 
