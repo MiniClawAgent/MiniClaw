@@ -1,8 +1,8 @@
 import XCTest
 @testable import MiniClaw
 
-/// S170/S185 模型管理语音槽位候选过滤：语音识别=纯 audio→text；语音输入=audio in + text in/out；
-/// 语音输出=text in + audio out；实时语音=audio in + audio out。
+/// S170/S185/S186 模型管理语音槽位候选过滤：语音识别=纯 audio→text；语音输出=text in + audio out；
+/// 实时语音=audio in + audio out。「语音输入」不是槽位，是主模型的 inputAudio 能力。
 final class ModelSlotFilterTests: XCTestCase {
     private func model(inputText: Bool = true, outputText: Bool = true,
                        inputAudio: Bool = false, outputAudio: Bool = false) -> ModelConfig {
@@ -17,16 +17,9 @@ final class ModelSlotFilterTests: XCTestCase {
 
     func testChatFilterStillRequiresTextInputAndOutput() {
         XCTAssertTrue(ModelSlotFilter.chat.accepts(model(inputText: true, outputText: true)))
+        XCTAssertTrue(ModelSlotFilter.chat.accepts(model(inputText: true, outputText: true, inputAudio: true)))
         XCTAssertFalse(ModelSlotFilter.chat.accepts(model(inputText: true, outputText: false)))
         XCTAssertFalse(ModelSlotFilter.chat.accepts(model(inputText: false, outputText: true)))
-    }
-
-    func testSpeechInputRequiresAudioInputAndTextOutput() {
-        XCTAssertTrue(ModelSlotFilter.speechInput.accepts(model(outputText: true, inputAudio: true)))
-        XCTAssertFalse(ModelSlotFilter.speechInput.accepts(model(outputText: false, inputAudio: true)))
-        XCTAssertFalse(ModelSlotFilter.speechInput.accepts(model(outputText: true, inputAudio: false)))
-        // [S185] 纯 ASR（inputText=false）不是语音输入对话模型。
-        XCTAssertFalse(ModelSlotFilter.speechInput.accepts(model(inputText: false, outputText: true, inputAudio: true)))
     }
 
     func testSpeechOutputRequiresTextInputAndAudioOutput() {
@@ -35,17 +28,20 @@ final class ModelSlotFilterTests: XCTestCase {
         XCTAssertFalse(ModelSlotFilter.speechOutput.accepts(model(inputText: true, outputAudio: false)))
     }
 
-    func testPlainTextModelDoesNotEnterEitherSpeechSlot() {
+    func testPlainTextModelIsChatButNotSpeechOutputOrRealtime() {
         let deepSeekLike = model(inputText: true, outputText: true, inputAudio: false, outputAudio: false)
-        XCTAssertFalse(ModelSlotFilter.speechInput.accepts(deepSeekLike))
+        XCTAssertTrue(ModelSlotFilter.chat.accepts(deepSeekLike))
         XCTAssertFalse(ModelSlotFilter.speechOutput.accepts(deepSeekLike))
+        XCTAssertFalse(ModelSlotFilter.speechRecognition.accepts(deepSeekLike))
+        XCTAssertFalse(ModelSlotFilter.realtimeVoice.accepts(deepSeekLike))
     }
 
-    func testAudioModelWithBothTextModalitiesPassesBothSpeechSlots() {
+    func testAudioInOutModelIsChatAndRealtime() {
         let audioModel = model(inputText: true, outputText: true, inputAudio: true, outputAudio: true)
-        XCTAssertTrue(ModelSlotFilter.speechInput.accepts(audioModel))
-        XCTAssertTrue(ModelSlotFilter.speechOutput.accepts(audioModel))
         XCTAssertTrue(ModelSlotFilter.chat.accepts(audioModel))
+        XCTAssertTrue(ModelSlotFilter.speechOutput.accepts(audioModel))
+        XCTAssertTrue(ModelSlotFilter.realtimeVoice.accepts(audioModel))
+        XCTAssertFalse(ModelSlotFilter.speechRecognition.accepts(audioModel))
     }
 
     // MARK: [S185] 三种语音概念互相独立
@@ -53,15 +49,14 @@ final class ModelSlotFilterTests: XCTestCase {
     func testSpeechRecognitionIsAudioInTextOutWithoutTextInput() {
         let whisperLike = model(inputText: false, outputText: true, inputAudio: true, outputAudio: false)
         XCTAssertTrue(ModelSlotFilter.speechRecognition.accepts(whisperLike))
-        XCTAssertFalse(ModelSlotFilter.speechInput.accepts(whisperLike))
         XCTAssertFalse(ModelSlotFilter.chat.accepts(whisperLike))
         XCTAssertFalse(ModelSlotFilter.realtimeVoice.accepts(whisperLike))
     }
 
-    func testNativeAudioChatModelIsSpeechInputNotSpeechRecognition() {
+    func testNativeAudioChatModelIsMainChatModelNotSpeechRecognition() {
         let audioLLM = model(inputText: true, outputText: true, inputAudio: true, outputAudio: false)
+        XCTAssertTrue(ModelSlotFilter.chat.accepts(audioLLM))
         XCTAssertFalse(ModelSlotFilter.speechRecognition.accepts(audioLLM))
-        XCTAssertTrue(ModelSlotFilter.speechInput.accepts(audioLLM))
         XCTAssertFalse(ModelSlotFilter.realtimeVoice.accepts(audioLLM))
     }
 

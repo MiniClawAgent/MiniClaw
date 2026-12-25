@@ -23,7 +23,7 @@ QA/
 ├─ Tests/RowProjectionTests.swift   # 行投影：轮分组、文字切片、空白片、压缩标记、position 吸附
 ├─ Tests/HeightAuthorityTests.swift # 行表：纯函数复算、增量复用、压缩标记高度、索引、宽度
 ├─ Tests/VoiceTranscriptComposerTests.swift # 听写文字并入输入框草稿（S166 新增 5 例）
-├─ Tests/ModelSlotFilterTests.swift # 语音输入/输出模型候选过滤（S170 新增 5 例）
+├─ Tests/ModelSlotFilterTests.swift # 语音识别/语音输出/实时语音候选过滤（S186 为 7 例）
 ├─ Tests/VoiceInputEntryPolicyTests.swift # 长按语音入口：折叠态才可，展开态不行（S175 新增 4 例）
 ├─ Gates/height_gate.sh             # 只允许 HeightAuthority/TextKitLayout 单一入口
 ├─ Gates/render_gate.sh             # 滚动写点/usedRect/行投影入口的门禁

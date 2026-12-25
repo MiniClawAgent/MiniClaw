@@ -90,13 +90,13 @@ xcodebuild -project MiniClaw.xcodeproj -scheme MiniClawQA -configuration Debug \
   `@testable import MiniClaw` 可访问内部类型（仅测试构建）。
 - 测试的数据全部是代码内固定样本：`RowSource`（手写 content/reasoning/tools/position/order/status）、
   `Row`（手写用户/助手行），固定宽 343、固定字体，不读会话数据库、不联网、不调模型。
-- 当前 33 个：`HeightAuthorityTests` 6（建表确定性/offset 间距、增量 patch 复用、压缩标记高、
+- 当前 32 个：`HeightAuthorityTests` 6（建表确定性/offset 间距、增量 patch 复用、压缩标记高、
   `index(atY:)`、宽度口径、空表）；`RowProjectionTests` 5（轮次分组、隐藏思考、纯空白片、
   压缩标记位置、`snapToRoundBoundary`）；`VoiceTranscriptComposerTests` 5（听写文字并入草稿）；
-  `ModelSlotFilterTests` 8（语音识别=纯 audio→text、语音输入/输出=audio 对话模型、实时语音=audio in+out 的能力门槛）；
+  `ModelSlotFilterTests` 7（语音识别=纯 audio→text、语音输出=TTS、实时语音=audio in+out 的能力门槛；主模型可带 audio input，不再有语音输入槽）；
   `VoiceInputEntryPolicyTests` 4（长按语音只在输入框折叠态入口生效）；
   `VoiceAudioMessageRowTests` 5（纯音频用户消息投影为 audioMessage 行、带文字/混合附件仍走附件 chip 行、语音行高=单行用户文字气泡高）。
-- 2026-12-24 16:08 iPhone Air 真机 11 tests 0 failures；S166 语音听写 +5 个 composer 用例后 16 tests；S170 语音模型槽位过滤 +5 个用例后 21 tests；S175 长按入口门控 +4 个用例后共 25 个；S180 原生音频消息行投影 +4 个用例后共 29 个；S181 语音行高规范 +1 个用例后共 30 个；S185 三种语音模型概念拆分 +3 个用例后共 33 个。
+- 2026-12-24 16:08 iPhone Air 真机 11 tests 0 failures；S166 语音听写 +5 个 composer 用例后 16 tests；S170 语音模型槽位过滤 +5 个用例后 21 tests；S175 长按入口门控 +4 个用例后共 25 个；S180 原生音频消息行投影 +4 个用例后共 29 个；S181 语音行高规范 +1 个用例后共 30 个；S185 三种语音模型概念拆分 +3 个用例后共 33 个；S186 按唐唐纠正删掉语音输入槽、保留 7 条过滤用例后共 32 个。
   Mac 的 iOS 兼容目标（Designed for iPad，不是模拟器）也跑通过。
 
 ### 4.3 一次完整流程

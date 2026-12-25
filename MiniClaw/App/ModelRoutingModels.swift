@@ -5,7 +5,6 @@ import Foundation
 enum ModelGroupPurpose {
     case main
     case secondary
-    case speechInput
     case speechOutput
     /// [S185] 只做语音转文字（ASR/STT）的独立槽位。
     case speechRecognition

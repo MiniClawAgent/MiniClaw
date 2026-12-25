@@ -65,7 +65,8 @@ struct ModelGroup: Identifiable, Codable, Equatable {
     }
 }
 
-/// 模型槽位选择：主/副/语音输入/语音输出/语音识别/实时语音可指向"模型组"或"单个模型"，也可不指定。
+/// 模型槽位选择：主/副/语音输出/语音识别/实时语音可指向"模型组"或"单个模型"，也可不指定。
+/// 「语音输入」不是槽位，是主模型自己的能力（ModelConfig.inputAudio）。
 /// [ModelEntry 重构] 单模型用 compositeKey("{providerId}/{modelId}") 定位，跨设备稳定。
 /// 对齐 SessionModelSource（directEntry + group）。
 enum ModelSelection: Codable, Equatable, Hashable {
@@ -137,7 +138,6 @@ struct SessionSettings: Codable, Equatable {
     /// 解码兼容旧版 settings.json 的 mainModelGroupId 等 UUID 字段（自动迁移为 .group）。
     var mainModel: ModelSelection = .none
     var secondaryModel: ModelSelection = .none
-    var speechInputModel: ModelSelection = .none
     var speechOutputModel: ModelSelection = .none
     /// [S185] 只做语音转文字（ASR/STT）的模型，独立于对话/音频输入模型。
     var speechRecognitionModel: ModelSelection = .none
@@ -161,7 +161,7 @@ struct SessionSettings: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case autoGenerateTitle, defaultModelId, maxContextMessages, streamResponses
-        case mainModel, secondaryModel, speechInputModel, speechOutputModel
+        case mainModel, secondaryModel, speechOutputModel
         case speechRecognitionModel, realtimeVoiceModel
         case topP, frequencyPenalty, presencePenalty, seed, parallelToolCalls, responseFormat
     }
@@ -177,7 +177,6 @@ struct SessionSettings: Codable, Equatable {
         // 无旧数据兼容：缺 key 直接解码失败（需删 App + 清 Derived Data 重装）。
         mainModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .mainModel)) ?? .none
         secondaryModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .secondaryModel)) ?? .none
-        speechInputModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .speechInputModel)) ?? .none
         speechOutputModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .speechOutputModel)) ?? .none
         speechRecognitionModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .speechRecognitionModel)) ?? .none
         realtimeVoiceModel = (try? c.decodeIfPresent(ModelSelection.self, forKey: .realtimeVoiceModel)) ?? .none
@@ -198,7 +197,6 @@ struct SessionSettings: Codable, Equatable {
         try c.encode(streamResponses, forKey: .streamResponses)
         try c.encode(mainModel, forKey: .mainModel)
         try c.encode(secondaryModel, forKey: .secondaryModel)
-        try c.encode(speechInputModel, forKey: .speechInputModel)
         try c.encode(speechOutputModel, forKey: .speechOutputModel)
         try c.encode(speechRecognitionModel, forKey: .speechRecognitionModel)
         try c.encode(realtimeVoiceModel, forKey: .realtimeVoiceModel)

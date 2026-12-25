@@ -6,15 +6,14 @@ private struct ProviderModelSelection: Identifiable {
     var id: UUID { model.id }
 }
 
-/// 模型槽位能力过滤口径（[S185] 三种语音概念严格区分）：
+/// 模型槽位能力过滤口径（[S185/S186] 三种语音概念严格区分）：
 /// - speechRecognition = 语音识别（ASR/STT）：音频进→文字出，纯转写模型，不能当对话模型；
-/// - speechInput = 语音输入：能直接理解原生音频的对话模型（必须同时能读文字）；
-/// - speechOutput = 语音输出：能生成音频的对话/朗读模型；
+/// - speechOutput = 语音输出（TTS）：文字进→音频出；
 /// - realtimeVoice = 实时语音：音频进 + 音频出的模型。
+/// 「语音输入」不是槽位：它是主模型自己的能力（ModelConfig.inputAudio）。
 enum ModelSlotFilter {
     case chat
     case speechRecognition
-    case speechInput
     case speechOutput
     case realtimeVoice
 
@@ -25,9 +24,6 @@ enum ModelSlotFilter {
         case .speechRecognition:
             // ASR 是纯 audio→text：不能同时接受文字输入，否则就是普通音频对话模型。
             return model.inputAudio && model.outputText && !model.inputText
-        case .speechInput:
-            // 原生音频对话模型：支持音频输入，但仍具备文字输入能力；排除纯 ASR。
-            return model.inputAudio && model.inputText && model.outputText
         case .speechOutput:
             return model.inputText && model.outputAudio
         case .realtimeVoice:
@@ -206,42 +202,19 @@ struct GroupsSettingsView: View {
         Section {
             modelSlotPicker(String(localized: "primary_model"), selection: $sessionSettings.mainModel, filter: .chat)
             modelSlotPicker(String(localized: "sub_model"), selection: $sessionSettings.secondaryModel, filter: .chat)
+            modelSlotPicker(String(localized: "speech_recognition_model"), selection: $sessionSettings.speechRecognitionModel, filter: .speechRecognition)
+            modelSlotPicker(String(localized: "voice_output"), selection: $sessionSettings.speechOutputModel, filter: .speechOutput)
+            modelSlotPicker(String(localized: "realtime_voice_model"), selection: $sessionSettings.realtimeVoiceModel, filter: .realtimeVoice)
         } header: {
             Text(String(localized: "settings_group"))
         } footer: {
             Text(String(localized: "choose_a_model_group_or_a_single_model_per_purpose_none_means_unspecified_the_secondary_model_also_handles_all_background_tasks_titles_memory_subagents_embedding_etc_subagents_automatically_use_the_secondary_model_no_separate_setup_needed"))
         }
-
-        // [S185] 三种语音概念分别成组，不能与主/副对话模型混在一起。
-        Section {
-            modelSlotPicker(String(localized: "speech_recognition_model"), selection: $sessionSettings.speechRecognitionModel, filter: .speechRecognition)
-        } header: {
-            Text(String(localized: "speech_recognition_model"))
-        } footer: {
-            Text(String(localized: "speech_recognition_model_footer"))
-        }
-
-        Section {
-            modelSlotPicker(String(localized: "speech_input_native_model"), selection: $sessionSettings.speechInputModel, filter: .speechInput)
-            modelSlotPicker(String(localized: "speech_output_audio_model"), selection: $sessionSettings.speechOutputModel, filter: .speechOutput)
-        } header: {
-            Text(String(localized: "speech_input_output_models"))
-        } footer: {
-            Text(String(localized: "speech_input_output_footer"))
-        }
-
-        Section {
-            modelSlotPicker(String(localized: "realtime_voice_model"), selection: $sessionSettings.realtimeVoiceModel, filter: .realtimeVoice)
-        } header: {
-            Text(String(localized: "realtime_voice_model"))
-        } footer: {
-            Text(String(localized: "realtime_voice_footer"))
-        }
     }
 
     /// 槽位选择器：模型组优先展示，其后为拉取到的单模型（按名称排序）。
-    /// `filter` 决定这个槽位能选什么：主/副=文本输入+输出；语音识别=纯音频转文字；
-    /// 语音输入=原生音频对话（文字/音频进、文字出）；语音输出=文字进、音频出；实时语音=音频进+音频出。
+    /// `filter` 决定这个槽位能选什么：主/副=文本输入+输出（主模型多模态 audio input 由能力字段控制）；
+    /// 语音识别=纯音频转文字；语音输出=文字进、音频出；实时语音=音频进+音频出。
     /// 语音槽不会出现 DeepSeek 这类只有文本能力的模型；
     /// 模型组也只有“全部成员都满足该能力”时才出现在语音槽里，避免运行时组内回退到不支持语音的模型。
     private func modelSlotPicker(_ title: String, selection: Binding<ModelSelection>, filter: ModelSlotFilter) -> some View {
@@ -346,6 +319,27 @@ struct GroupsSettingsView: View {
                                             Text(model.modelId)
                                                 .font(.caption2)
                                                 .foregroundStyle(.tertiary)
+                                        }
+                                        // [S186] 语音输入不是模型槽位，而是主模型自己的能力：
+                                        // 在模型卡上直接标记 audio 输入/输出能力，能不能原生收发一目了然。
+                                        if model.inputAudio || model.outputAudio {
+                                            HStack(spacing: 4) {
+                                                if model.inputAudio {
+                                                    Text(String(localized: "voice_input"))
+                                                        .font(.caption2)
+                                                        .padding(.horizontal, 5)
+                                                        .padding(.vertical, 1)
+                                                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                                }
+                                                if model.outputAudio {
+                                                    Text(String(localized: "voice_output"))
+                                                        .font(.caption2)
+                                                        .padding(.horizontal, 5)
+                                                        .padding(.vertical, 1)
+                                                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                                }
+                                            }
+                                            .foregroundStyle(.secondary)
                                         }
                                     }
                                     Spacer()
@@ -468,7 +462,6 @@ struct GroupsSettingsView: View {
         }
         clear(&sessionSettings.mainModel)
         clear(&sessionSettings.secondaryModel)
-        clear(&sessionSettings.speechInputModel)
         clear(&sessionSettings.speechOutputModel)
         clear(&sessionSettings.speechRecognitionModel)
         clear(&sessionSettings.realtimeVoiceModel)
@@ -509,7 +502,6 @@ struct GroupsSettingsView: View {
                 selection = .none
             }
         }
-        normalizeSpeech(&sessionSettings.speechInputModel, filter: .speechInput)
         normalizeSpeech(&sessionSettings.speechOutputModel, filter: .speechOutput)
         normalizeSpeech(&sessionSettings.speechRecognitionModel, filter: .speechRecognition)
         normalizeSpeech(&sessionSettings.realtimeVoiceModel, filter: .realtimeVoice)
@@ -528,7 +520,6 @@ struct GroupsSettingsView: View {
         let current = SettingsStore.shared.settings.session
         guard current.mainModel != sessionSettings.mainModel ||
                 current.secondaryModel != sessionSettings.secondaryModel ||
-                current.speechInputModel != sessionSettings.speechInputModel ||
                 current.speechOutputModel != sessionSettings.speechOutputModel ||
                 current.speechRecognitionModel != sessionSettings.speechRecognitionModel ||
                 current.realtimeVoiceModel != sessionSettings.realtimeVoiceModel else {
@@ -540,7 +531,6 @@ struct GroupsSettingsView: View {
         ) { (settings: inout SessionSettings) in
             settings.mainModel = sessionSettings.mainModel
             settings.secondaryModel = sessionSettings.secondaryModel
-            settings.speechInputModel = sessionSettings.speechInputModel
             settings.speechOutputModel = sessionSettings.speechOutputModel
             settings.speechRecognitionModel = sessionSettings.speechRecognitionModel
             settings.realtimeVoiceModel = sessionSettings.realtimeVoiceModel
