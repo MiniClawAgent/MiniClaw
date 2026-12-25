@@ -93,7 +93,12 @@ enum ThinkingDurationFormatter {
 
     static func string(_ seconds: TimeInterval) -> String {
         guard seconds.isFinite else { return "" }
-        let total = max(0, Int(seconds.rounded(.down)))
+        // [S192] <10s 精确到 0.1s（0.6s 不能显示成 0s）；>=10s 不显示小数。
+        let tenths = max(0, Int((seconds * 10).rounded()))
+        if tenths < 100 {
+            return "\(tenths / 10).\(tenths % 10)s"
+        }
+        let total = tenths / 10
         if total < 60 { return "\(total)s" }
         return "\(total / 60)m\(total % 60)s"
     }
