@@ -232,6 +232,23 @@ final class MCLPairKeyAgreementTests: XCTestCase {
         XCTAssertEqual(MCLPairKeyAgreement.publicKey(base64: encoded)?.rawRepresentation, key.rawRepresentation)
         XCTAssertNil(MCLPairKeyAgreement.publicKey(base64: "not-a-key"))
     }
+
+    func testFixedVectorMatchesNodeCrypto() throws {
+        let hostRaw = Data((1...32).map { UInt8($0) })
+        let deviceRaw = Data((33...64).map { UInt8($0) })
+        let host = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: hostRaw)
+        let device = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: deviceRaw)
+        func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
+        XCTAssertEqual(hex(host.publicKey.rawRepresentation),
+                       "07a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7c")
+        XCTAssertEqual(hex(device.publicKey.rawRepresentation),
+                       "5869aff450549732cbaaed5e5df9b30a6da31cb0e5742bad5ad4a1a768f1a67b")
+        let key = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: "host-1", deviceID: "device-1", pairingID: "pair-1"
+        )
+        XCTAssertEqual(hex(key), "54f8c3f990645c6e1adf96c15b5bd8dd32570d43fb6ec2ecae0bb0c890589f87")
+    }
 }
 
 final class MCLPairingWindowTests: XCTestCase {
