@@ -103,7 +103,7 @@ xcodebuild -project MiniClaw.xcodeproj -scheme MiniClawQA -configuration Debug \
   `OutputSpeedSamplePolicyTests` 2（极短解码窗口如 52tok/4ms 不得进入速度统计，100ms 起才算有效）；
   `UserAttachmentChipLayoutTests` 2（单个/多个附件 chip 以行右缘对齐、overflow +N 最右对齐）；
   `SessionListTimeDisplayTests` 2（<1分钟→1分钟内、<1小时→整分钟、≥1小时沿用 relative）；
-  `HomeHeaderTintTests` 2（随机 seed 起色在范围内、每秒漂移幅度缓慢）；
+  `HomeHeaderTintTests` 2（随机 seed 起色在范围内、30 秒走完一圈色相且覆盖完整色环）；
   `UserMediaAttachmentRowTests` 2（图片/视频 visual-only 判定、78pt 缩略图行高）；
   `LLMImagePayloadTests` 2（HEIC 转 JPEG 应用 orientation6、ChatImageLoader 缩略图方向）；
   `ThinkingIndicatorToneTests` 2（思考中 tone=running、完成 success；RowProjection active 判定含工具/正文后失效）；

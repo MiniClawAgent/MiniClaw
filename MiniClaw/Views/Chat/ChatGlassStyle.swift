@@ -131,9 +131,9 @@ extension View {
 /// [S215] 首页顶部的随机取色+缓慢变色。每次进入由 HomeView 重掷 seed；
 /// 颜色本身用正弦在基础 hue 上下约 25° 缓慢摆动（Cycle 10s），不是快闪/全彩虹轮播。
 enum HomeHeaderTint {
-    /// [S231] 唐唐要「循环所有颜色」：不再正弦来回，10s 内线性走完整圈色相
-    ///（seed 是进入首页的随机起点，hue = seed + t/10，模 1），饱和度/亮度不变。
-    static let driftPeriod: TimeInterval = 10
+    /// [S231] 唐唐要「循环所有颜色」：不再正弦来回，线性走完整圈色相。
+    /// [S246] 周期从 10s 调为 30s（seed 是进入首页的随机起点，hue = seed + t/30，模 1），饱和度/亮度不变。
+    static let driftPeriod: TimeInterval = 30
 
     /// HSV 固定参数：饱和度 0.62，亮度 0.98（只有 hue 在循环）。
     static let driftSaturation: Double = 0.62
@@ -154,7 +154,7 @@ enum HomeHeaderTint {
     }
 }
 
-/// [S215] 首页专用：材质 blur + 随机色渐变；[S231] 10s 走完全色相，用 30fps 时间线平滑推进。
+/// [S215] 首页专用：材质 blur + 随机色渐变；[S231/S246] 30s 走完全色相，用 30fps 时间线平滑推进。
 struct HomeHeaderBackdrop: View {
     let seed: Double
 

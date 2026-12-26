@@ -14,20 +14,20 @@ final class HomeHeaderTintTests: XCTestCase {
         }
     }
 
-    func testHueCyclesThroughAllHuesInTenSeconds() {
-        XCTAssertEqual(HomeHeaderTint.driftPeriod, 10)
+    func testHueCyclesThroughAllHuesInThirtySeconds() {
+        XCTAssertEqual(HomeHeaderTint.driftPeriod, 30)
         XCTAssertEqual(HomeHeaderTint.driftSaturation, 0.62)
         XCTAssertEqual(HomeHeaderTint.driftBrightness, 0.98)
-        let start = Date(timeIntervalSinceReferenceDate: 10 * 1_000_000)
+        let start = Date(timeIntervalSinceReferenceDate: 30 * 1_000_000)
         XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start), 0.42, accuracy: 1e-9)
-        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(2.5)), 0.67, accuracy: 1e-9)
-        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(5)), 0.92, accuracy: 1e-9)
-        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(7.5)), 0.17, accuracy: 1e-9)
-        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(10)), 0.42, accuracy: 1e-9)
+        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(7.5)), 0.67, accuracy: 1e-9)
+        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(15)), 0.92, accuracy: 1e-9)
+        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(22.5)), 0.17, accuracy: 1e-9)
+        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(30)), 0.42, accuracy: 1e-9)
 
-        let hues = (0..<100).map { HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(Double($0) * 0.1)) }
+        let hues = (0..<300).map { HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(Double($0) * 0.1)) }
         XCTAssertLessThan(hues.min() ?? 1, 0.02)
         XCTAssertGreaterThan(hues.max() ?? 0, 0.98)
-        XCTAssertEqual(Set(hues.map { Int($0 * 12) % 12 }).count, 12, "一个 10s 周期必须覆盖完整色相环")
+        XCTAssertEqual(Set(hues.map { Int($0 * 12) % 12 }).count, 12, "一个 30s 周期必须覆盖完整色相环")
     }
 }
