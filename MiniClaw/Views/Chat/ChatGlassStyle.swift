@@ -132,7 +132,8 @@ extension View {
 /// 颜色本身用正弦在基础 hue 上下约 25° 缓慢摆动（Cycle 60s），不是快闪/全彩虹轮播。
 enum HomeHeaderTint {
     static let driftAmplitude: Double = 0.07
-    static let driftPeriod: TimeInterval = 60
+    /// [S227] 唐唐定：首页顶部顶色周期从 60s 改为 30s。
+    static let driftPeriod: TimeInterval = 30
 
     static func hue(seed: Double, at date: Date) -> Double {
         let wave = sin(date.timeIntervalSinceReferenceDate / driftPeriod * 2 * .pi) * driftAmplitude

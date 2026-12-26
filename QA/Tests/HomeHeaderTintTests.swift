@@ -14,6 +14,7 @@ final class HomeHeaderTintTests: XCTestCase {
     }
 
     func testHueDriftsSlowly() {
+        XCTAssertEqual(HomeHeaderTint.driftPeriod, 30)
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         let a = HomeHeaderTint.hue(seed: 0.42, at: date)
         let b = HomeHeaderTint.hue(seed: 0.42, at: date.addingTimeInterval(1))
