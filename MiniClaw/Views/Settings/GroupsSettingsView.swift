@@ -173,6 +173,10 @@ struct SpeechOutputView: View {
 
     @State private var systemLanguage = "auto"
     @State private var systemRate = SpeechOutputOptions.defaultRateMultiplier
+    @State private var systemPitch = 1.0
+    @State private var systemVolume = 1.0
+    @State private var systemPreDelay = 0.0
+    @State private var systemPostDelay = 0.0
     @State private var apiSpeed = 1.0
     @State private var apiInstructions = ""
 
@@ -327,21 +331,33 @@ struct SpeechOutputView: View {
 
     @ViewBuilder
     private var systemOptions: some View {
+        // [S238] AVSpeechUtterance 全套可调项：音色/语言/语速/音高/音量/前后停顿。
+        Picker(String(localized: "speech_output_voice"), selection: systemVoiceBinding) {
+            Text(String(localized: "speech_output_default_voice")).tag("")
+            ForEach(systemVoiceChoices) { voice in
+                Text(voice.title).tag(voice.id)
+            }
+        }
         Picker(String(localized: "speech_output_language"), selection: $systemLanguage) {
             ForEach(systemLanguageCodes, id: \.self) { code in
                 Text(languageLabel(code)).tag(code)
             }
         }
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(String(localized: "speech_rate"))
-                Spacer()
-                Text(String(format: "%.1f×", systemRate))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            Slider(value: $systemRate, in: SpeechOutputOptions.rateMultiplierRange, step: 0.1)
-        }
+        optionSlider(String(localized: "speech_rate"), value: $systemRate,
+                     range: SpeechOutputOptions.rateMultiplierRange, step: 0.1,
+                     valueText: String(format: "%.1f×", systemRate))
+        optionSlider(String(localized: "speech_output_pitch"), value: $systemPitch,
+                     range: SpeechOutputOptions.pitchRange, step: 0.05,
+                     valueText: String(format: "%.2f×", systemPitch))
+        optionSlider(String(localized: "speech_output_volume"), value: $systemVolume,
+                     range: SpeechOutputOptions.volumeRange, step: 0.05,
+                     valueText: String(format: "%.0f%%", systemVolume * 100))
+        optionSlider(String(localized: "speech_output_pre_delay"), value: $systemPreDelay,
+                     range: SpeechOutputOptions.delayRange, step: 0.1,
+                     valueText: String(format: "%.1fs", systemPreDelay))
+        optionSlider(String(localized: "speech_output_post_delay"), value: $systemPostDelay,
+                     range: SpeechOutputOptions.delayRange, step: 0.1,
+                     valueText: String(format: "%.1fs", systemPostDelay))
     }
 
     @ViewBuilder
@@ -351,6 +367,7 @@ struct SpeechOutputView: View {
                 Text(voice.title).tag(voice.id)
             }
         }
+        formatPicker(endpoint)
         Toggle(String(localized: "speech_output_filter_markdown"), isOn: filterMarkdownBinding)
     }
 
@@ -361,19 +378,35 @@ struct SpeechOutputView: View {
                 Text(voice.title).tag(voice.id)
             }
         }
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(String(localized: "speech_rate"))
-                Spacer()
-                Text(String(format: "%.2g×", apiSpeed))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            Slider(value: $apiSpeed, in: SpeechTTSVoiceCatalog.speedRange, step: 0.05)
-        }
+        optionSlider(String(localized: "speech_rate"), value: $apiSpeed,
+                     range: SpeechTTSVoiceCatalog.speedRange, step: 0.05,
+                     valueText: String(format: "%.2g×", apiSpeed))
+        formatPicker(endpoint)
         if SpeechTTSVoiceCatalog.supportsInstructions(endpoint) {
             TextField(String(localized: "speech_output_instructions_placeholder"), text: $apiInstructions, axis: .vertical)
                 .lineLimit(2...4)
+        }
+    }
+
+    private func optionSlider(_ title: String, value: Binding<Double>,
+                              range: ClosedRange<Double>, step: Double, valueText: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(valueText)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: value, in: range, step: step)
+        }
+    }
+
+    private func formatPicker(_ endpoint: SpeechModelEndpoint) -> some View {
+        Picker(String(localized: "speech_output_format"), selection: ttsFormatBinding(endpoint)) {
+            ForEach(SpeechTTSVoiceCatalog.formats(for: endpoint), id: \.self) { format in
+                Text(format.uppercased()).tag(format)
+            }
         }
     }
 
@@ -384,6 +417,44 @@ struct SpeechOutputView: View {
                 : String(localized: "speech_output_openai_footer")
         }
         return String(localized: "speech_output_system_footer")
+    }
+
+    private var systemVoiceBinding: Binding<String> {
+        Binding(
+            get: { settingsStore.settings.speech.voiceIdentifier },
+            set: { voice in
+                settingsStore.update(domain: .speech, summary: String(localized: "speech_output_options_changed")) {
+                    (speech: inout SpeechSettings) in
+                    speech.voiceIdentifier = voice
+                }
+            }
+        )
+    }
+
+    private var systemVoiceChoices: [SpeechSystemVoiceOption] {
+        var voices = SpeechOutputOptions.systemVoices()
+        let current = settingsStore.settings.speech.voiceIdentifier
+        if !current.isEmpty, !voices.contains(where: { $0.id == current }) {
+            voices.append(SpeechSystemVoiceOption(id: current, title: current))
+        }
+        return voices
+    }
+
+    private func ttsFormatBinding(_ endpoint: SpeechModelEndpoint) -> Binding<String> {
+        Binding(
+            get: {
+                SpeechTTSVoiceCatalog.effectiveFormat(
+                    stored: settingsStore.settings.speech.ttsFormat,
+                    endpoint: endpoint
+                )
+            },
+            set: { format in
+                settingsStore.update(domain: .speech, summary: String(localized: "speech_output_options_changed")) {
+                    (speech: inout SpeechSettings) in
+                    speech.ttsFormat = format
+                }
+            }
+        )
     }
 
     private func apiVoiceBinding(_ endpoint: SpeechModelEndpoint) -> Binding<String> {
@@ -432,6 +503,10 @@ struct SpeechOutputView: View {
         let speech = settingsStore.settings.speech
         systemLanguage = speech.preferredLanguage
         systemRate = SpeechOutputOptions.normalizedRateMultiplier(speech.speechRate)
+        systemPitch = SpeechOutputOptions.normalizedPitch(speech.speechPitch ?? 1.0)
+        systemVolume = SpeechOutputOptions.normalizedVolume(speech.speechVolume ?? 1.0)
+        systemPreDelay = SpeechOutputOptions.normalizedDelay(speech.speechPreDelay ?? 0.0)
+        systemPostDelay = SpeechOutputOptions.normalizedDelay(speech.speechPostDelay ?? 0.0)
         apiSpeed = SpeechTTSVoiceCatalog.normalizedSpeed(speech.ttsSpeed ?? 1.0)
         apiInstructions = speech.ttsInstructions ?? ""
     }
@@ -441,6 +516,10 @@ struct SpeechOutputView: View {
             (speech: inout SpeechSettings) in
             speech.preferredLanguage = systemLanguage
             speech.speechRate = SpeechOutputOptions.normalizedRateMultiplier(systemRate)
+            speech.speechPitch = SpeechOutputOptions.normalizedPitch(systemPitch)
+            speech.speechVolume = SpeechOutputOptions.normalizedVolume(systemVolume)
+            speech.speechPreDelay = SpeechOutputOptions.normalizedDelay(systemPreDelay)
+            speech.speechPostDelay = SpeechOutputOptions.normalizedDelay(systemPostDelay)
             speech.ttsSpeed = SpeechTTSVoiceCatalog.normalizedSpeed(apiSpeed)
             speech.ttsInstructions = apiInstructions
         }

@@ -65992,25 +65992,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek speech synthesis detects the language from the text and does not support speed control."
+            "value" : "DeepSeek speech synthesis: voice_id, output format and Markdown filtering. The language is auto-detected; speed is not supported."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek 语音合成按文本自动识别语言，不支持调节语速。"
+            "value" : "DeepSeek 语音合成：音色、输出格式与 Markdown 过滤；语言按文本自动识别，不支持调节语速。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek 音声合成はテキストから言語を自動判定し、話速は調整できません。"
+            "value" : "DeepSeek 音声合成：音色、出力形式、Markdown 除去。言語は自動判定され、話速は調整できません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek 음성 합성은 텍스트에서 언어를 자동으로 감지하며 말하기 속도를 조절할 수 없습니다."
+            "value" : "DeepSeek 음성 합성: 음색, 출력 형식, Markdown 제거. 언어는 자동 감지되며 말하기 속도는 조절할 수 없습니다."
           }
         }
       }
@@ -66021,25 +66021,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI speech standard: voice and speed. Reading instructions are supported by gpt-4o-mini-tts models only."
+            "value" : "OpenAI speech standard: voice, speed and output format. Reading instructions are supported by gpt-4o-mini-tts models only."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按 OpenAI 语音合成标准：音色与语速；朗读指令仅 gpt-4o-mini-tts 系列支持。"
+            "value" : "按 OpenAI 语音合成标准：音色、语速与输出格式；朗读指令仅 gpt-4o-mini-tts 系列支持。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI 音声合成標準：音色と話速。読み上げ指示は gpt-4o-mini-tts シリーズのみ対応します。"
+            "value" : "OpenAI 音声合成標準：音色、話速、出力形式。読み上げ指示は gpt-4o-mini-tts シリーズのみ対応します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI 음성 합성 표준: 음색과 속도. 읽기 지시는 gpt-4o-mini-tts 계열만 지원합니다."
+            "value" : "OpenAI 음성 합성 표준: 음색, 속도, 출력 형식. 읽기 지시는 gpt-4o-mini-tts 계열만 지원합니다."
           }
         }
       }
@@ -66050,25 +66050,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "System speech: language and speaking rate."
+            "value" : "System speech: voice, language, rate, pitch, volume, pre- and post-utterance delay."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统语音：语言与语速。"
+            "value" : "系统语音：音色、语言、语速、音高、音量与前后停顿。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "システム音声：言語と話速。"
+            "value" : "システム音声：音色、言語、話速、ピッチ、音量、読み上げ前後の待機。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "시스템 음성: 언어와 말하기 속도."
+            "value" : "시스템 음성: 음색, 언어, 속도, 음높이, 볼륨, 읽기 전후 대기."
           }
         }
       }
@@ -66127,6 +66127,180 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "tide · 남성"
+          }
+        }
+      }
+    },
+    "speech_output_default_voice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default voice"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认音色"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デフォルト音声"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 음색"
+          }
+        }
+      }
+    },
+    "speech_output_pitch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pitch"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音高"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ピッチ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음높이"
+          }
+        }
+      }
+    },
+    "speech_output_volume" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音量"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音量"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "볼륨"
+          }
+        }
+      }
+    },
+    "speech_output_pre_delay" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pre-utterance delay"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "朗读前停顿"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み上げ前の待機"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기 전 대기"
+          }
+        }
+      }
+    },
+    "speech_output_post_delay" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-utterance delay"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "朗读后停顿"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み上げ後の待機"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기 후 대기"
+          }
+        }
+      }
+    },
+    "speech_output_format" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output format"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出格式"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出力形式"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 형식"
           }
         }
       }

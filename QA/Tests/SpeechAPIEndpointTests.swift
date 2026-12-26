@@ -47,6 +47,22 @@ final class SpeechOutputOptionsTests: XCTestCase {
         XCTAssertEqual(SpeechOutputOptions.appleSpeechRate(9.0), 0.75, accuracy: 0.0001)
     }
 
+    func testSystemPitchVolumeDelayClampAndWAVWrapper() {
+        XCTAssertEqual(SpeechOutputOptions.normalizedPitch(0.1), 0.5)
+        XCTAssertEqual(SpeechOutputOptions.normalizedPitch(9), 2.0)
+        XCTAssertEqual(SpeechOutputOptions.normalizedVolume(-1), 0.0)
+        XCTAssertEqual(SpeechOutputOptions.normalizedVolume(2), 1.0)
+        XCTAssertEqual(SpeechOutputOptions.normalizedDelay(3), 2.0)
+        let wav = SpeechOutputOptions.wrapPCM16MonoAsWAV(Data([1, 2, 3, 4]))
+        XCTAssertEqual(wav.count, 48)
+        XCTAssertEqual(String(data: wav.prefix(4), encoding: .ascii), "RIFF")
+        XCTAssertEqual(String(data: wav.subdata(in: 8..<12), encoding: .ascii), "WAVE")
+        XCTAssertEqual(wav[24], 0xC0)
+        XCTAssertEqual(wav[25], 0x5D) // 24000 = 0x5DC0 little-endian
+        XCTAssertEqual(wav[40], 4)
+        XCTAssertEqual(Array(wav.suffix(4)), [1, 2, 3, 4])
+    }
+
     func testLanguageAutoMapsToSystemVoice() {
         XCTAssertNil(SpeechOutputOptions.appleLanguage("auto"))
         XCTAssertNil(SpeechOutputOptions.appleLanguage(""))
@@ -95,6 +111,20 @@ final class SpeechTTSSynthesisOptionsTests: XCTestCase {
             options: SpeechSynthesisOptions(instructions: "cheerful")
         )
         XCTAssertNil(tts1["instructions"], "tts-1/tts-1-hd 不支持 instructions")
+    }
+
+    func testOutputFormatsFollowEndpointAndPayload() {
+        let ds = endpoint(.deepSeek, "deepseek-chat")
+        let oa = endpoint(.openai, "gpt-4o-mini-tts")
+        XCTAssertEqual(SpeechTTSVoiceCatalog.formats(for: ds), ["wav", "pcm"])
+        XCTAssertEqual(SpeechTTSVoiceCatalog.effectiveFormat(stored: "mp3", endpoint: ds), "wav")
+        XCTAssertEqual(SpeechTTSVoiceCatalog.effectiveFormat(stored: "mp3", endpoint: oa), "mp3")
+        let p = SpeechAPIClient.speechPayload(text: "hi", endpoint: oa,
+            options: SpeechSynthesisOptions(format: "mp3"))
+        XCTAssertEqual(p["response_format"] as? String, "mp3")
+        let dsP = SpeechAPIClient.speechPayload(text: "hi", endpoint: ds,
+            options: SpeechSynthesisOptions(format: "pcm"))
+        XCTAssertEqual(dsP["format"] as? String, "pcm")
     }
 
     func testVoiceCatalogAndSpeedClamp() {

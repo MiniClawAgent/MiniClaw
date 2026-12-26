@@ -24,6 +24,12 @@ struct SpeechSettings: Codable, Equatable {
     var ttsSpeed: Double? = nil
     var ttsFilterMarkdown: Bool? = nil
     var ttsInstructions: String? = nil
+    var ttsFormat: String? = nil
+    /// [S238] 系统 TTS（AVSpeechUtterance）可调项：音高 0.5–2.0、音量 0–1、前/后停顿 0–2s。
+    var speechPitch: Double? = nil
+    var speechVolume: Double? = nil
+    var speechPreDelay: Double? = nil
+    var speechPostDelay: Double? = nil
 }
 
 /// 记忆设置（memory）

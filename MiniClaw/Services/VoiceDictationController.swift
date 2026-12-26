@@ -754,7 +754,7 @@ enum SpeechAPIClient {
             return [
                 "text": trimmed,
                 "voice_id": options.voice ?? SpeechTTSVoiceCatalog.defaultDeepSeekVoice,
-                "format": "wav",
+                "format": options.format ?? "wav",
                 "filter_markdown": options.filterMarkdown ?? true,
             ]
         }
@@ -762,7 +762,7 @@ enum SpeechAPIClient {
             "model": endpoint.modelId,
             "input": trimmed,
             "voice": options.voice ?? SpeechTTSVoiceCatalog.defaultOpenAIVoice,
-            "response_format": "wav",
+            "response_format": options.format ?? "wav",
             "speed": SpeechTTSVoiceCatalog.normalizedSpeed(options.speed ?? SpeechTTSVoiceCatalog.defaultSpeed),
         ]
         if let instructions = options.instructions?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -822,14 +822,18 @@ final class SpeechOutputService {
                 voice: SpeechTTSVoiceCatalog.effectiveVoice(stored: speech.ttsVoiceID, endpoint: endpoint),
                 speed: SpeechTTSVoiceCatalog.normalizedSpeed(speech.ttsSpeed ?? SpeechTTSVoiceCatalog.defaultSpeed),
                 instructions: speech.ttsInstructions,
-                filterMarkdown: speech.ttsFilterMarkdown ?? true
+                filterMarkdown: speech.ttsFilterMarkdown ?? true,
+                format: SpeechTTSVoiceCatalog.effectiveFormat(stored: speech.ttsFormat, endpoint: endpoint)
             )
             let path = SpeechAPIClient.speechPath(for: endpoint)
-            AppLogger.shared.info("[Voice] tts api request provider=\(endpoint.providerType.rawValue) model=\(endpoint.modelId) path=\(path) chars=\(text.count) voice=\(options.voice ?? "-") speed=\(String(format: "%.2f", options.speed ?? SpeechTTSVoiceCatalog.defaultSpeed)) filter_markdown=\(options.filterMarkdown ?? true)", category: "Voice")
+            AppLogger.shared.info("[Voice] tts api request provider=\(endpoint.providerType.rawValue) model=\(endpoint.modelId) path=\(path) chars=\(text.count) voice=\(options.voice ?? "-") speed=\(String(format: "%.2f", options.speed ?? SpeechTTSVoiceCatalog.defaultSpeed)) format=\(options.format ?? "wav") filter_markdown=\(options.filterMarkdown ?? true)", category: "Voice")
             do {
                 let data = try await SpeechAPIClient.synthesize(text: text, endpoint: endpoint, options: options)
                 guard generation == playbackGeneration else { return }
-                let player = try AVAudioPlayer(data: data)
+                let playbackData = options.format == "pcm"
+                    ? SpeechOutputOptions.wrapPCM16MonoAsWAV(data)
+                    : data
+                let player = try AVAudioPlayer(data: playbackData)
                 try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
                 try? AVAudioSession.sharedInstance().setActive(true)
                 player.prepareToPlay()
@@ -848,11 +852,20 @@ final class SpeechOutputService {
             try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
             try? session.setActive(true)
             synthesizer.usesApplicationAudioSession = true
+            let speech = SettingsStore.shared.settings.speech
             let utterance = AVSpeechUtterance(string: text)
-            if let language { utterance.voice = AVSpeechSynthesisVoice(language: language) }
+            if !speech.voiceIdentifier.isEmpty, let chosen = AVSpeechSynthesisVoice(identifier: speech.voiceIdentifier) {
+                utterance.voice = chosen
+            } else if let language {
+                utterance.voice = AVSpeechSynthesisVoice(language: language)
+            }
             utterance.rate = max(0.0, min(1.0, rate))
+            utterance.pitchMultiplier = Float(SpeechOutputOptions.normalizedPitch(speech.speechPitch ?? 1.0))
+            utterance.volume = Float(SpeechOutputOptions.normalizedVolume(speech.speechVolume ?? 1.0))
+            utterance.preUtteranceDelay = SpeechOutputOptions.normalizedDelay(speech.speechPreDelay ?? 0.0)
+            utterance.postUtteranceDelay = SpeechOutputOptions.normalizedDelay(speech.speechPostDelay ?? 0.0)
             synthesizer.speak(utterance)
-            AppLogger.shared.info("[Voice] tts system chars=\(text.count) language=\(language ?? "auto") rate=\(String(format: "%.2f", utterance.rate))", category: "Voice")
+            AppLogger.shared.info("[Voice] tts system chars=\(text.count) language=\(language ?? "auto") rate=\(String(format: "%.2f", utterance.rate)) pitch=\(String(format: "%.2f", utterance.pitchMultiplier)) volume=\(String(format: "%.2f", utterance.volume)) pre=\(String(format: "%.1f", utterance.preUtteranceDelay)) post=\(String(format: "%.1f", utterance.postUtteranceDelay))", category: "Voice")
         }
     }
 
@@ -901,6 +914,69 @@ enum SpeechOutputOptions {
         guard !trimmed.isEmpty, trimmed != "auto" else { return nil }
         return trimmed
     }
+
+    /// [S238] AVSpeechUtterance 的可调范围（Apple 文档：pitchMultiplier 0.5–2.0，volume 0–1）。
+    static let pitchRange: ClosedRange<Double> = 0.5...2.0
+    static let volumeRange: ClosedRange<Double> = 0.0...1.0
+    static let delayRange: ClosedRange<Double> = 0.0...2.0
+
+    static func normalizedPitch(_ value: Double) -> Double {
+        min(pitchRange.upperBound, max(pitchRange.lowerBound, value))
+    }
+
+    static func normalizedVolume(_ value: Double) -> Double {
+        min(volumeRange.upperBound, max(volumeRange.lowerBound, value))
+    }
+
+    static func normalizedDelay(_ value: Double) -> Double {
+        min(delayRange.upperBound, max(delayRange.lowerBound, value))
+    }
+
+    static func systemVoices() -> [SpeechSystemVoiceOption] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .map { SpeechSystemVoiceOption(id: $0.identifier,
+                                            title: "\($0.name) · \($0.language)") }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    /// [S238] DeepSeek pcm 24kHz/16bit/mono 与 OpenAI pcm 24kHz PCM16 mono 都是无头裸流；
+    /// AVAudioPlayer(data:) 需要容器，这里加 44 字节 WAV header 后再播放。
+    static func wrapPCM16MonoAsWAV(_ pcm: Data, sampleRate: Int = 24000) -> Data {
+        var out = Data()
+        func le16(_ value: UInt16) {
+            var v = value.littleEndian
+            withUnsafeBytes(of: &v) { out.append(contentsOf: $0) }
+        }
+        func le32(_ value: UInt32) {
+            var v = value.littleEndian
+            withUnsafeBytes(of: &v) { out.append(contentsOf: $0) }
+        }
+        let dataSize = UInt32(pcm.count)
+        let channels: UInt16 = 1
+        let bits: UInt16 = 16
+        let blockAlign = channels * (bits / 8)
+        let byteRate = UInt32(sampleRate) * UInt32(blockAlign)
+        out.append(contentsOf: Array("RIFF".utf8))
+        le32(36 + dataSize)
+        out.append(contentsOf: Array("WAVE".utf8))
+        out.append(contentsOf: Array("fmt ".utf8))
+        le32(16)
+        le16(1) // PCM
+        le16(channels)
+        le32(UInt32(sampleRate))
+        le32(byteRate)
+        le16(blockAlign)
+        le16(bits)
+        out.append(contentsOf: Array("data".utf8))
+        le32(dataSize)
+        out.append(pcm)
+        return out
+    }
+}
+
+struct SpeechSystemVoiceOption: Identifiable, Equatable {
+    let id: String
+    let title: String
 }
 
 
@@ -917,6 +993,7 @@ struct SpeechSynthesisOptions {
     var speed: Double? = nil
     var instructions: String? = nil
     var filterMarkdown: Bool? = nil
+    var format: String? = nil
 }
 
 enum SpeechTTSVoiceCatalog {
@@ -956,5 +1033,17 @@ enum SpeechTTSVoiceCatalog {
     static func supportsInstructions(_ endpoint: SpeechModelEndpoint) -> Bool {
         guard !endpoint.usesDeepSeekToolsAPI else { return false }
         return endpoint.modelId.lowercased().contains("gpt-4o-mini-tts")
+    }
+
+    /// [S238] 整段音频播放链路支持的输出格式：DeepSeek wav/pcm；OpenAI wav/mp3/aac/flac/pcm。
+    /// OpenAI 的 opus 为 Ogg 容器，AVAudioPlayer 兼容性不确定，暂不暴露；不暴露流式 SSE 选项。
+    static func formats(for endpoint: SpeechModelEndpoint) -> [String] {
+        endpoint.usesDeepSeekToolsAPI ? ["wav", "pcm"] : ["wav", "mp3", "aac", "flac", "pcm"]
+    }
+
+    static func effectiveFormat(stored: String?, endpoint: SpeechModelEndpoint) -> String {
+        let supported = formats(for: endpoint)
+        if let stored, supported.contains(stored.lowercased()) { return stored.lowercased() }
+        return "wav"
     }
 }
