@@ -108,6 +108,13 @@ final class ChatRowCell: UICollectionViewCell {
     }
 
     /// [S146] 给挂在外层 collectionView 的持久 tap 做命中查询（point 为传入 view 坐标系）。
+    /// [S217] 图片/视频缩略图命中：返回应当预览的本地 URL。
+    func mediaAttachmentHit(at point: CGPoint, in view: UIView) -> URL? {
+        guard let row = renderedRow, case .attachments(let paths) = row.kind,
+              UserAttachmentMediaPolicy.isVisualOnly(paths), !mediaControl.isHidden else { return nil }
+        return mediaControl.mediaURL(at: point, in: view)
+    }
+
     func indicatorHit(at point: CGPoint, in view: UIView) -> (content: IndicatorContent, anchorToolID: UUID?)? {
         guard case .badge(let content, let anchorToolID)? =
             canvas.hit(at: canvas.convert(point, from: view)) else { return nil }
@@ -890,6 +897,9 @@ private final class ChatUserMediaAttachmentControl: UIView {
         overflowLabel.clipsToBounds = true
         overflowLabel.isHidden = true
         addSubview(overflowLabel)
+        // [S217] 不让子控件自己抢触摸；统一由 collectionView 的持久 tap 命中（同指示器 S146，
+        // 流式 reloadData 也不会丢手势）。几何命中仍走 mediaAttachmentHit。
+        isUserInteractionEnabled = false
         isHidden = true
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -903,10 +913,6 @@ private final class ChatUserMediaAttachmentControl: UIView {
             let kind = AttachmentKind.from(ext: (path as NSString).pathExtension)
             tile.configure(url: url, isVideo: kind == .video,
                            accessibilityLabel: (path as NSString).lastPathComponent)
-            tile.onTap = { [weak self] in
-                guard let self else { return }
-                ChatAttachmentPreview.present(url, from: self)
-            }
             addSubview(tile)
             tiles.append(tile)
         }
@@ -921,6 +927,16 @@ private final class ChatUserMediaAttachmentControl: UIView {
         }
         tiles.removeAll()
         overflowLabel.isHidden = true
+    }
+
+    /// [S217] collectionView 持久 tap 用：把屏幕坐标换成行内坐标，落在哪张缩略图上就取它的 URL。
+    func mediaURL(at point: CGPoint, in view: UIView) -> URL? {
+        guard !isHidden else { return nil }
+        let local = convert(point, from: view)
+        for tile in tiles where !tile.isHidden && tile.frame.contains(local) {
+            return tile.sourceURL
+        }
+        return nil
     }
 
     private func totalWidth(visible: Int, overflow: Bool) -> CGFloat {
@@ -960,12 +976,12 @@ private final class ChatUserMediaAttachmentControl: UIView {
     }
 }
 
-private final class ChatUserMediaThumbnailView: UIControl {
+private final class ChatUserMediaThumbnailView: UIView {
     private let imageView = UIImageView()
     private let playIcon = UIImageView()
     private var mediaURL: URL?
+    var sourceURL: URL? { mediaURL }
     private var loadGeneration = 0
-    var onTap: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -984,7 +1000,6 @@ private final class ChatUserMediaThumbnailView: UIControl {
         playIcon.isHidden = true
         playIcon.isUserInteractionEnabled = false
         addSubview(playIcon)
-        addTarget(self, action: #selector(handleTap), for: .touchUpInside)
         isAccessibilityElement = true
         accessibilityTraits = .button
     }
@@ -1027,11 +1042,4 @@ private final class ChatUserMediaThumbnailView: UIControl {
         playIcon.frame = bounds
     }
 
-    override var isHighlighted: Bool {
-        didSet { alpha = isHighlighted ? 0.75 : 1 }
-    }
-
-    @objc private func handleTap() {
-        onTap?()
-    }
 }

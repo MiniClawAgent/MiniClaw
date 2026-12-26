@@ -159,6 +159,8 @@ enum ChatImageLoader {
         let options: [CFString: Any] = [
             kCGImageSourceThumbnailMaxPixelSize: maxPixel,
             kCGImageSourceCreateThumbnailFromImageAlways: true,
+            // [S217] HEIC 的 EXIF/irot 方向在缩小后不能丢；没有这行 UIImage(cgImage:) 是 .up，缩略图会横转。
+            kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {

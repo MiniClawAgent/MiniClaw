@@ -42,6 +42,7 @@ QA/
 ├─ Tests/SessionListTimeDisplayTests.swift # 首页相对时间 <1分=1分钟内、<1小时=整分钟（S214）
 ├─ Tests/HomeHeaderTintTests.swift # 首页顶色随机 seed + 缓慢 hue 漂移（S215）
 ├─ Tests/UserMediaAttachmentRowTests.swift # 用户图片/视频附件 78pt 缩略图行（S216）
+├─ Tests/LLMImagePayloadTests.swift # HEIC→JPEG + EXIF orientation 方向修复（S217）
 ├─ Tests/VoiceInputEntryPolicyTests.swift # 长按语音入口：折叠态才可，展开态不行（S175 新增 4 例）
 ├─ Gates/height_gate.sh             # 只允许 HeightAuthority/TextKitLayout 单一入口
 ├─ Gates/render_gate.sh             # 滚动写点/usedRect/行投影入口的门禁

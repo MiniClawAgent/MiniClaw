@@ -1,5 +1,7 @@
 import Foundation
 import os
+import ImageIO
+import UniformTypeIdentifiers
 
 // MARK: - LLM Message Models
 
@@ -296,6 +298,34 @@ final class LLMClient: @unchecked Sendable {
         }
     }
 
+    /// [S217] 供应商（DeepSeek 1214 网关）明确只接受 webp/png/jpeg/gif 图片；HEIC/HEIF/BMP
+    /// 不能直接内联成 data URI，否则返回 400 "You have uploaded an unsupported image"。
+    private static let modelNativeImageExtensions: Set<String> = ["jpg", "jpeg", "png", "gif", "webp"]
+
+    /// 产出发给模型的 (mime, 图片字节)。原生支持格式原样透传；HEIC/HEIF/BMP 用 ImageIO
+    /// 缩到 ≤2048px 并应用 EXIF/irot 方向（transform=true）后编码成 JPEG，避免横转和 400。
+    static func modelImagePayload(data: Data, ext: String) -> (mime: String, data: Data)? {
+        let ext = ext.lowercased()
+        if modelNativeImageExtensions.contains(ext) {
+            return (mimeType(forExtension: ext), data)
+        }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2048,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let out = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, cg,
+            [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return ("image/jpeg", out as Data)
+    }
+
     /// 由文本 + 本地附件路径构建发送给模型的内容。附件已假定按模型输入模态过滤过
     /// （不支持的类型不应传入）。图片→image_url data URI；音频→input_audio；其余→file。
     static func buildUserContent(text: String, attachments: [String]) -> MessageContent {
@@ -306,11 +336,16 @@ final class LLMClient: @unchecked Sendable {
             let url = URL(fileURLWithPath: path)
             guard let data = try? Data(contentsOf: url) else { continue }
             let ext = url.pathExtension.lowercased()
+            if ["jpg","jpeg","png","gif","webp","heic","heif","bmp"].contains(ext) {
+                // [S217] HEIC/HEIF/BMP → JPEG；否则网关 400 unsupported image。
+                guard let image = Self.modelImagePayload(data: data, ext: ext) else { continue }
+                parts.append(.imageURL(url: "data:\(image.mime);base64,\(image.data.base64EncodedString())",
+                                       detail: "auto"))
+                continue
+            }
             let mime = Self.mimeType(forExtension: ext)
             let base64 = data.base64EncodedString()
             switch ext {
-            case "jpg","jpeg","png","gif","webp","heic","heif","bmp":
-                parts.append(.imageURL(url: "data:\(mime);base64,\(base64)", detail: "auto"))
             case "mp3","m4a","wav","aac","ogg","flac","webm":
                 parts.append(.inputAudio(data: base64, format: ext == "m4a" ? "m4a" : ext))
             case "mp4","mov","m4v":

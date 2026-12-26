@@ -439,8 +439,19 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
     @objc private func handleIndicatorTap(_ gesture: UITapGestureRecognizer) {
         let point = gesture.location(in: collectionView)
         guard let indexPath = collectionView.indexPathForItem(at: point),
-              let cell = collectionView.cellForItem(at: indexPath) as? ChatRowCell,
-              let hit = cell.indicatorHit(at: point, in: collectionView) else {
+              let cell = collectionView.cellForItem(at: indexPath) as? ChatRowCell else {
+            AppLogger.shared.info("[IndicatorTap] miss at \(Int(point.x)),\(Int(point.y))",
+                                  category: "Chat", subsystem: "Tap")
+            return
+        }
+        // [S217] 图片/视频缩略图点击 → 复用 FilePreviewView；不用 cell 手势，避免流式 reload 丢手势。
+        if let mediaURL = cell.mediaAttachmentHit(at: point, in: collectionView) {
+            AppLogger.shared.info("[AttachmentTap] hit -> present \(mediaURL.lastPathComponent)",
+                                  category: "Chat", subsystem: "Tap")
+            ChatAttachmentPreview.present(mediaURL, from: self.view)
+            return
+        }
+        guard let hit = cell.indicatorHit(at: point, in: collectionView) else {
             AppLogger.shared.info("[IndicatorTap] miss at \(Int(point.x)),\(Int(point.y))",
                                   category: "Chat", subsystem: "Tap")
             return
@@ -458,6 +469,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         let point = gestureRecognizer.location(in: collectionView)
         guard let indexPath = collectionView.indexPathForItem(at: point),
               let cell = collectionView.cellForItem(at: indexPath) as? ChatRowCell else { return false }
+        if cell.mediaAttachmentHit(at: point, in: collectionView) != nil { return true }
         if cell.indicatorHit(at: point, in: collectionView) != nil { return true }
         if let row = table?.rows[indexPath.item], case .indicators = row.kind {
             AppLogger.shared.info("[IndicatorTap] shouldBegin miss at \(Int(point.x)),\(Int(point.y))",
