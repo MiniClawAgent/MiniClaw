@@ -410,6 +410,8 @@ final class ChatSessionRuntime: ObservableObject, @MainActor Identifiable {
         }
         streamingContent += pendingText
         pendingText = ""
+        // [S239] 正文增量事件：ChatView 按句/按长度切块做流式自动朗读；只发已有正文变化。
+        NotificationCenter.default.post(name: .chatStreamingTextDidChange, object: sessionID)
     }
 
     /// 把缓冲的思考 词元 提交到分段思考：命中已存在段则追加文本，否则以「当前正文长度」为锚点新建段。

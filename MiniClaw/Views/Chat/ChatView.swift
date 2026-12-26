@@ -24,6 +24,12 @@ struct ChatView: View {
     /// [S236] 自动朗读 AI 回复：记录已朗读消息避免重复，Task 可随离开会话取消。
     @State private var lastAutoSpokenReplyID: UUID?
     @State private var autoReadTask: Task<Void, Never>?
+    /// [S239] 流式自动朗读游标：同一 message 的 streamingContent 增量按块喂给 TTS。
+    @State private var streamingSpeechMessageID: UUID?
+    @State private var streamingSpeechSource = ""
+    @State private var streamingSpeechConsumed = 0
+    @State private var streamingSpeechPending = ""
+    @State private var streamingSpeechDidEnqueue = false
     @State private var showTerminal = false
     @State private var showBrowser = false
     /// [S118] 点聊天链接时带进浏览器的 URL；普通「浏览器」入口为 nil。
@@ -328,12 +334,27 @@ struct ChatView: View {
         .onChange(of: session.modelName) { _ in
             Task { await AgentRunService.shared.prepareContextOnSessionOpen(session, force: true) }
         }
-        // [S236] 只由正常完成通知触发（排队消息导致 status 立刻回 running 也不会漏）；历史会话不重读。
+        // [S239] 流式正文增量：正文一出现就按句/按长度切块喂给 TTS，不等整段完成。
+        .onReceive(NotificationCenter.default.publisher(for: .chatStreamingTextDidChange)) { note in
+            guard let sessionID = note.object as? UUID, sessionID == session.id else { return }
+            autoReadStreamingTick()
+        }
+        // [S236/S239] 正常完成通知：flush 最后一块；没有流式朗读过的消息走整段 fallback。
         .onReceive(NotificationCenter.default.publisher(for: .chatReplyCompleted)) { note in
             guard let sessionID = note.object as? UUID, sessionID == session.id,
                   let messageID = note.userInfo?["messageID"] as? UUID,
                   let message = session.messages.first(where: { $0.id == messageID }) else { return }
-            autoReadReplyIfNeeded(message)
+            finishAutoReadReply(message)
+        }
+        // [S239] 用户硬停止（status 也变 completed 但 wasStopped=true）或错误终止：停止流式 TTS 队列。
+        .onChange(of: session.status) { newStatus in
+            guard settingsStore.settings.speech.autoReadRepliesEnabled else { return }
+            if newStatus == .error {
+                stopAutoRead()
+            } else if newStatus == .completed,
+                      session.messages.last(where: { $0.role == .assistant })?.wasStopped == true {
+                stopAutoRead()
+            }
         }
         // [S120] ask_user 弹窗出现时收起键盘，避免键盘顶起弹窗；弹窗消失不抢焦点。
         .onChange(of: askUserBroker.active?.callId) { newCallId in
@@ -707,9 +728,75 @@ struct ChatView: View {
         }
     }
 
+    /// [S239] 正文流式增量：从 runtime.streamingContent 取新文本，按句/40 字切块入 TTS 队列。
+    private func autoReadStreamingTick() {
+        guard settingsStore.settings.speech.autoReadRepliesEnabled else { return }
+        guard let runtime = appState.chatRuntimes[session.id],
+              let messageID = runtime.streamingMessageID else { return }
+        let content = runtime.streamingContent
+        if streamingSpeechMessageID != messageID {
+            // 新回复开始：停掉上一段朗读/队列，重新从 0 读这条正文。
+            SpeechOutputService.shared.stop()
+            streamingSpeechMessageID = messageID
+            streamingSpeechSource = ""
+            streamingSpeechConsumed = 0
+            streamingSpeechPending = ""
+            streamingSpeechDidEnqueue = false
+        }
+        if !content.hasPrefix(streamingSpeechSource) {
+            // 回滚/重试把流式正文截短或改了前缀：丢掉旧队列，重新按新内容读。
+            SpeechOutputService.shared.stop()
+            streamingSpeechConsumed = 0
+            streamingSpeechPending = ""
+            streamingSpeechDidEnqueue = false
+        }
+        streamingSpeechSource = content
+        guard content.count > streamingSpeechConsumed else { return }
+        let newText = String(content.dropFirst(streamingSpeechConsumed))
+        streamingSpeechConsumed = content.count
+        streamingSpeechPending += newText
+        enqueueReadyStreamingSpeech(final: false)
+    }
+
+    private func enqueueReadyStreamingSpeech(final: Bool) {
+        let result = SpeechStreamChunker.split(streamingSpeechPending, isFinal: final)
+        streamingSpeechPending = result.remainder
+        guard !result.chunks.isEmpty else { return }
+        let speech = settingsStore.settings.speech
+        let language = SpeechOutputOptions.appleLanguage(speech.preferredLanguage)
+        let rate = SpeechOutputOptions.appleSpeechRate(speech.speechRate)
+        streamingSpeechDidEnqueue = true
+        AppLogger.shared.info("[Voice] auto stream chunks=\(result.chunks.count) chars=\(result.chunks.reduce(0) { $0 + $1.count })", category: "Voice")
+        for chunk in result.chunks {
+            SpeechOutputService.shared.enqueueStreamingSpeech(text: chunk, language: language, rate: rate)
+        }
+    }
+
+    /// [S239] 正常完成：把流式尾巴 flush；若这条消息没有走过流式入队，则整段 fallback。
+    private func finishAutoReadReply(_ message: ChatMessage) {
+        guard settingsStore.settings.speech.autoReadRepliesEnabled else { return }
+        let hadStreaming = streamingSpeechMessageID == message.id
+        if hadStreaming { enqueueReadyStreamingSpeech(final: true) }
+        let didStream = hadStreaming && streamingSpeechDidEnqueue
+        if didStream { lastAutoSpokenReplyID = message.id }
+        if hadStreaming {
+            streamingSpeechMessageID = nil
+            streamingSpeechSource = ""
+            streamingSpeechConsumed = 0
+            streamingSpeechPending = ""
+            streamingSpeechDidEnqueue = false
+        }
+        if !didStream { autoReadReplyIfNeeded(message) }
+    }
+
     private func stopAutoRead() {
         autoReadTask?.cancel()
         autoReadTask = nil
+        streamingSpeechMessageID = nil
+        streamingSpeechSource = ""
+        streamingSpeechConsumed = 0
+        streamingSpeechPending = ""
+        streamingSpeechDidEnqueue = false
         SpeechOutputService.shared.stop()
     }
 

@@ -179,6 +179,7 @@ struct SpeechOutputView: View {
     @State private var systemPostDelay = 0.0
     @State private var apiSpeed = 1.0
     @State private var apiInstructions = ""
+    @State private var templateError: String?
 
     var body: some View {
         Form {
@@ -186,6 +187,30 @@ struct SpeechOutputView: View {
                 Toggle(String(localized: "speech_output_auto_read_title"), isOn: autoReadRepliesBinding)
             } footer: {
                 Text(String(localized: "speech_output_auto_read_desc"))
+            }
+
+            // [S239] 固定模板试听：按当前全部语音输出设置播放，方便调音色/语速/格式。
+            Section {
+                Text(Self.templateText)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 16) {
+                    Button {
+                        playSpeechTemplate()
+                    } label: {
+                        Label(String(localized: "speech_output_template_play"), systemImage: "play.circle.fill")
+                    }
+                    Spacer()
+                    Button(String(localized: "speech_output_stop")) {
+                        SpeechOutputService.shared.stop()
+                    }
+                }
+                if let templateError {
+                    Text(templateError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            } header: {
+                Text(String(localized: "speech_output_template_play"))
             }
 
             Section {
@@ -495,6 +520,25 @@ struct SpeechOutputView: View {
     private func languageLabel(_ code: String) -> String {
         if code == "auto" { return String(localized: "speech_output_follow_system") }
         return Locale.current.localizedString(forIdentifier: code) ?? code
+    }
+
+    static let templateText = "你好，我是MiniClaw你的智能助手。"
+
+    private func playSpeechTemplate() {
+        templateError = nil
+        saveSpeechOptions()
+        let speech = settingsStore.settings.speech
+        let language = SpeechOutputOptions.appleLanguage(speech.preferredLanguage)
+        let rate = SpeechOutputOptions.appleSpeechRate(speech.speechRate)
+        Task { @MainActor in
+            do {
+                try await SpeechOutputService.shared.speak(text: Self.templateText, language: language, rate: rate)
+            } catch is CancellationError {
+            } catch {
+                templateError = String(format: String(localized: "speech_output_play_failed"), error.localizedDescription)
+                AppLogger.shared.warn("[Voice] tts template failed error=\(error.localizedDescription)", category: "Voice")
+            }
+        }
     }
 
     // MARK: 读写语音输出选项

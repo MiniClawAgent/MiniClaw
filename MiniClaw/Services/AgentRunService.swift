@@ -4,6 +4,8 @@ import SwiftUI
 extension Notification.Name {
     /// [S236] 主会话正常完成一条 AI 回复。object = session id；userInfo["messageID"] = assistant message id。
     static let chatReplyCompleted = Notification.Name("MiniClawChatReplyCompleted")
+    /// [S239] 流式正文有新增文本（object = session id）；供 ChatView 分段自动朗读。
+    static let chatStreamingTextDidChange = Notification.Name("MiniClawChatStreamingTextDidChange")
 }
 
 /// Agent 运行服务层（2026-08-07 批次2：引擎管线服务化）。

@@ -173,3 +173,29 @@ final class AutoReadReplyPolicyTests: XCTestCase {
         XCTAssertNil(AutoReadReplyPolicy.readableText(from: user))
     }
 }
+
+
+/// [S239] 流式正文切块：句末立即切、无标点 40 字切、完成时 flush 尾巴。
+final class SpeechStreamChunkerTests: XCTestCase {
+    func testSplitsAtSentenceBoundaries() {
+        let r = SpeechStreamChunker.split("你好。世界！还没完", isFinal: false)
+        XCTAssertEqual(r.chunks, ["你好。", "世界！"])
+        XCTAssertEqual(r.remainder, "还没完")
+    }
+
+    func testLongTextSplitsAtFortyCharacters() {
+        let text = String(repeating: "字", count: 85)
+        let r = SpeechStreamChunker.split(text, isFinal: false)
+        XCTAssertEqual(r.chunks.map(\.count), [40, 40])
+        XCTAssertEqual(r.remainder.count, 5)
+        XCTAssertEqual(r.chunks.joined() + r.remainder, text)
+    }
+
+    func testFinalFlushesRemainderAndDropsWhitespace() {
+        let r = SpeechStreamChunker.split("最后一句", isFinal: true)
+        XCTAssertEqual(r.chunks, ["最后一句"])
+        XCTAssertEqual(r.remainder, "")
+        let blank = SpeechStreamChunker.split("   \n  ", isFinal: true)
+        XCTAssertTrue(blank.chunks.isEmpty)
+    }
+}

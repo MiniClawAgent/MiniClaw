@@ -809,22 +809,56 @@ final class SpeechOutputService {
     private var audioPlayer: AVAudioPlayer?
     /// [S236] stop()/新 speak 使上一笔在途 API 请求的结果失效，避免关闭开关/离开会话后延迟出声。
     private var playbackGeneration = 0
+    /// [S239] 流式正文朗读：API 路径按块串行合成播放；系统路径直接向 synthesizer 排队。
+    private var streamingQueue: [String] = []
+    private var streamingTask: Task<Void, Never>?
 
     private init() {}
+
+    private func speechOptions(for endpoint: SpeechModelEndpoint) -> SpeechSynthesisOptions {
+        let speech = SettingsStore.shared.settings.speech
+        return SpeechSynthesisOptions(
+            voice: SpeechTTSVoiceCatalog.effectiveVoice(stored: speech.ttsVoiceID, endpoint: endpoint),
+            speed: SpeechTTSVoiceCatalog.normalizedSpeed(speech.ttsSpeed ?? SpeechTTSVoiceCatalog.defaultSpeed),
+            instructions: speech.ttsInstructions,
+            filterMarkdown: speech.ttsFilterMarkdown ?? true,
+            format: SpeechTTSVoiceCatalog.effectiveFormat(stored: speech.ttsFormat, endpoint: endpoint)
+        )
+    }
+
+    /// [S237/S238] 系统语音路径：ASR 录音后 audio session 可能是 record/inactive，播前切到 playback
+    /// 并激活；否则 AVSpeechSynthesizer 在部分情况下会无声。同时套用音色/语速/音高/音量/前后停顿。
+    private func makeSystemUtterance(text: String, language: String?, rate: Float) -> AVSpeechUtterance {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        try? session.setActive(true)
+        synthesizer.usesApplicationAudioSession = true
+        let speech = SettingsStore.shared.settings.speech
+        let utterance = AVSpeechUtterance(string: text)
+        if !speech.voiceIdentifier.isEmpty, let chosen = AVSpeechSynthesisVoice(identifier: speech.voiceIdentifier) {
+            utterance.voice = chosen
+        } else if let language {
+            utterance.voice = AVSpeechSynthesisVoice(language: language)
+        }
+        utterance.rate = max(0.0, min(1.0, rate))
+        utterance.pitchMultiplier = Float(SpeechOutputOptions.normalizedPitch(speech.speechPitch ?? 1.0))
+        utterance.volume = Float(SpeechOutputOptions.normalizedVolume(speech.speechVolume ?? 1.0))
+        utterance.preUtteranceDelay = SpeechOutputOptions.normalizedDelay(speech.speechPreDelay ?? 0.0)
+        utterance.postUtteranceDelay = SpeechOutputOptions.normalizedDelay(speech.speechPostDelay ?? 0.0)
+        return utterance
+    }
+
+    private func activatePlaybackSession() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
 
     func speak(text: String, language: String?, rate: Float) async throws {
         // 语音输出页与工具可能连续触发：先停掉上一段，避免系统 TTS 排队或两个 API 音频重叠。
         stop()
         let generation = playbackGeneration
         if let endpoint = SpeechModelRouting.endpoint(for: .speechOutput) {
-            let speech = SettingsStore.shared.settings.speech
-            let options = SpeechSynthesisOptions(
-                voice: SpeechTTSVoiceCatalog.effectiveVoice(stored: speech.ttsVoiceID, endpoint: endpoint),
-                speed: SpeechTTSVoiceCatalog.normalizedSpeed(speech.ttsSpeed ?? SpeechTTSVoiceCatalog.defaultSpeed),
-                instructions: speech.ttsInstructions,
-                filterMarkdown: speech.ttsFilterMarkdown ?? true,
-                format: SpeechTTSVoiceCatalog.effectiveFormat(stored: speech.ttsFormat, endpoint: endpoint)
-            )
+            let options = speechOptions(for: endpoint)
             let path = SpeechAPIClient.speechPath(for: endpoint)
             AppLogger.shared.info("[Voice] tts api request provider=\(endpoint.providerType.rawValue) model=\(endpoint.modelId) path=\(path) chars=\(text.count) voice=\(options.voice ?? "-") speed=\(String(format: "%.2f", options.speed ?? SpeechTTSVoiceCatalog.defaultSpeed)) format=\(options.format ?? "wav") filter_markdown=\(options.filterMarkdown ?? true)", category: "Voice")
             do {
@@ -834,8 +868,7 @@ final class SpeechOutputService {
                     ? SpeechOutputOptions.wrapPCM16MonoAsWAV(data)
                     : data
                 let player = try AVAudioPlayer(data: playbackData)
-                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
-                try? AVAudioSession.sharedInstance().setActive(true)
+                activatePlaybackSession()
                 player.prepareToPlay()
                 audioPlayer = player
                 player.play()
@@ -846,40 +879,79 @@ final class SpeechOutputService {
                 throw error
             }
         } else {
-            // [S237] 系统语音路径：ASR 录音后 audio session 可能是 record/inactive，播前切到 playback
-            // 并激活；否则 AVSpeechSynthesizer 在部分情况下会无声。API 路径同样已设置 playback。
-            let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try? session.setActive(true)
-            synthesizer.usesApplicationAudioSession = true
-            let speech = SettingsStore.shared.settings.speech
-            let utterance = AVSpeechUtterance(string: text)
-            if !speech.voiceIdentifier.isEmpty, let chosen = AVSpeechSynthesisVoice(identifier: speech.voiceIdentifier) {
-                utterance.voice = chosen
-            } else if let language {
-                utterance.voice = AVSpeechSynthesisVoice(language: language)
-            }
-            utterance.rate = max(0.0, min(1.0, rate))
-            utterance.pitchMultiplier = Float(SpeechOutputOptions.normalizedPitch(speech.speechPitch ?? 1.0))
-            utterance.volume = Float(SpeechOutputOptions.normalizedVolume(speech.speechVolume ?? 1.0))
-            utterance.preUtteranceDelay = SpeechOutputOptions.normalizedDelay(speech.speechPreDelay ?? 0.0)
-            utterance.postUtteranceDelay = SpeechOutputOptions.normalizedDelay(speech.speechPostDelay ?? 0.0)
+            let utterance = makeSystemUtterance(text: text, language: language, rate: rate)
             synthesizer.speak(utterance)
             AppLogger.shared.info("[Voice] tts system chars=\(text.count) language=\(language ?? "auto") rate=\(String(format: "%.2f", utterance.rate)) pitch=\(String(format: "%.2f", utterance.pitchMultiplier)) volume=\(String(format: "%.2f", utterance.volume)) pre=\(String(format: "%.1f", utterance.preUtteranceDelay)) post=\(String(format: "%.1f", utterance.postUtteranceDelay))", category: "Voice")
         }
     }
 
-    /// [S235/S236] 关闭自动朗读 / 离开会话 / 新一段开始前，停止当前系统朗读或 API 播放。
+    /// [S239] 流式正文朗读：不 stop 当前队列，把已经切好的正文块追加到播放端。
+    /// 系统 TTS 由 AVSpeechSynthesizer 自己排队；API TTS 串行请求并等待每段时长后再播下一段。
+    func enqueueStreamingSpeech(text: String, language: String?, rate: Float) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if SpeechModelRouting.endpoint(for: .speechOutput) == nil {
+            let utterance = makeSystemUtterance(text: trimmed, language: language, rate: rate)
+            synthesizer.speak(utterance)
+            AppLogger.shared.info("[Voice] tts stream system enqueue chars=\(trimmed.count)", category: "Voice")
+        } else {
+            streamingQueue.append(trimmed)
+            startStreamingQueueIfNeeded()
+        }
+    }
+
+    private func startStreamingQueueIfNeeded() {
+        guard streamingTask == nil else { return }
+        let generation = playbackGeneration
+        streamingTask = Task { @MainActor [weak self] in
+            await self?.drainStreamingQueue(generation: generation)
+        }
+    }
+
+    private func drainStreamingQueue(generation: Int) async {
+        while generation == playbackGeneration, !Task.isCancelled {
+            guard !streamingQueue.isEmpty else { break }
+            let text = streamingQueue.removeFirst()
+            guard let endpoint = SpeechModelRouting.endpoint(for: .speechOutput) else { break }
+            let options = speechOptions(for: endpoint)
+            do {
+                let data = try await SpeechAPIClient.synthesize(text: text, endpoint: endpoint, options: options)
+                guard generation == playbackGeneration, !Task.isCancelled else { return }
+                let playbackData = options.format == "pcm"
+                    ? SpeechOutputOptions.wrapPCM16MonoAsWAV(data)
+                    : data
+                let player = try AVAudioPlayer(data: playbackData)
+                activatePlaybackSession()
+                player.prepareToPlay()
+                audioPlayer = player
+                player.play()
+                AppLogger.shared.info("[Voice] tts api stream played bytes=\(data.count) chars=\(text.count)", category: "Voice")
+                let wait = max(0.05, player.duration + 0.05)
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            } catch is CancellationError {
+                return
+            } catch {
+                if Task.isCancelled { return }
+                AppLogger.shared.warn("[Voice] tts api stream failed provider=\(endpoint.providerType.rawValue) model=\(endpoint.modelId) error=\(error.localizedDescription)", category: "Voice")
+            }
+        }
+        if generation == playbackGeneration { streamingTask = nil }
+    }
+
+    /// [S235-S239] 关闭自动朗读 / 离开会话 / 新一段开始前，停止当前系统朗读或 API 播放/队列。
     func stop() {
         playbackGeneration &+= 1
+        streamingTask?.cancel()
+        streamingTask = nil
+        streamingQueue.removeAll()
         synthesizer.stopSpeaking(at: .immediate)
         audioPlayer?.stop()
         audioPlayer = nil
     }
 }
 
-/// [S236] 自动朗读 AI 回复的准入/取文规则。
-/// 只朗读正常完成的 assistant 回复：用户停止、异常中断、错误消息和流式中消息都不朗读；
+/// [S236/S239] 自动朗读的整段 fallback 规则（正文没有走过流式事件时使用）。
+/// 只朗读正常完成的 assistant 回复：用户停止、异常中断、错误消息和流式中消息都不走整段 fallback；
 /// 优先最终轮答复 previewText（不含工具过程叙述），缺失时回退 content。
 enum AutoReadReplyPolicy {
     static func readableText(from message: ChatMessage) -> String? {
@@ -892,6 +964,35 @@ enum AutoReadReplyPolicy {
         let fallback = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = preview.isEmpty ? fallback : preview
         return text.isEmpty ? nil : text
+    }
+}
+
+/// [S239] 流式正文切块：句末标点/换行即切；无标点时攒到 40 字也切，避免等整段完成。
+/// 最后一块在回复完成时 flush；空白块丢弃。
+enum SpeechStreamChunker {
+    static let maxChunkLength = 40
+    private static let terminators: Set<Character> = ["。", "！", "？", "!", "?", ";", "；", "\n"]
+
+    static func split(_ text: String, isFinal: Bool) -> (chunks: [String], remainder: String) {
+        var chunks: [String] = []
+        var buffer = ""
+        for ch in text {
+            buffer.append(ch)
+            let trimmed = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
+            if terminators.contains(ch) {
+                if !trimmed.isEmpty { chunks.append(trimmed) }
+                buffer = ""
+            } else if buffer.count >= maxChunkLength {
+                if !trimmed.isEmpty { chunks.append(trimmed) }
+                buffer = ""
+            }
+        }
+        if isFinal {
+            let trimmed = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { chunks.append(trimmed) }
+            return (chunks, "")
+        }
+        return (chunks, buffer)
     }
 }
 
