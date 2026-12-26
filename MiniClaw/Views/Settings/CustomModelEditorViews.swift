@@ -105,6 +105,20 @@ struct CustomModelEditorView: View {
                 Text(String(localized: "not_supported_means_the_model_profile_marks_this_model_as_lacking_that_input_capability_matching_attachments_are_skipped_when_sending_text_is_the_universal_baseline_and_is_on_by_default"))
             }
 
+            // [S233] 语音识别是独立能力（不是普通音频输入模态）：可让支持 ASR 接口的对话模型进入
+            // 模型管理→设置分组→语音识别候选，替换系统语音识别。
+            Section {
+                Toggle(isOn: speechRecognitionBinding) {
+                    Label(String(localized: "speech_recognition"), systemImage: "mic")
+                }
+            } header: {
+                Text(String(localized: "speech_recognition"))
+            } footer: {
+                Text(String(localized: "speech_recognition_capability_desc"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             Section {
                 modalityRow(String(localized: "text_output"), supported: catalogSupportsOutput("text"), toggle: $draft.outputText)
                 modalityRow(String(localized: "image_output"), supported: catalogSupportsOutput("image"), toggle: $draft.outputImage)
@@ -177,6 +191,14 @@ struct CustomModelEditorView: View {
         Binding(
             get: { draft.hidden },
             set: { draft.isHidden = $0 }
+        )
+    }
+
+    /// [S233] 显式语音识别能力：旧模型的 nil 按 derived 显示，用户一拨动就写入 Bool? 覆盖。
+    private var speechRecognitionBinding: Binding<Bool> {
+        Binding(
+            get: { draft.supportsSpeechRecognition },
+            set: { draft.speechRecognition = $0 }
         )
     }
 

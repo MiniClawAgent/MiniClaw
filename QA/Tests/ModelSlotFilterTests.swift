@@ -60,6 +60,26 @@ final class ModelSlotFilterTests: XCTestCase {
         XCTAssertFalse(ModelSlotFilter.realtimeVoice.accepts(audioLLM))
     }
 
+    // MARK: [S233] 显式语音识别能力
+
+    func testExplicitSpeechRecognitionAllowsAChatModel() {
+        // DeepSeek 这类同时支持文本输入的对话模型：手动开启语音识别能力后可选进 ASR 槽。
+        var m = model(inputText: true, outputText: true, inputAudio: true, outputAudio: false)
+        XCTAssertFalse(ModelSlotFilter.speechRecognition.accepts(m))
+        m.speechRecognition = true
+        XCTAssertTrue(m.supportsSpeechRecognition)
+        XCTAssertTrue(ModelSlotFilter.speechRecognition.accepts(m))
+        XCTAssertTrue(ModelCapabilitySummary.badges(for: m).map(\.kind).contains(.speechRecognition))
+    }
+
+    func testExplicitSpeechRecognitionFalseCanTurnOffLegacyASR() {
+        var whisper = model(inputText: false, outputText: true, inputAudio: true, outputAudio: false)
+        XCTAssertTrue(ModelSlotFilter.speechRecognition.accepts(whisper))
+        whisper.speechRecognition = false
+        XCTAssertFalse(whisper.supportsSpeechRecognition)
+        XCTAssertFalse(ModelSlotFilter.speechRecognition.accepts(whisper))
+    }
+
     func testRealtimeVoiceRequiresBothAudioInputAndOutput() {
         let realtime = model(inputText: false, outputText: false, inputAudio: true, outputAudio: true)
         XCTAssertTrue(ModelSlotFilter.realtimeVoice.accepts(realtime))

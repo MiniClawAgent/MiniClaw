@@ -7,7 +7,8 @@ private struct ProviderModelSelection: Identifiable {
 }
 
 /// 模型槽位能力过滤口径（[S185/S186] 三种语音概念严格区分）：
-/// - speechRecognition = 语音识别（ASR/STT）：音频进→文字出，纯转写模型，不能当对话模型；
+/// - speechRecognition = 语音识别（ASR/STT）：模型详情可显式标 speechRecognition（如 DeepSeek 的 ASR 接口）；
+///   旧数据未标时仍按纯 audio→text 推导（inputAudio && outputText && !inputText）；
 /// - speechOutput = 语音输出（TTS）：文字进→音频出；
 /// - realtimeVoice = 实时语音：音频进 + 音频出的模型。
 /// 「语音输入」不是槽位：它是主模型自己的能力（ModelConfig.inputAudio）。
@@ -23,8 +24,8 @@ enum ModelSlotFilter {
             return model.inputText && model.outputText
         case .speechRecognition:
             if SystemSpeechCatalog.isSystemVoice(model) { return true }
-            // ASR 是纯 audio→text：不能同时接受文字输入，否则就是普通音频对话模型。
-            return model.inputAudio && model.outputText && !model.inputText
+            // [S233] 显式语音识别能力优先（允许同时是文本对话模型）；旧数据按纯 audio→text 兜底。
+            return model.supportsSpeechRecognition
         case .speechOutput:
             if SystemSpeechCatalog.isSystemVoice(model) { return true }
             return model.inputText && model.outputAudio

@@ -57663,6 +57663,35 @@
         }
       }
     },
+    "speech_recognition_capability_desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, this model appears in Model Management → Assignments → Speech Recognition, where it can replace system speech recognition. Use this for models that provide a speech-recognition endpoint."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后，该模型会出现在「模型管理 → 设置分组 → 语音识别」候选中，可替换系统语音识别。适用于提供语音识别接口的模型。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オンにすると、このモデルは「モデル管理 → 設定グループ → 音声認識」の候補に表示され、システム音声認識の代わりに選べます。音声認識 API を提供するモデル向けです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜면 이 모델이 ‘모델 관리 → 설정 그룹 → 음성 인식’ 후보에 표시되어 시스템 음성 인식을 대체할 수 있습니다. 음성 인식 API를 제공하는 모델용입니다."
+          }
+        }
+      }
+    },
     "speech_recognition_is_not_authorized_please_enable_it_in_system_settings" : {
       "extractionState" : "manual",
       "localizations" : {

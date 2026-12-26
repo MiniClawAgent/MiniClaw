@@ -22,12 +22,14 @@ struct ModelOverrides: Codable, Equatable, Hashable {
     var outputText: Bool?
     var outputImage: Bool?
     var outputAudio: Bool?
+    /// [S233] 语音识别能力覆盖（nil = 用 baseModel 推导）
+    var speechRecognition: Bool?
 
     var isEmpty: Bool {
         displayName == nil && contextLimit == nil && deepThinking == nil &&
         maxOutputTokens == nil && inputText == nil && inputImage == nil &&
         inputAudio == nil && inputVideo == nil && outputText == nil &&
-        outputImage == nil && outputAudio == nil
+        outputImage == nil && outputAudio == nil && speechRecognition == nil
     }
 }
 
@@ -70,6 +72,7 @@ struct ModelEntry: Identifiable, Codable, Equatable, Hashable {
         if let v = overrides.outputText { m.outputText = v }
         if let v = overrides.outputImage { m.outputImage = v }
         if let v = overrides.outputAudio { m.outputAudio = v }
+        if let v = overrides.speechRecognition { m.speechRecognition = v }
         return m
     }
 

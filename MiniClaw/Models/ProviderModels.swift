@@ -468,6 +468,16 @@ struct ModelConfig: Identifiable, Codable, Equatable, Hashable {
     var outputImage: Bool = false
     var outputAudio: Bool = false
 
+    /// [S233] 显式语音识别（ASR/STT）能力：独立于普通输入/输出模态。
+    /// nil = 未手动设置，兼容旧数据并沿用旧推导（纯 audio→text：inputAudio && outputText && !inputText）。
+    /// true 时即使模型同时支持文本输入（如提供 /v1/tools/asr 的 DeepSeek），也可进入语音识别槽。
+    var speechRecognition: Bool? = nil
+
+    /// 语音识别槽候选判定；显式开关优先，nil 走旧推导。
+    var supportsSpeechRecognition: Bool {
+        speechRecognition ?? (inputAudio && outputText && !inputText)
+    }
+
     /// 解析后的显示名：留空则用模型 ID
     var resolvedName: String {
         displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? modelId : displayName
