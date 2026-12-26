@@ -131,18 +131,16 @@ extension View {
 /// [S215] 首页顶部的随机取色+缓慢变色。每次进入由 HomeView 重掷 seed；
 /// 颜色本身用正弦在基础 hue 上下约 25° 缓慢摆动（Cycle 10s），不是快闪/全彩虹轮播。
 enum HomeHeaderTint {
-    /// [S230] 唐唐试后定：色相摆动幅度 ±0.10（约 ±36°）；周期 10s、饱和度/亮度/随机基础色不变。
-    static let driftAmplitude: Double = 0.10
-    /// [S228] 唐唐定：首页顶部顶色周期从 30s 改为 10s。
+    /// [S231] 唐唐要「循环所有颜色」：不再正弦来回，10s 内线性走完整圈色相
+    ///（seed 是进入首页的随机起点，hue = seed + t/10，模 1），饱和度/亮度不变。
     static let driftPeriod: TimeInterval = 10
 
-    /// HSV 固定参数：饱和度 0.62，亮度 0.98（只有 hue 在漂移）。
+    /// HSV 固定参数：饱和度 0.62，亮度 0.98（只有 hue 在循环）。
     static let driftSaturation: Double = 0.62
     static let driftBrightness: Double = 0.98
 
     static func hue(seed: Double, at date: Date) -> Double {
-        let wave = sin(date.timeIntervalSinceReferenceDate / driftPeriod * 2 * .pi) * driftAmplitude
-        return normalized(seed + wave)
+        normalized(seed + date.timeIntervalSinceReferenceDate / driftPeriod)
     }
 
     static func color(seed: Double, at date: Date) -> Color {
@@ -156,12 +154,12 @@ enum HomeHeaderTint {
     }
 }
 
-/// [S215] 首页专用：材质 blur + 随机色渐变；TimelineView 每秒把 hue 往前推一小步。
+/// [S215] 首页专用：材质 blur + 随机色渐变；[S231] 10s 走完全色相，用 30fps 时间线平滑推进。
 struct HomeHeaderBackdrop: View {
     let seed: Double
 
     var body: some View {
-        TimelineView(.periodic(from: Date(), by: 1)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
             ChatHeaderBackdrop(tint: HomeHeaderTint.color(seed: seed, at: context.date))
         }
         .allowsHitTesting(false)

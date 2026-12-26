@@ -14,18 +14,20 @@ final class HomeHeaderTintTests: XCTestCase {
         }
     }
 
-    func testHueDriftsSlowly() {
+    func testHueCyclesThroughAllHuesInTenSeconds() {
         XCTAssertEqual(HomeHeaderTint.driftPeriod, 10)
         XCTAssertEqual(HomeHeaderTint.driftSaturation, 0.62)
         XCTAssertEqual(HomeHeaderTint.driftBrightness, 0.98)
-        let date = Date(timeIntervalSince1970: 1_800_000_000)
-        let a = HomeHeaderTint.hue(seed: 0.42, at: date)
-        let b = HomeHeaderTint.hue(seed: 0.42, at: date.addingTimeInterval(1))
-        let delta = abs(b - a)
-        XCTAssertGreaterThan(delta, 0.001, "应当有缓慢的可见变化")
-        // 按当前幅度/周期算数学上界；1 秒采样最大约 0.094 hue（仍远小于一个完整循环）。
-        let maxPerSecond = HomeHeaderTint.driftAmplitude * 2 * .pi / HomeHeaderTint.driftPeriod
-        XCTAssertLessThan(delta, maxPerSecond + 0.001, "每秒变化必须受周期与幅度约束，不能是快闪")
-        XCTAssertNotEqual(a, b)
+        let start = Date(timeIntervalSinceReferenceDate: 10 * 1_000_000)
+        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start), 0.42, accuracy: 1e-9)
+        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(2.5)), 0.67, accuracy: 1e-9)
+        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(5)), 0.92, accuracy: 1e-9)
+        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(7.5)), 0.17, accuracy: 1e-9)
+        XCTAssertEqual(HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(10)), 0.42, accuracy: 1e-9)
+
+        let hues = (0..<100).map { HomeHeaderTint.hue(seed: 0.42, at: start.addingTimeInterval(Double($0) * 0.1)) }
+        XCTAssertLessThan(hues.min() ?? 1, 0.02)
+        XCTAssertGreaterThan(hues.max() ?? 0, 0.98)
+        XCTAssertEqual(Set(hues.map { Int($0 * 12) % 12 }).count, 12, "一个 10s 周期必须覆盖完整色相环")
     }
 }
