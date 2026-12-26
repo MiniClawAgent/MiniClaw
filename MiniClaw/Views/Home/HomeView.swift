@@ -42,6 +42,9 @@ struct HomeView: View {
     /// 顶部标题区点击入口：智能体名 → 灵魂设置；模型名 → 模型管理（与会话页完全一致）。
     @State private var showSoulSettings: Bool = false
     @State private var showModelManagement: Bool = false
+    /// [S222] 复用会话页 S221 的同一个实验开关与 UIKit 缩放转场（首页设置/智能体名/模型名）。
+    @State private var headerZoomFrames: [HeaderZoomTarget: CGRect] = [:]
+    @AppStorage("dev.headerZoomTransition") private var headerZoomTransitionEnabled = false
     @State private var showTerminal: Bool = false
     @State private var showRootfsManager: Bool = false
     /// Alpine/iSH 运行时是否已启动：控制「终端」菜单项是否可点击（未启动则灰色禁用）。
@@ -694,17 +697,68 @@ struct HomeView: View {
 
     private var settingsButton: some View {
         // 系统格式：label 仅放 SF Symbol，尺寸/点击区/着色由系统统一渲染（TopFlow定稿）。
-        Button(action: { appState.showSettings = true }) {
+        Button(action: { openHeaderSettings(.settings) }) {
             Image(systemName: "gearshape.fill")
         }
+        .background(GeometryReader { proxy in
+            Color.clear
+                .onAppear { updateHeaderZoomFrame(.settings, proxy.frame(in: .global)) }
+                .onChange(of: proxy.frame(in: .global)) { frame in
+                    updateHeaderZoomFrame(.settings, frame)
+                }
+        })
     }
 
     /// [S213] 与会话页同款：标题/模型上下两个 ChatGlass 胶囊（共享 AppHeaderTitlePills）。
     private var agentTitleView: some View {
         AppHeaderTitlePills(title: appState.agentName,
                             model: appState.currentModelDisplayName,
-                            onTitleTap: { showSoulSettings = true },
-                            onModelTap: { showModelManagement = true })
+                            onTitleTap: { openHeaderSettings(.soul) },
+                            onModelTap: { openHeaderSettings(.model) },
+                            onTitleFrame: { updateHeaderZoomFrame(.soul, $0) },
+                            onModelFrame: { updateHeaderZoomFrame(.model, $0) })
+    }
+
+    private func updateHeaderZoomFrame(_ target: HeaderZoomTarget, _ frame: CGRect) {
+        if headerZoomFrames[target] != frame { headerZoomFrames[target] = frame }
+    }
+
+    /// [S222] 与 ChatView 同一个 dev.headerZoomTransition 开关：开启时设置/灵魂/模型管理
+    /// 从各自被点中的顶部胶囊展开并按原路收回；关闭或 vehicle 未测到 frame 时走原 fullScreenCover。
+    private func openHeaderSettings(_ target: HeaderZoomTarget) {
+        if headerZoomTransitionEnabled,
+           let frame = headerZoomFrames[target], frame.width > 1, frame.height > 1 {
+            let content: AnyView
+            switch target {
+            case .settings:
+                content = AnyView(NavigationStack { SettingsView() }.environmentObject(appState))
+            case .soul:
+                content = AnyView(
+                    NavigationStack {
+                        SoulSettingsView(dismissAction: { HeaderZoomTransitionCoordinator.shared.dismiss() })
+                    }
+                    .environmentObject(appState))
+            case .model:
+                content = AnyView(
+                    NavigationStack {
+                        GroupsSettingsView(dismissAction: { HeaderZoomTransitionCoordinator.shared.dismiss() })
+                    }
+                    .environmentObject(appState))
+            }
+            AppLogger.shared.info("[HeaderZoom] present home target=\(target) source=\(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))",
+                                  category: "Home", subsystem: "Zoom")
+            HeaderZoomTransitionCoordinator.shared.present(content, sourceFrame: frame)
+            return
+        }
+        if headerZoomTransitionEnabled && headerZoomFrames[target] == nil {
+            AppLogger.shared.warn("[HeaderZoom] source frame missing home target=\(target) → fallback fullScreenCover",
+                                  category: "Home", subsystem: "Zoom")
+        }
+        switch target {
+        case .settings: appState.showSettings = true
+        case .soul: showSoulSettings = true
+        case .model: showModelManagement = true
+        }
     }
 
     /// 右上角「选项」按钮外观（仅外观，用作 Menu 的 label，点击即在按钮位置就地弹出）。

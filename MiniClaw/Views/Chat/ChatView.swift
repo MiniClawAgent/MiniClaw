@@ -596,6 +596,7 @@ struct ChatView: View {
            let frame = headerZoomFrames[target], frame.width > 1, frame.height > 1 {
             let content: AnyView
             switch target {
+            case .settings: return   // 首页设置入口专用；ChatView 不会触发。
             case .soul:
                 content = AnyView(
                     NavigationStack {
@@ -619,6 +620,7 @@ struct ChatView: View {
                                   category: "Chat", subsystem: "Zoom")
         }
         switch target {
+        case .settings: break
         case .soul: showSoulSettings = true
         case .model: showModelManagement = true
         }
@@ -1304,12 +1306,12 @@ private struct ChatProviderKeyBanner: View {
 // MARK: - [S221] 会话标题缩放转场（开发者实验）
 
 /// 源胶囊种类：会话标题 → 灵魂设置；模型名 → 模型管理。
-enum HeaderZoomTarget: Hashable { case soul, model }
+enum HeaderZoomTarget: Hashable { case soul, model, settings }
 
 /// 全屏 UIKit 转场：把目标页从源胶囊 frame 以非线性 spring 放大，dismiss 时原路缩回。
 /// 用 UIKit 而非 fullScreenCover：后者的系统滑入动画不可替换，也盖不到导航栏。
 @MainActor
-private final class HeaderZoomTransitionCoordinator: NSObject, UIViewControllerTransitioningDelegate {
+final class HeaderZoomTransitionCoordinator: NSObject, UIViewControllerTransitioningDelegate {
     static let shared = HeaderZoomTransitionCoordinator()
     private var sourceFrame: CGRect = .zero
     private var presented: UIViewController?
@@ -1345,7 +1347,10 @@ private final class HeaderZoomTransitionCoordinator: NSObject, UIViewControllerT
     }
 
     func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        HeaderZoomAnimator(sourceFrame: sourceFrame, isPresenting: false)
+        // SettingsView 自己用 @Environment(\.dismiss) 关闭（不经过 coordinator.dismiss()）；
+        // 在转场委托里清掉强引用，避免已关闭的 hosting controller 一直留着。
+        presented = nil
+        return HeaderZoomAnimator(sourceFrame: sourceFrame, isPresenting: false)
     }
 }
 
