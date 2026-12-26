@@ -72,6 +72,7 @@ enum DomainProjection {
             msg.reasoningSegments = segs
         }
         msg.apiContextSuffix = m.apiContextSuffix
+        msg.apiVolatileSnapshot = m.apiVolatileSnapshot
         msg.previewText = m.previewText
         msg.taskElapsedSeconds = m.taskElapsedSeconds
         msg.outputSpeedTPS = m.outputSpeedTPS

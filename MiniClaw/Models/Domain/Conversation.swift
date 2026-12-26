@@ -111,6 +111,8 @@ struct Message: Sendable, Hashable, Identifiable {
     /// 丢了它，下一轮请求就不再以上一轮逐字节开头，缓存命中率直接归零。
     /// 它属于「运行结果」而非 UI 态，因此进 Domain 是合理的。
     var apiContextSuffix: String?
+    /// [S208] 上一份完整系统易变段快照（只做增量 diff 基线，不回放给模型）。
+    var apiVolatileSnapshot: String?
     /// 首页摘要优先取它（最终轮答复正文）。
     var previewText: String?
     /// 本轮总耗时 / 输出速度：终态快照，旧数据为 nil。

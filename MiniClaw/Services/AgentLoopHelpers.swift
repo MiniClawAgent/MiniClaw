@@ -197,3 +197,62 @@ struct CachePrefixFingerprint: Equatable {
         return diffs.isEmpty ? "完全相同" : diffs.joined(separator: ",")
     }
 }
+
+import Foundation
+
+/// [S208] 系统易变段的增量快照。
+///
+/// 以前 `systemVolatile` 只要任意一段变化，就把整块（实测 9,154 字符 ≈3,509 token）
+/// 重新追加到新 user 消息里。这里用行级 LCS diff，只追加变化的行；未列出的行沿用
+/// 上下文里上一条环境快照。所有输出都是**追加**，绝不改写已有历史字节。
+enum VolatileSnapshotDelta {
+    /// 上一份快照 → 当前快照应追加的 suffix。空字符串表示完全相同，无需追加。
+    /// 没有上一份基线（首轮/旧版本/上下文被裁掉）时退回完整快照。
+    static func suffix(previous: String?, current: String) -> String {
+        guard !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "" }
+        guard let previous, !previous.isEmpty else { return APIContextSuffix.volatile(current) }
+        if previous == current { return "" }
+        guard let diff = lineDiff(previous: previous, current: current), !diff.isEmpty else {
+            // 行 diff 失败或退化时宁可多发完整快照，也不能漏掉新状态。
+            return APIContextSuffix.volatile(current)
+        }
+        return APIContextSuffix.delta(diff)
+    }
+
+    /// 行级 LCS：输出 `- 旧行` / `+ 新行`。相同行不输出（未列出的沿用上一份快照）。
+    /// 返回 nil 表示文本太大，让调用方退回完整快照，避免主线程上建巨型 DP 表。
+    static func lineDiff(previous: String, current: String) -> String? {
+        let a = previous.components(separatedBy: "\n")
+        let b = current.components(separatedBy: "\n")
+        let n = a.count, m = b.count
+        guard n > 0, m > 0, n * m <= 4_000_000 else { return nil }
+
+        var dp = Array(repeating: Array(repeating: 0, count: m + 1), count: n + 1)
+        var i = n - 1
+        while i >= 0 {
+            var j = m - 1
+            while j >= 0 {
+                dp[i][j] = a[i] == b[j] ? dp[i + 1][j + 1] + 1 : max(dp[i + 1][j], dp[i][j + 1])
+                j -= 1
+            }
+            i -= 1
+        }
+
+        var out: [String] = []
+        i = 0
+        var j = 0
+        while i < n || j < m {
+            if i < n, j < m, a[i] == b[j] {
+                i += 1
+                j += 1
+            } else if j < m, i == n || dp[i][j + 1] >= dp[i + 1][j] {
+                out.append("+ " + b[j])
+                j += 1
+            } else {
+                out.append("- " + a[i])
+                i += 1
+            }
+        }
+        return out.joined(separator: "\n")
+    }
+}

@@ -60,6 +60,14 @@ extension AgentRunService {
         }
 
         let builtHistory = buildHistory(session: session, userMessageID: userMessageID, responseMessageID: assistantMessage.id)
+        // [S208] 只有上一份快照的 user 消息仍在本轮 history 里，才可以用它做增量 diff 基线。
+        // 被硬裁剪/压缩掉了就退回完整快照，避免模型拿到“相对一份不在上下文里的旧快照”的差异。
+        let includedHistoryIDs = Set(builtHistory.sourceIDs)
+        let previousVolatileSnapshot: String? = session.messages
+            .last(where: { $0.role == .user && $0.id != userMessageID
+                && includedHistoryIDs.contains($0.id)
+                && $0.apiVolatileSnapshot?.isEmpty == false })?
+            .apiVolatileSnapshot
 
         let preparationTask = Task { @MainActor in
             await registerRemoteMCPTools(in: toolRouter, sessionID: session.id)
@@ -74,11 +82,12 @@ extension AgentRunService {
             // （连同附件提示段）落盘成 `apiContextSuffix`，下一轮 `buildHistory` 逐字回放 ⇒
             // 请求序列保持「上一轮 + 尾巴」纯追加，前缀缓存可覆盖历史。
             // 引擎是这些字节的唯一生产者，这里只负责记录，不另行拼装。
-            engine.onTurnAPISuffixComposed = { suffix in
+            engine.onTurnAPISuffixComposed = { suffix, volatileSnapshot in
                 Task { @MainActor in
                     AgentRunService.shared.recordAPIContextSuffix(
                         session: session, userMessageID: userMessageID,
-                        enrichedInput: enrichedInput, engineSuffix: suffix)
+                        enrichedInput: enrichedInput, engineSuffix: suffix,
+                        volatileSnapshot: volatileSnapshot)
                 }
             }
             // 把会话相对路径（"attachments/<name>"）解析为绝对路径再传给 Agent/工具。
@@ -95,7 +104,8 @@ extension AgentRunService {
             AppLogger.shared.info(String(localized: "intent_engine_about_to_run"), category: "Intent")
             await engine.run(userMessage: enrichedInput, history: builtHistory.messages,
                              historySourceIDs: builtHistory.sourceIDs, attachments: resolvedAttachments,
-                             forceThinkingLevel: thinkingLevel)
+                             forceThinkingLevel: thinkingLevel,
+                             previousVolatileSnapshot: previousVolatileSnapshot)
         }
         runtime.mcpPreparationTask = preparationTask
         return (engine, runtime)
@@ -116,7 +126,8 @@ extension AgentRunService {
         session: ChatSession,
         userMessageID: UUID,
         enrichedInput: String,
-        engineSuffix: String
+        engineSuffix: String,
+        volatileSnapshot: String
     ) {
         guard let idx = session.messages.firstIndex(where: { $0.id == userMessageID }) else {
             // 不应发生（调用方前置要求 userMessage 已落库）：留下危机标记便于定位。
@@ -134,6 +145,8 @@ extension AgentRunService {
         }
         suffix += engineSuffix
         session.messages[idx].apiContextSuffix = suffix.isEmpty ? nil : suffix
+        // [S208] 完整快照留作下一轮 diff 的基线；真正回放的是上面 apiContextSuffix（可能只是 diff）。
+        session.messages[idx].apiVolatileSnapshot = volatileSnapshot.isEmpty ? nil : volatileSnapshot
         SessionManager.shared.persist(session)
     }
 

@@ -85,6 +85,7 @@ enum SessionToDomain {
                              outcome: outcome(from: message))
         result.createdAt = message.createdAt
         result.apiContextSuffix = message.apiContextSuffix
+        result.apiVolatileSnapshot = message.apiVolatileSnapshot
         result.previewText = message.previewText
         result.taskElapsedSeconds = message.taskElapsedSeconds
         result.outputSpeedTPS = message.outputSpeedTPS

@@ -213,7 +213,9 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     /// 连同附件提示段一起落盘为 `ChatMessage.apiContextSuffix`，下一轮 `buildHistory` 逐字回放
     /// ⇒ 请求序列保持「上一轮 + 尾巴」的纯追加结构。**不要在调用方另行拼一遍**：两处各拼一次
     /// 只要有一字节差异就会重新打断前缀缓存。
-    var onTurnAPISuffixComposed: ((String) -> Void)?
+    /// [S208] 参数：(追加到本轮 user 的 suffix, 本轮完整系统易变段快照)。
+    /// 即使 suffix 为空也会回调，让会话把完整快照记为下一轮 diff 的基线。
+    var onTurnAPISuffixComposed: ((String, String) -> Void)?
     /// [S60 冷恢复] 检查点已写入后回调（@MainActor）：让小会话把最新正文/思考/工具状态
     /// 同步进 assistantMessage 并落盘 —— 被杀后 `recoverIfNeeded` 才能按它原样回填 runtime。
     var onCheckpointSaved: (@MainActor () -> Void)?
@@ -402,13 +404,15 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
     /// 文本出参用 `APIContextSuffix.volatile`（与落盘快照同一构造点），保证格式一致。
     private func deliverVolatileDeltaIfNeeded() async {
         await rebuildVolatile()
-        guard systemVolatile != lastDeliveredVolatile else { return }
-        let suffix = APIContextSuffix.volatile(systemVolatile)
-        guard !suffix.isEmpty else { return }
+        let suffix = VolatileSnapshotDelta.suffix(previous: lastDeliveredVolatile, current: systemVolatile)
+        guard !suffix.isEmpty else {
+            lastDeliveredVolatile = systemVolatile
+            return
+        }
         messages.append(ChatCompletionMessage(role: "user", content: suffix))
         lastDeliveredVolatile = systemVolatile
         AppLogger.shared.info(
-            "[Volatile] 轮内易变段变化 → 末尾追加快照消息（bytes=\(suffix.count)），已发前缀保持不变",
+            "[Volatile] 轮内易变段变化 → 末尾追加增量快照（bytes=\(suffix.count)），已发前缀保持不变",
             category: "Cache", subsystem: "Context")
     }
 
@@ -473,7 +477,8 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         history: [ChatCompletionMessage],
         historySourceIDs: [UUID] = [],
         attachments: [String] = [],
-        forceThinkingLevel: String? = nil
+        forceThinkingLevel: String? = nil,
+        previousVolatileSnapshot: String? = nil
     ) async {
         self.forceThinkingOverride = forceThinkingLevel
         self.historySourceIDs = historySourceIDs
@@ -543,19 +548,31 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         // 上由适配器临时追加的尾部消息），并回调主会话把它落盘、下一轮逐字回放——请求序列因此
         // 保持「上一轮 + 尾巴」的纯追加结构，服务端前缀缓存才能覆盖历史。
         await rebuildVolatile()
-        let turnSuffix = APIContextSuffix.volatile(systemVolatile)
         // 记为"已送达"，使轮内 `deliverVolatileDeltaIfNeeded()` 只在易变段**真的变化**时才追加快照。
         lastDeliveredVolatile = systemVolatile
-        // [2026-09-15 缓存治本·只增量、不重复] 若历史里最后一条 user 消息已经携带**逐字相同**的快照，
-        // 本轮就不再重复追加一份：模型仍能从历史读到它，请求保持纯追加结构，而快照不会随轮次
-        // 线性累积（否则 20 轮会话会攒下 20 份内容几乎一样的快照，白白吃上下文窗口，还会提前触发
-        // 压缩——而压缩本身按官方说明必然打断缓存）。
-        // 只有易变段**真的变化**（整点/记忆更新/子代理增减/挂载变化…）才产生一条新的增量。
-        let lastUserText = history.last(where: { $0.role == "user" })?.content?.asText
-        let alreadyInContext = turnSuffix.isEmpty || (lastUserText?.hasSuffix(turnSuffix) ?? false)
-        let effectiveSuffix = alreadyInContext ? "" : turnSuffix
+        // [S208] 易变段增量：上一轮已有一份完整基线时，只追加与它的行级 diff。
+        // 旧版把整个 systemVolatile（常 9k 字符）重发；现在只有实际变化的行进入新 user 消息，
+        // 未列出的内容沿用上下文里上一条环境快照。没有基线（首轮/历史被裁/旧版本）才发完整快照。
+        // 旧行为里的 hasSuffix 比较只作为无基线路径的兜底保留。
+        let effectiveSuffix: String
+        let suffixMode: String
+        if let previousVolatileSnapshot {
+            effectiveSuffix = VolatileSnapshotDelta.suffix(previous: previousVolatileSnapshot,
+                                                            current: systemVolatile)
+            suffixMode = effectiveSuffix.isEmpty ? "same" : "delta"
+        } else {
+            let turnSuffix = APIContextSuffix.volatile(systemVolatile)
+            let lastUserText = history.last(where: { $0.role == "user" })?.content?.asText
+            let alreadyInContext = turnSuffix.isEmpty || (lastUserText?.hasSuffix(turnSuffix) ?? false)
+            effectiveSuffix = alreadyInContext ? "" : turnSuffix
+            suffixMode = alreadyInContext ? "same" : "full"
+        }
+        AppLogger.shared.info(
+            "[Cache增量] mode=\(suffixMode) prevBytes=\(previousVolatileSnapshot?.count ?? 0) currentBytes=\(systemVolatile.count) suffixBytes=\(effectiveSuffix.count)",
+            category: "Cache", subsystem: "Context")
         // 先回调落盘再发请求：即使本轮请求失败/被取消，后缀也已经与将要发出的字节一致。
-        if !effectiveSuffix.isEmpty { onTurnAPISuffixComposed?(effectiveSuffix) }
+        // 无论是否真的追加了字节，都把本轮完整易变快照记为下一轮 diff 的基线。
+        onTurnAPISuffixComposed?(effectiveSuffix, systemVolatile)
         messages = []
         if !systemStable.isEmpty {
             messages.append(ChatCompletionMessage(role: "system", content: systemStable))
@@ -858,20 +875,12 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
                     AgentRunService.shared.recordCachePrefixFingerprint(sessionKey: cacheSessionKey, cacheFP)
                 }
                 let cacheBD = ContextUsageEstimator.breakdown(messages: requestMessages, tools: tools)
-                // [2026-11-27] 补上「本轮尾部新增」这一项：命中率 = 1 − 新增/总量，
-                // 以前只有 sys/tools/hist 三段的绝对值，看不出"新增占了多少"。
-                // 口径：最后一条 user 消息（本轮输入 + 易变段快照）的估算 token。
-                let tailTokens: Int = {
-                    guard let lastUser = requestMessages.last(where: { $0.role == "user" }) else { return 0 }
-                    let parts = ContextUsageEstimator.estimate(message: lastUser)
-                    return parts.text + parts.media
-                }()
-                let totalTokens = cacheBD.system + cacheBD.tools + cacheBD.history
-                let hitRatio = totalTokens > 0
-                    ? String(format: "%.1f%%", Double(max(0, totalTokens - tailTokens)) / Double(totalTokens) * 100)
-                    : "-"
+                // [S208 P0] 删除旧「尾部新增/前缀占比」估算：它把最后一条 user 消息当成每轮新增，
+                // 但工具循环里最后一条 user 始终是同一个输入，从第 2 次调用起它已经是缓存前缀，
+                // 所以会显示 87% 这种假低值（实际服务端 [Cache命中] 常是 99%）。
+                // 真实命中只认服务端 usage；这里仅保留用于定位前缀结构变化的指纹。
                 AppLogger.shared.info(
-                    "[Cache指纹] #\(modelCallSeq) \(endpoint.modelName) sys=\(cacheFP.system)/约\(cacheBD.system)tok tools=\(cacheFP.toolsHash)/约\(cacheBD.tools)tok hist=\(cacheFP.history.count)条/约\(cacheBD.history)tok 尾部新增=约\(tailTokens)tok 前缀占比≈\(hitRatio) 对比上轮:\(cacheDiff)",
+                    "[Cache指纹] #\(modelCallSeq) \(endpoint.modelName) sys=\(cacheFP.system)/约\(cacheBD.system)tok tools=\(cacheFP.toolsHash)/约\(cacheBD.tools)tok hist=\(cacheFP.history.count)条/约\(cacheBD.history)tok 对比上轮:\(cacheDiff)",
                     category: "Cache", subsystem: "Context"
                 )
                 // 重试瞬时网络错误（退后台 / 网络抖动导致连接中断、超时、空响应）。
@@ -1054,7 +1063,7 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
                         if usage.input > 0 {
                             let hitPct = String(format: "%.1f", Double(usage.cachedRead) / Double(usage.input) * 100)
                             AppLogger.shared.info(
-                                "[Cache命中] #\(modelCallSeq) \(endpoint.modelName) prompt=\(usage.input) 命中=\(usage.cachedRead)(\(hitPct)%) 写入=\(usage.cachedWrite)",
+                                "[Cache命中] #\(modelCallSeq) \(endpoint.modelName) prompt=\(usage.input) 命中=\(usage.cachedRead)(\(hitPct)%) 未命中=\(max(0, usage.input - usage.cachedRead)) 写入=\(usage.cachedWrite)",
                                 category: "Cache", subsystem: "Context"
                             )
                         }

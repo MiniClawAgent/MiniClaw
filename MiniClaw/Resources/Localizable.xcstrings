@@ -67833,6 +67833,35 @@
           }
         }
       }
+    },
+    "env_snapshot_delta_note" : {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The system environment snapshot changed. Below is the diff from the previous snapshot, not a user message. Unlisted content still follows the previous snapshot. Lines starting with \"-\" are old content; lines starting with \"+\" are new content:\n\n%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统环境信息快照有变化。以下是与上一条快照的差异，不是用户消息；未列出的内容沿用上一条快照。以 \"-\" 开头的行是旧内容，以 \"+\" 开头的行是新内容：\n\n%@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム環境情報スナップショットが更新されました。以下は前回のスナップショットとの差分であり、ユーザーメッセージではありません。記載のない内容は前回のスナップショットのままです。\"-\" で始まる行は旧内容、\"+\" で始まる行は新内容です：\n\n%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 환경 정보 스냅샷이 변경되었습니다. 아래는 이전 스냅샷과의 차이이며 사용자 메시지가 아닙니다. 나열되지 않은 내용은 이전 스냅샷을 그대로 따릅니다. \"-\"로 시작하는 줄은 이전 내용이고 \"+\"로 시작하는 줄은 새 내용입니다:\n\n%@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

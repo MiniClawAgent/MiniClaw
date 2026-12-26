@@ -101,6 +101,11 @@ final class ChatMessage: Identifiable, Codable {
     /// 根因与实测见 `docs/archive/MiniClaw_缓存命中率-根因报告-20260915.md`。
     var apiContextSuffix: String?
 
+    /// [S208] 本轮送出的**系统易变段完整快照**（不含包装/附件提示），只用于下一轮计算
+    /// 增量 diff 的基线；实际历史回放仍只看 `apiContextSuffix`，本字段永不直接发给模型。
+    /// 存在 metrics_json，不占独立 DB 列。
+    var apiVolatileSnapshot: String?
+
     /// 本条消息实际发给模型的正文 = `content` + `apiContextSuffix`。
     /// **发送侧与历史回放侧必须都走这里**（`AgentRunService+Run.startRun` / `buildHistory`），
     /// 否则两侧字节不一致会重新打断前缀缓存。
@@ -402,6 +407,13 @@ enum APIContextSuffix {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
         return "\n\n" + String(format: String(localized: "env_snapshot_note"), trimmed)
+    }
+
+    /// [S208] 易变段的增量包装：明确告诉模型这是与上一条快照的 diff、未列出的沿用旧值。
+    static func delta(_ diff: String) -> String {
+        let trimmed = diff.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        return "\n\n" + String(format: String(localized: "env_snapshot_delta_note"), trimmed)
     }
 }
 

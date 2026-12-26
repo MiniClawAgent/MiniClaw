@@ -1285,6 +1285,7 @@ extension SQLiteStore {
         if let v = m.replyModelName { dict["replyModelName"] = v }
         if let v = m.replyFinishedAt { dict["replyFinishedAt"] = v.timeIntervalSince1970 }
         if let v = m.replyUsageJSON { dict["replyUsage"] = v }
+        if let v = m.apiVolatileSnapshot { dict["apiVolatileSnapshot"] = v }
         if let v = m.reasoningSegmentsJSON { dict["reasoningSegments"] = v }
         guard let data = try? JSONSerialization.data(withJSONObject: dict) else { return "{}" }
         return String(data: data, encoding: .utf8) ?? "{}"
@@ -1303,6 +1304,7 @@ extension SQLiteStore {
             m.replyFinishedAt = Date(timeIntervalSince1970: v)
         }
         m.replyUsageJSON = dict["replyUsage"] as? String
+        m.apiVolatileSnapshot = dict["apiVolatileSnapshot"] as? String
         m.reasoningSegmentsJSON = dict["reasoningSegments"] as? String
     }
 }
