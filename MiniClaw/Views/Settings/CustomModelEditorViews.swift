@@ -9,7 +9,9 @@ struct CustomModelEditorView: View {
     var onSave: ((ModelConfig) -> Void)? = nil
 
     @State private var draft: ModelConfig
-    @State private var showingTestCard = false
+    /// [S205] 用同 NavigationStack 推入测试页，不再从已弹出的模型设置 sheet 里再弹一个 sheet
+    /// （嵌套 modal 在真机点击测试按钮时静默不出现）。
+    @State private var showingTestPage = false
     @Environment(\.dismiss) private var dismiss
     @FocusState private var fieldFocused: Bool
 
@@ -118,7 +120,9 @@ struct CustomModelEditorView: View {
 
             Section {
                 Button(String(localized: "test")) {
-                    showingTestCard = true
+                    AppLogger.shared.info("[ModelTest] open model=\(draft.modelId) provider=\(provider.id.uuidString.prefix(8))",
+                                          category: "Settings", subsystem: "ModelTest")
+                    showingTestPage = true
                 }
                 .disabled(
                     draft.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
@@ -160,7 +164,7 @@ struct CustomModelEditorView: View {
                 Button(String(localized: "done")) { fieldFocused = false }
             }
         }
-        .sheet(isPresented: $showingTestCard) {
+        .navigationDestination(isPresented: $showingTestPage) {
             ModelLatencyTestView(provider: provider, model: draft)
         }
     }
@@ -266,7 +270,6 @@ struct CustomModelEditorView: View {
 }
 
 private struct ModelLatencyTestView: View {
-    @Environment(\.dismiss) private var dismiss
     let provider: LLMProvider
     let model: ModelConfig
 
@@ -274,42 +277,42 @@ private struct ModelLatencyTestView: View {
     @State private var testTask: Task<Void, Never>?
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 20) {
-                Image(systemName: status.symbol)
-                    .font(.system(size: 42))
-                    .foregroundStyle(status.color)
+        // [S205] 由 CustomModelEditorView 的 NavigationStack 推入；不再自带 NavigationStack /
+        // presentationDetents（嵌套 modal 会令测试按钮点击后无任何界面反应）。
+        VStack(spacing: 20) {
+            Image(systemName: status.symbol)
+                .font(.system(size: 42))
+                .foregroundStyle(status.color)
 
-                VStack(spacing: 8) {
-                    Text(model.resolvedName)
-                        .font(.headline)
-                    Text(status.title)
-                        .font(.title3.weight(.semibold))
-                    Text(status.detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
+            VStack(spacing: 8) {
+                Text(model.resolvedName)
+                    .font(.headline)
+                Text(status.title)
+                    .font(.title3.weight(.semibold))
+                Text(status.detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
 
-                Button(status.isRunning ? String(localized: "testing") : String(localized: "start_test")) {
-                    runTest()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(status.isRunning)
+            Button(status.isRunning ? String(localized: "testing") : String(localized: "start_test")) {
+                runTest()
             }
-            .padding(28)
-            .navigationTitle(String(localized: "model_test"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "done")) { dismiss() }
-                }
-            }
-            .onDisappear {
-                testTask?.cancel()
-            }
+            .buttonStyle(.borderedProminent)
+            .disabled(status.isRunning)
         }
-        .presentationDetents([.medium])
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ThemeBackground(slot: .settings))
+        .navigationTitle(String(localized: "model_test"))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            AppLogger.shared.info("[ModelTest] page shown model=\(model.modelId) provider=\(provider.id.uuidString.prefix(8))",
+                                  category: "Settings", subsystem: "ModelTest")
+        }
+        .onDisappear {
+            testTask?.cancel()
+        }
     }
 
     @MainActor
