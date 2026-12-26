@@ -7,15 +7,19 @@ struct MCLSnapshot: Codable, Equatable, Sendable {
 
     let schemaVersion: Int
     let hostID: String
+    let hostName: String
+    let modelName: String
     let syncedAt: Date
     let workspaces: [MCLWorkspaceGroup]
     let ungroupedSessions: [MCLSessionSummary]
 
-    init(hostID: String, syncedAt: Date = Date(),
+    init(hostID: String, hostName: String = "", modelName: String = "", syncedAt: Date = Date(),
          workspaces: [MCLWorkspaceGroup], ungroupedSessions: [MCLSessionSummary],
          schemaVersion: Int = MCLSnapshot.currentSchemaVersion) {
         self.schemaVersion = schemaVersion
         self.hostID = hostID
+        self.hostName = hostName
+        self.modelName = modelName
         self.syncedAt = syncedAt
         self.workspaces = workspaces
         self.ungroupedSessions = ungroupedSessions

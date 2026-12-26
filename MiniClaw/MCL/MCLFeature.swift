@@ -63,4 +63,31 @@ final class MCLRuntimeState: ObservableObject {
     var headerModelName: String? {
         selectedComputer?.modelName
     }
+
+    /// [MCL] M3：把独立缓存快照装入远程首页（离线时 `isOnline=false`，仍可展示缓存）。
+    /// 不触碰本地 SessionManager/ChatSession。
+    func apply(snapshot: MCLSnapshot, isOnline: Bool = false) {
+        let computer = MCLComputerSummary(
+            id: snapshot.hostID,
+            name: snapshot.hostName.isEmpty ? snapshot.hostID : snapshot.hostName,
+            modelName: snapshot.modelName,
+            isOnline: isOnline
+        )
+        if let index = computers.firstIndex(where: { $0.id == snapshot.hostID }) {
+            computers[index] = computer
+        } else {
+            computers.append(computer)
+        }
+        selectedComputerID = snapshot.hostID
+        workspaces = snapshot.workspaces
+        ungroupedSessions = snapshot.ungroupedSessions
+    }
+
+    /// [MCL] 清空运行时数据（不删缓存文件；移除/退出登录时另行清理）。
+    func reset() {
+        computers = []
+        selectedComputerID = nil
+        workspaces = []
+        ungroupedSessions = []
+    }
 }

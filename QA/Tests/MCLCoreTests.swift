@@ -291,3 +291,44 @@ final class MCLPairingWindowTests: XCTestCase {
         }
     }
 }
+
+@MainActor
+final class MCLRuntimeStateTests: XCTestCase {
+    override func tearDown() {
+        MCLRuntimeState.shared.reset()
+        super.tearDown()
+    }
+
+    func testApplySnapshotPopulatesRemoteHomeWithoutLocalSessions() {
+        let state = MCLRuntimeState.shared
+        state.reset()
+        let session = MCLSessionSummary(id: "s1", title: "任务", relativeTime: "4天",
+                                        isRunning: false, needsApproval: true)
+        let snapshot = MCLSnapshot(
+            hostID: "host-1", hostName: "我的 Mac", modelName: "DSH Model",
+            workspaces: [MCLWorkspaceGroup(id: "w1", name: "项目", sessions: [session])],
+            ungroupedSessions: []
+        )
+        state.apply(snapshot: snapshot, isOnline: false)
+        XCTAssertEqual(state.headerDeviceName, "我的 Mac")
+        XCTAssertEqual(state.headerModelName, "DSH Model")
+        XCTAssertEqual(state.workspaces, snapshot.workspaces)
+        XCTAssertEqual(state.selectedComputer?.isOnline, false)
+        state.reset()
+        XCTAssertNil(state.selectedComputer)
+        XCTAssertTrue(state.workspaces.isEmpty)
+    }
+
+    func testApplySameHostReplacesWithoutDuplicatingComputers() {
+        let state = MCLRuntimeState.shared
+        state.reset()
+        let first = MCLSnapshot(hostID: "h", hostName: "Mac", modelName: "A", workspaces: [], ungroupedSessions: [])
+        let second = MCLSnapshot(hostID: "h", hostName: "Mac 2", modelName: "B", workspaces: [], ungroupedSessions: [])
+        state.apply(snapshot: first, isOnline: false)
+        state.apply(snapshot: second, isOnline: true)
+        XCTAssertEqual(state.computers.count, 1)
+        XCTAssertEqual(state.selectedComputer?.name, "Mac 2")
+        XCTAssertEqual(state.selectedComputer?.modelName, "B")
+        XCTAssertEqual(state.selectedComputer?.isOnline, true)
+    }
+}
