@@ -1033,13 +1033,27 @@ enum SpeechOutputOptions {
         min(delayRange.upperBound, max(delayRange.lowerBound, value))
     }
 
-    static func systemVoices(languagePreference: String = "auto",
-                             filterByLanguage: Bool = false) -> [SpeechSystemVoiceOption] {
-        let all = AVSpeechSynthesisVoice.speechVoices()
+    /// [S241] AVSpeechSynthesisVoice.speechVoices 枚举成本高：全进程只取一次并排序缓存。
+    /// SpeechOutputView 不再在每次 body / Picker getter 里重新枚举它。
+    private static let allSystemVoiceOptionsCache: [SpeechSystemVoiceOption] = {
+        let started = CFAbsoluteTimeGetCurrent()
+        let voices = AVSpeechSynthesisVoice.speechVoices()
             .map { SpeechSystemVoiceOption(id: $0.identifier,
                                             title: "\($0.name) · \($0.language)",
                                             language: $0.language) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
+        AppLogger.shared.info("[Voice] system voice catalog loaded count=\(voices.count) ms=\(String(format: "%.0f", ms))", category: "Voice")
+        return voices
+    }()
+
+    static func allSystemVoices() -> [SpeechSystemVoiceOption] {
+        allSystemVoiceOptionsCache
+    }
+
+    static func systemVoices(languagePreference: String = "auto",
+                             filterByLanguage: Bool = false) -> [SpeechSystemVoiceOption] {
+        let all = allSystemVoices()
         guard filterByLanguage else { return all }
         return filterSystemVoices(all, languagePreference: languagePreference)
     }
@@ -1103,7 +1117,7 @@ enum SpeechOutputOptions {
     }
 }
 
-struct SpeechSystemVoiceOption: Identifiable, Equatable {
+struct SpeechSystemVoiceOption: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
     let language: String

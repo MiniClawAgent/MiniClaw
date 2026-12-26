@@ -70,6 +70,9 @@ struct MiniClawApp: App {
         // 与 BackgroundTaskCoordinator 的宽限期互补——宽限期管「当前正在跑的回复」，
         // BGTask 管「稍后该做的事」（App 挂起/被杀也能在系统合适时机执行）。
         BackgroundScheduler.shared.registerAndSchedule()
+        // [S241] 系统音色列表成本高（AVSpeechSynthesisVoice.speechVoices 枚举），启动后台预热一次，
+        // 用户打开「语音输出」页时无需等枚举完成。读取结果只进静态缓存，不触碰权限/音频会话。
+        Task.detached(priority: .utility) { _ = SpeechOutputOptions.allSystemVoices() }
         // 注意：麦克风/语音识别权限【不在启动时预请求】。
         // 真机验证：在 App.init() 调 requestRecordPermission 时若用户点「拒绝」，
         // TCC 回调在 com.apple.ccserver 队列触发 AVAudioSession 主队列断言崩溃，

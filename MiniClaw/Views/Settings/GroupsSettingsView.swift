@@ -180,6 +180,9 @@ struct SpeechOutputView: View {
     @State private var apiSpeed = 1.0
     @State private var apiInstructions = ""
     @State private var templateError: String?
+    /// [S241] 系统音色先取缓存/后台加载，避免打开页面时主线程反复枚举。
+    @State private var systemVoiceUniverse: [SpeechSystemVoiceOption] = []
+    @State private var systemVoiceListLoaded = false
 
     var body: some View {
         Form {
@@ -235,6 +238,8 @@ struct SpeechOutputView: View {
             }
         }
         .scrollContentBackground(.hidden)
+        // [S241] 与其他功能页统一：沿用设置域的 ThemeBackground（原先漏了背景，页面像系统白底 Form）。
+        .background(ThemeBackground(slot: .settings))
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(String(localized: "voice_output"))
         .navigationBarTitleDisplayMode(.inline)
@@ -243,9 +248,16 @@ struct SpeechOutputView: View {
                 Button(String(localized: "done")) { dismiss() }
             }
         }
-        .onAppear {
-            loadSpeechOptions()
-            DispatchQueue.main.async { reconcileSystemVoiceSelection() }
+        .onAppear { loadSpeechOptions() }
+        .task {
+            if systemVoiceUniverse.isEmpty {
+                let voices = await Task.detached(priority: .userInitiated) {
+                    SpeechOutputOptions.allSystemVoices()
+                }.value
+                systemVoiceUniverse = voices
+            }
+            systemVoiceListLoaded = true
+            reconcileSystemVoiceSelection()
         }
         .onChange(of: systemLanguage) { _ in reconcileSystemVoiceSelection() }
         .onDisappear { saveSpeechOptions() }
@@ -481,8 +493,9 @@ struct SpeechOutputView: View {
 
     private var systemVoiceChoices: [SpeechSystemVoiceOption] {
         let filterOn = settingsStore.settings.speech.filtersSystemVoicesByLanguage
-        var voices = SpeechOutputOptions.systemVoices(languagePreference: systemLanguage,
-                                                       filterByLanguage: filterOn)
+        var voices = filterOn
+            ? SpeechOutputOptions.filterSystemVoices(systemVoiceUniverse, languagePreference: systemLanguage)
+            : systemVoiceUniverse
         if !filterOn {
             let current = settingsStore.settings.speech.voiceIdentifier
             if !current.isEmpty, !voices.contains(where: { $0.id == current }) {
@@ -494,6 +507,7 @@ struct SpeechOutputView: View {
 
     /// [S240] 过滤开启时，已选音色若不属于当前语言，回到「默认音色」避免保留越界选项。
     private func reconcileSystemVoiceSelection() {
+        guard systemVoiceListLoaded else { return }
         let speech = settingsStore.settings.speech
         guard speech.filtersSystemVoicesByLanguage, !speech.voiceIdentifier.isEmpty else { return }
         if !systemVoiceChoices.contains(where: { $0.id == speech.voiceIdentifier }) {
