@@ -131,8 +131,9 @@ extension View {
 /// [S215] 首页顶部的随机取色+缓慢变色。每次进入由 HomeView 重掷 seed；
 /// 颜色本身用正弦在基础 hue 上下约 25° 缓慢摆动（Cycle 10s），不是快闪/全彩虹轮播。
 enum HomeHeaderTint {
-    /// hue 正弦摆动幅度 ±0.07（约 ±25°）。
-    static let driftAmplitude: Double = 0.07
+    /// [S229] 实机隔5s截图仅差约5~9/255，色相 ±25° 叠在18%渐变+材质上肉眼几乎看不见；
+    /// 改为 ±0.15（约 ±54°）来回摆动，饱和度/亮度/随机基础色不动。
+    static let driftAmplitude: Double = 0.15
     /// [S228] 唐唐定：首页顶部顶色周期从 30s 改为 10s。
     static let driftPeriod: TimeInterval = 10
 

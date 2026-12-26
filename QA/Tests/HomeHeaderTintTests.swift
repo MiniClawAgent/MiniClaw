@@ -23,8 +23,9 @@ final class HomeHeaderTintTests: XCTestCase {
         let b = HomeHeaderTint.hue(seed: 0.42, at: date.addingTimeInterval(1))
         let delta = abs(b - a)
         XCTAssertGreaterThan(delta, 0.001, "应当有缓慢的可见变化")
-        // 10s 周期下最大每秒 hue 变化 ≈ 0.07*2π/10 ≈ 0.044（仍远小于一个色相周期）。
-        XCTAssertLessThan(delta, 0.05, "每秒变化必须很小，不能是快闪")
+        // 按当前幅度/周期算数学上界；1 秒采样最大约 0.094 hue（仍远小于一个完整循环）。
+        let maxPerSecond = HomeHeaderTint.driftAmplitude * 2 * .pi / HomeHeaderTint.driftPeriod
+        XCTAssertLessThan(delta, maxPerSecond + 0.001, "每秒变化必须受周期与幅度约束，不能是快闪")
         XCTAssertNotEqual(a, b)
     }
 }
