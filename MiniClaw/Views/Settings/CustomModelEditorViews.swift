@@ -9,9 +9,6 @@ struct CustomModelEditorView: View {
     var onSave: ((ModelConfig) -> Void)? = nil
 
     @State private var draft: ModelConfig
-    /// [S205] 用同 NavigationStack 推入测试页，不再从已弹出的模型设置 sheet 里再弹一个 sheet
-    /// （嵌套 modal 在真机点击测试按钮时静默不出现）。
-    @State private var showingTestPage = false
     @Environment(\.dismiss) private var dismiss
     @FocusState private var fieldFocused: Bool
 
@@ -119,10 +116,13 @@ struct CustomModelEditorView: View {
             }
 
             Section {
-                Button(String(localized: "test")) {
-                    AppLogger.shared.info("[ModelTest] open model=\(draft.modelId) provider=\(provider.id.uuidString.prefix(8))",
-                                          category: "Settings", subsystem: "ModelTest")
-                    showingTestPage = true
+                // [S206] 用原生 NavigationLink 而不是 Button + navigationDestination：
+                // 该 Form 的 simultaneous TapGesture 会吞掉 Button action（日志 [ModelTest] open 从未出现），
+                // NavigationLink 的列表行命中由 Form 自己的 cell 处理，稳定进入测试页。
+                NavigationLink {
+                    ModelLatencyTestView(provider: provider, model: draft)
+                } label: {
+                    Text(String(localized: "test"))
                 }
                 .disabled(
                     draft.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
@@ -140,7 +140,10 @@ struct CustomModelEditorView: View {
         }
         .scrollContentBackground(.hidden)
         .background(ThemeBackground(slot: .settings))
-        .simultaneousGesture(TapGesture().onEnded { fieldFocused = false })
+        // [S206] 删掉原来的 .simultaneousGesture(TapGesture() ... fieldFocused=false)：
+        // 它会吞掉 Form 里 Button 的点击（保存/切换等系统控件仍在，但测试 Button 从未执行 action）。
+        // 键盘改由滚动与键盘 toolbar 的「完成」收起。
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle(isNew ? String(localized: "add_model") : String(localized: "model_settings"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -163,9 +166,6 @@ struct CustomModelEditorView: View {
                 Spacer()
                 Button(String(localized: "done")) { fieldFocused = false }
             }
-        }
-        .navigationDestination(isPresented: $showingTestPage) {
-            ModelLatencyTestView(provider: provider, model: draft)
         }
     }
 
