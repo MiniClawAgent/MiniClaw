@@ -135,7 +135,7 @@ struct AboutView: View {
                     NavigationLink {
                         DeveloperOptionsView()
                     } label: {
-                        Label(String(localized: "developer_options"), systemImage: "wrench.and.screwdriver")
+                        Text(String(localized: "developer_options"))
                     }
                 }
             }
