@@ -996,6 +996,16 @@ enum SpeechStreamChunker {
     }
 }
 
+/// [S244] 语音输出模板试听：用户可输入自定义文字；空/全空白时回落到固定模板。
+enum SpeechOutputTemplatePolicy {
+    static let defaultText = "你好，我是MiniClaw你的智能助手。"
+
+    static func playbackText(_ userInput: String) -> String {
+        let trimmed = userInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? defaultText : trimmed
+    }
+}
+
 /// [S235] 语音输出页的纯参数换算：UI 的语速倍率 1.0× = Apple 默认 0.5，范围 0.5×–1.5×。
 enum SpeechOutputOptions {
     static let rateMultiplierRange: ClosedRange<Double> = 0.5...1.5

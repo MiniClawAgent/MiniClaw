@@ -47,6 +47,13 @@ final class SpeechOutputOptionsTests: XCTestCase {
         XCTAssertEqual(SpeechOutputOptions.appleSpeechRate(9.0), 0.75, accuracy: 0.0001)
     }
 
+    func testSpeechOutputTemplateTextUsesFallbackWhenInputBlank() {
+        XCTAssertEqual(SpeechOutputTemplatePolicy.playbackText(" 自定义内容 "), "自定义内容")
+        XCTAssertEqual(SpeechOutputTemplatePolicy.playbackText(""), SpeechOutputTemplatePolicy.defaultText)
+        XCTAssertEqual(SpeechOutputTemplatePolicy.playbackText("  \n "), SpeechOutputTemplatePolicy.defaultText)
+        XCTAssertEqual(SpeechOutputTemplatePolicy.defaultText, "你好，我是MiniClaw你的智能助手。")
+    }
+
     func testSystemVoiceLanguageFilterUsesBaseLanguageCode() {
         let voices = [
             SpeechSystemVoiceOption(id: "zh-cn", title: "zh-CN", language: "zh-CN"),

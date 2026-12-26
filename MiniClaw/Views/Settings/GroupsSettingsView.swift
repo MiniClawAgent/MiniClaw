@@ -179,6 +179,7 @@ struct SpeechOutputView: View {
     @State private var systemPostDelay = 0.0
     @State private var apiSpeed = 1.0
     @State private var apiInstructions = ""
+    @State private var templateText = ""
     @State private var templateError: String?
     /// [S241] 系统音色先取缓存/后台加载，避免打开页面时主线程反复枚举。
     @State private var systemVoiceUniverse: [SpeechSystemVoiceOption] = []
@@ -192,20 +193,16 @@ struct SpeechOutputView: View {
                 Text(String(localized: "speech_output_auto_read_desc"))
             }
 
-            // [S239] 固定模板试听：按当前全部语音输出设置播放，方便调音色/语速/格式。
+            // [S239/S244] 模板试听：输入内容后播放；留空则播放固定默认模板；按当前全部语音输出设置。
             Section {
-                Text(Self.templateText)
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 16) {
-                    Button {
-                        playSpeechTemplate()
-                    } label: {
-                        Label(String(localized: "speech_output_template_play"), systemImage: "play.circle.fill")
-                    }
-                    Spacer()
-                    Button(String(localized: "speech_output_stop")) {
-                        SpeechOutputService.shared.stop()
-                    }
+                TextField("", text: $templateText,
+                          prompt: Text(SpeechOutputTemplatePolicy.defaultText),
+                          axis: .vertical)
+                    .lineLimit(1...5)
+                Button {
+                    playSpeechTemplate()
+                } label: {
+                    Label(String(localized: "speech_output_template_play"), systemImage: "play.circle.fill")
                 }
                 if let templateError {
                     Text(templateError)
@@ -214,6 +211,8 @@ struct SpeechOutputView: View {
                 }
             } header: {
                 Text(String(localized: "speech_output_template_play"))
+            } footer: {
+                Text(String(localized: "speech_output_template_hint"))
             }
 
             Section {
@@ -575,17 +574,16 @@ struct SpeechOutputView: View {
         return Locale.current.localizedString(forIdentifier: code) ?? code
     }
 
-    static let templateText = "你好，我是MiniClaw你的智能助手。"
-
     private func playSpeechTemplate() {
         templateError = nil
         saveSpeechOptions()
         let speech = settingsStore.settings.speech
         let language = SpeechOutputOptions.appleLanguage(speech.preferredLanguage)
         let rate = SpeechOutputOptions.appleSpeechRate(speech.speechRate)
+        let text = SpeechOutputTemplatePolicy.playbackText(templateText)
         Task { @MainActor in
             do {
-                try await SpeechOutputService.shared.speak(text: Self.templateText, language: language, rate: rate)
+                try await SpeechOutputService.shared.speak(text: text, language: language, rate: rate)
             } catch is CancellationError {
             } catch {
                 templateError = String(format: String(localized: "speech_output_play_failed"), error.localizedDescription)

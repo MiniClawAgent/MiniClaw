@@ -66363,35 +66363,36 @@
         }
       }
     },
-    "speech_output_stop" : {
+    "speech_output_template_hint" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stop"
+            "value" : "Leave empty to play the default template."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "停止"
+            "value" : "留空则播放默认模板。"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "停止"
+            "value" : "空欄の場合はデフォルトのテンプレートを再生します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "정지"
+            "value" : "비워 두면 기본 템플릿을 재생합니다."
           }
         }
       }
     },
+
     "speech_output_play_failed" : {
       "extractionState" : "manual",
       "localizations" : {

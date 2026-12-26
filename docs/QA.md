@@ -90,7 +90,7 @@ xcodebuild -project MiniClaw.xcodeproj -scheme MiniClawQA -configuration Debug \
   `@testable import MiniClaw` 可访问内部类型（仅测试构建）。
 - 测试的数据全部是代码内固定样本：`RowSource`（手写 content/reasoning/tools/position/order/status）、
   `Row`（手写用户/助手行），固定宽 343、固定字体，不读会话数据库、不联网、不调模型。
-- 当前 110 个：`HeightAuthorityTests` 6（建表确定性/offset 间距、增量 patch 复用、压缩/预压缩标记高、
+- 当前 111 个：`HeightAuthorityTests` 6（建表确定性/offset 间距、增量 patch 复用、压缩/预压缩标记高、
   `index(atY:)`、宽度口径、空表）；`RowProjectionTests` 7（轮次分组、隐藏思考、纯空白片、
   压缩标记位置、预压缩标记位置/优先级、`snapToRoundBoundary`）；`VoiceTranscriptComposerTests` 5（听写文字并入草稿）；
   `ModelSlotFilterTests` 9（含 S233 显式语音识别能力开关/旧 ASR 推导兼容，语音识别=纯 audio→text、语音输出=TTS、实时语音=audio in+out 的能力门槛；主模型可带 audio input，不再有语音输入槽）；`BrowserPopupHandlerTests` 1（window.open 复用 opener configuration 时同名 script message handler 不再重复注册崩溃）；`ThinkingIndicatorDurationTests` 2（思考胶囊耗时 1s/1m30s 与 RowProjection 传递 reasoning 起止时间）；`SpeechAPIEndpointTests` 3（DeepSeek 走 /v1/tools/{asr,tts}，OpenAI 兼容走 /v1/audio/{transcriptions,speech}；transcribe 模型名启发式为纯 ASR）；`SystemSpeechCatalogTests` 4（系统语音是一个虚拟模型，同时具备语音识别/语音合成两能力，默认两槽都选它，旧 system-asr/tts 可解析；S237 增加 system-voice/旧 key/.none→系统 Apple 路由判定）；`ModelCapabilitySummaryTests` 4（文字/图片/音频/视频双向绿、单向黄、不支持隐藏，以及语音识别/合成专属能力）；`VideoNativeInputTests` 3（mp4→video_url data URI、Responses input_video、Qwen input_audio data URI）；`ModelRefreshTimestampTests` 2（yyyy-MM-dd HH:mm 格式与未刷新文案、LLMProvider.lastModelRefreshAt Codable 往返）；`VoiceAudioTimeFormatTests` 2（未播放显示 0:00 / 总时长、clamp 到总时长）；`ToolMetadataTests` 4（40 个内置工具全量 purpose/rules 校验、rules 注入 schema、ToolRouter.unregister、原生音频判定、plugin-creator 规范含强制字段）；
@@ -177,3 +177,5 @@ xcodebuild -project MiniClaw.xcodeproj -scheme MiniClawQA -configuration Debug \
   `SpeechStreamChunkerTests` 3（S239 流式正文按句/40字切块、final flush）；
 
   `AutoTitlePolicyTests` 2（S243 纯图片/语音首条消息需等 AI 回复后标题；优先最终预览回复再回退内容）；
+
+  `SpeechOutputOptionsTests` +1（S244 试听内容为空回落默认模板 / 自定义输入去空白）；
