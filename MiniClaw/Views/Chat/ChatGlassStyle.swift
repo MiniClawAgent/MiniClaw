@@ -129,11 +129,16 @@ extension View {
 }
 
 /// [S215] 首页顶部的随机取色+缓慢变色。每次进入由 HomeView 重掷 seed；
-/// 颜色本身用正弦在基础 hue 上下约 25° 缓慢摆动（Cycle 60s），不是快闪/全彩虹轮播。
+/// 颜色本身用正弦在基础 hue 上下约 25° 缓慢摆动（Cycle 10s），不是快闪/全彩虹轮播。
 enum HomeHeaderTint {
+    /// hue 正弦摆动幅度 ±0.07（约 ±25°）。
     static let driftAmplitude: Double = 0.07
-    /// [S227] 唐唐定：首页顶部顶色周期从 60s 改为 30s。
-    static let driftPeriod: TimeInterval = 30
+    /// [S228] 唐唐定：首页顶部顶色周期从 30s 改为 10s。
+    static let driftPeriod: TimeInterval = 10
+
+    /// HSV 固定参数：饱和度 0.62，亮度 0.98（只有 hue 在漂移）。
+    static let driftSaturation: Double = 0.62
+    static let driftBrightness: Double = 0.98
 
     static func hue(seed: Double, at date: Date) -> Double {
         let wave = sin(date.timeIntervalSinceReferenceDate / driftPeriod * 2 * .pi) * driftAmplitude
@@ -141,7 +146,8 @@ enum HomeHeaderTint {
     }
 
     static func color(seed: Double, at date: Date) -> Color {
-        Color(hue: hue(seed: seed, at: date), saturation: 0.62, brightness: 0.98)
+        Color(hue: hue(seed: seed, at: date),
+              saturation: driftSaturation, brightness: driftBrightness)
     }
 
     static func normalized(_ value: Double) -> Double {
