@@ -14,6 +14,8 @@
 - `MCLFeature.swift`：门控 key、`MCLHomeTab`、远程展示模型与 `MCLRuntimeState`（与 `ChatSession` 隔离）。
 - `MCLHomeUI.swift`：四按钮液态玻璃 Dock（创建会话｜本机、远程｜搜索）、远程首页空态壳、远程顶栏胶囊。
 - `MCLPlanView.swift`：开发者选项 → MCL 计划页面。
+- `MCLPairing.swift`：一次性 `MCLPairingInvitation` + `mcl://pair?d=...` 二维码 codec + 120s TTL 校验（一键/扫码共用）。
+- `MCLCache.swift`：独立 Application Support/MCL 快照仓库（按 hostID SHA256 分文件；不写本地 ChatSession）。
 - `MCL/README.md`：本文件（移除清单/维护入口）。
 
 ## 现有主工程触点（可移除范围）

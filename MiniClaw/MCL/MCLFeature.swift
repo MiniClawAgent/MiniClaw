@@ -14,7 +14,7 @@ enum MCLHomeTab: String, CaseIterable {
 }
 
 /// [MCL] 已配对电脑的展示摘要。仅 UI 使用，不含任何密钥。
-struct MCLComputerSummary: Identifiable, Equatable, Sendable {
+struct MCLComputerSummary: Identifiable, Equatable, Sendable, Codable {
     let id: String
     let name: String
     let modelName: String
@@ -22,7 +22,7 @@ struct MCLComputerSummary: Identifiable, Equatable, Sendable {
 }
 
 /// [MCL] 远程会话摘要；第一版只展示普通会话。
-struct MCLSessionSummary: Identifiable, Equatable, Sendable {
+struct MCLSessionSummary: Identifiable, Equatable, Sendable, Codable {
     let id: String
     let title: String
     let relativeTime: String
@@ -31,7 +31,7 @@ struct MCLSessionSummary: Identifiable, Equatable, Sendable {
 }
 
 /// [MCL] 远程首页的工作区分组。
-struct MCLWorkspaceGroup: Identifiable, Equatable, Sendable {
+struct MCLWorkspaceGroup: Identifiable, Equatable, Sendable, Codable {
     let id: String
     let name: String
     let sessions: [MCLSessionSummary]
