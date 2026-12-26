@@ -107,6 +107,13 @@ final class ChatSessionRuntime: ObservableObject, @MainActor Identifiable {
         streamingToolOrders[exec.callID] = order
     }
 
+    /// [S220] 工具 finish 只改 ToolExecution.result（非 @Published），不会让 runtime 发信号。
+    /// 宿主在 onToolFinish 时调用这里，驱动 ChatStreamBinding → rebuildTail 立即重读
+    /// streamingToolEvents，失败/成功的工具指示器不再等到下一轮 token 或整轮结束才变色。
+    func notifyToolExecutionStateChanged() {
+        objectWillChange.send()
+    }
+
     /// 执行的展示顺序（挂载时分配）。
     func order(for callID: String) -> Double {
         streamingToolOrders[callID] ?? 0

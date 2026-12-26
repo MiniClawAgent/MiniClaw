@@ -272,6 +272,9 @@ struct ToolCallEvent: Codable, Identifiable, Equatable {
     var success: Bool
     /// 用户停止整条回复时，该工具是否仍处于执行中并被中断。
     var wasInterrupted: Bool
+    /// [S220] 当前是否还在执行。`success=false` 同时可能是“仍运行”或“已失败”，
+    /// 不能再从 success + message.isStreaming 推导（失败工具会一直显示蓝色运行中）。
+    var isRunning: Bool
     var timestamp: Date
     /// 该工具调用在 智能体回复正文中的字符位置，用于把卡片内联穿插到「它发生的那句话」处
     var position: Int
@@ -289,6 +292,7 @@ struct ToolCallEvent: Codable, Identifiable, Equatable {
         resultText: String = "",
         success: Bool = false,
         wasInterrupted: Bool = false,
+        isRunning: Bool = false,
         timestamp: Date = Date(),
         position: Int = 0,
         duration: TimeInterval? = nil,
@@ -301,6 +305,7 @@ struct ToolCallEvent: Codable, Identifiable, Equatable {
         self.resultText = resultText
         self.success = success
         self.wasInterrupted = wasInterrupted
+        self.isRunning = isRunning
         self.timestamp = timestamp
         self.position = position
         self.duration = duration
@@ -309,7 +314,7 @@ struct ToolCallEvent: Codable, Identifiable, Equatable {
 
     // 兼容旧数据：旧消息的 toolCalls JSON 没有 position / duration / wasInterrupted / timelineOrder 时使用默认值
     private enum CodingKeys: String, CodingKey {
-        case id, name, callID, arguments, resultText, success, wasInterrupted, timestamp, position, duration, timelineOrder
+        case id, name, callID, arguments, resultText, success, wasInterrupted, isRunning, timestamp, position, duration, timelineOrder
     }
 
     init(from decoder: Decoder) throws {
@@ -321,6 +326,7 @@ struct ToolCallEvent: Codable, Identifiable, Equatable {
         resultText = try c.decode(String.self, forKey: .resultText)
         success = try c.decode(Bool.self, forKey: .success)
         wasInterrupted = try c.decodeIfPresent(Bool.self, forKey: .wasInterrupted) ?? false
+        isRunning = try c.decodeIfPresent(Bool.self, forKey: .isRunning) ?? false
         timestamp = try c.decode(Date.self, forKey: .timestamp)
         position = try c.decodeIfPresent(Int.self, forKey: .position) ?? 0
         duration = try c.decodeIfPresent(TimeInterval.self, forKey: .duration)
@@ -336,6 +342,7 @@ struct ToolCallEvent: Codable, Identifiable, Equatable {
         try c.encode(resultText, forKey: .resultText)
         try c.encode(success, forKey: .success)
         try c.encode(wasInterrupted, forKey: .wasInterrupted)
+        try c.encode(isRunning, forKey: .isRunning)
         try c.encode(timestamp, forKey: .timestamp)
         try c.encode(position, forKey: .position)
         try c.encodeIfPresent(duration, forKey: .duration)

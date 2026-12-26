@@ -183,7 +183,7 @@ struct RowSource: Equatable {
                                         duration: $0.duration,
                                         wasInterrupted: $0.wasInterrupted,
                                         startedAt: $0.timestamp,
-                                        isRunning: message.isStreaming && !$0.success && !$0.wasInterrupted))
+                                        isRunning: message.isStreaming && $0.isRunning))
             },
             status: message.role == .assistant ? status(of: message) : nil,
             headerName: SoulStore.cachedMetadata.name,

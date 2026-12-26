@@ -476,7 +476,8 @@ private final class ChatRowCanvas: UIView {
         borderPath.stroke()
 
         let symbolBox = ChatLayoutMetrics.indicatorSymbolBox
-        if let image = UIImage(systemName: badge.symbol,
+        if badge.showsSymbol,
+           let image = UIImage(systemName: badge.symbol,
                                withConfiguration: UIImage.SymbolConfiguration(
                                 pointSize: ChatLayoutMetrics.indicatorSymbolSize, weight: .semibold)) {
             let centered: Bool

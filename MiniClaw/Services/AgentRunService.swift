@@ -326,6 +326,10 @@ final class AgentRunService {
                 let order = runtime.nextTimelineOrder
                 runtime.nextTimelineOrder += 1
                 runtime.registerStreamingToolExecution(exec, order: Double(order))
+                // [S220] finish 后立即通知运行时重建行，失败工具不能一直停在蓝色 running。
+                exec.onFinish = { [weak runtime] _, _ in
+                    Task { @MainActor in runtime?.notifyToolExecutionStateChanged() }
+                }
                 // [2026-09-09] 轮次安全锚点：工具开始 = 之前所有内容已安全（重试只丢
                 // 锚点之后的半截输出）。同时把最新状态同步进 assistantMessage ——
                 // 此前 content 只在四个终态回调同步，工具执行中途的 persist 落的是

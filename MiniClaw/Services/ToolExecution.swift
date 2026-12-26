@@ -217,6 +217,7 @@ final class ToolExecution: @unchecked Sendable {
             resultText: result?.text ?? block.content,
             success: result?.success ?? false,
             wasInterrupted: wasInterrupted,
+            isRunning: result == nil && !wasInterrupted,
             timestamp: startedAt,
             position: position,
             duration: duration,

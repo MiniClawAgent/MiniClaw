@@ -35,6 +35,12 @@ struct IndicatorBadge: Equatable {
     /// [S86] 这个 badge 本身代表的工具 id（overflow/思考为 nil）。content 里可以放整组工具，
     /// 但打开卡片时要先定位到用户点的这一张。
     let anchorToolID: UUID?
+
+    /// [S220] 溢出徽标只显示 `+N`，不再同时画“三个点”的 ellipsis 符号。
+    var showsSymbol: Bool {
+        if case .overflow = layout { return false }
+        return true
+    }
 }
 
 /// `Indicator` → `IndicatorBadge` 的**唯一转换点**。
