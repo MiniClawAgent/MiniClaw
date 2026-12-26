@@ -88,6 +88,8 @@ struct ChatView: View {
         ZStack {
             // 背景层铺满全屏（含顶栏与底部安全区），列表穿透、控制器与 cell 均透明。
             ThemeBackground(slot: .chat)
+            // [S210] 顶栏比系统默认多一层以会话色为基调的渐隐，模仿信息 App 的 scroll-edge。
+            ChatHeaderBackdrop(tint: headerTintColor)
             ChatListRepresentable(session: session, revision: revision,
                                   bandHeight: bandHeight, viewport: viewport,
                                   experimentalInput: usesAttachmentPanelInput,
@@ -560,23 +562,46 @@ struct ChatView: View {
         return AppState.shared?.currentModelDisplayName ?? ""
     }
 
-    /// 标题栏交给系统渲染，不自绘背景/渐变（滚到顶部由系统给透明 scrollEdgeAppearance）。
+    /// [S210] 顶栏主题色：优先会话图标色，否则系统 accent；只用于顶部渐隐。
+    private var headerTintColor: Color {
+        session.iconColor
+            .flatMap { sanitizeSessionIconColor($0) }
+            .flatMap { Color(hex: $0) } ?? .accentColor
+    }
+
+    /// [S210] 标题栏：两个独立玻璃胶囊各包会话标题/模型（点击语义保持原样）。
+    /// iOS26 经 ChatGlass → 官方 glassEffect；iOS16–25 走 ultraThinMaterial 兼容。
     private var header: some View {
-        VStack(spacing: 1) {
-            // [S122] 标题 → 灵魂设置；模型名 → 模型管理（回到旧版入口语义）。
-            Text(headerTitle)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .contentShape(Rectangle())
-                .onTapGesture { showSoulSettings = true }
-            Text(headerModelName)
-                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .contentShape(Rectangle())
-                .onTapGesture { showModelManagement = true }
+        HStack(spacing: 5) {
+            headerPill(title: headerTitle,
+                       font: .system(size: 14, weight: .semibold)) { showSoulSettings = true }
+            headerPill(title: headerModelName,
+                       font: .system(size: 11, weight: .medium)) { showModelManagement = true }
         }
         .transaction { $0.animation = nil }
+    }
+
+    private func headerPill(title: String, font: Font,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ChatGlass.apply(
+                HStack(spacing: 3) {
+                    Text(title)
+                        .font(font)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .contentShape(Capsule()),
+                cornerRadius: 15)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(.isButton)
     }
 
     /// 右上角菜单：只接现成页面，不放假按钮。

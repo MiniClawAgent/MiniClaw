@@ -19,3 +19,26 @@ enum ChatGlass {
         }
     }
 }
+
+/// [S210] 会话页顶部渐变：以会话图标色为基调，从顶栏向下淡出，像系统信息 App 的
+/// scroll-edge 渐变。iOS 16–25 一样可用（纯 SwiftUI，无 iOS 26 API）。
+struct ChatHeaderBackdrop: View {
+    let tint: Color
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        LinearGradient(
+            stops: [
+                .init(color: tint.opacity(colorScheme == .dark ? 0.20 : 0.18), location: 0),
+                .init(color: tint.opacity(colorScheme == .dark ? 0.08 : 0.06), location: 0.48),
+                .init(color: .clear, location: 1),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: 180)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
+    }
+}

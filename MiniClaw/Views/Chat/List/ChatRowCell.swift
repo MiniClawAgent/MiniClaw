@@ -10,6 +10,42 @@ private enum CanvasHit {
 /// 只负责画的 cell：接受「已算好的行 + 同一次排版的 layout」，不回报高度、不改布局。
 /// [S146] 指示器点击由 ChatListController 挂在 collectionView 上的持久 tap 承接
 /// （cell 的 contentView 手势会在流式 reloadData 时被重配/打断）；这里只提供命中查询。
+/// [S210] 用户附件 chip 的布局：最多平铺 3 个，超出显示 +N。整组以行宽右对齐。
+/// 行宽不足时退回旧逻辑从左排并截断（保持原详情/最小宽度语义）。
+enum UserAttachmentChipLayout {
+    struct Item: Equatable {
+        let path: String?
+        let frame: CGRect
+    }
+
+    static func items(paths: [String], in rect: CGRect,
+                      maxVisible: Int = ChatLayoutMetrics.indicatorMaxVisible) -> [Item] {
+        let size = ChatLayoutMetrics.queueRowHeight
+        let spacing = ChatLayoutMetrics.queueRowSpacing
+        let visible = Array(paths.prefix(maxVisible))
+        let hasOverflow = paths.count > visible.count
+        let nominalWidth = min(120, rect.width)
+        let nominalTotal = CGFloat(visible.count) * nominalWidth
+            + CGFloat(max(0, visible.count - 1)) * spacing
+            + (hasOverflow ? (visible.count > 0 ? spacing : 0) + 36 : 0)
+        var x = nominalTotal <= rect.width ? rect.maxX - nominalTotal : rect.minX
+        var result: [Item] = []
+        for path in visible {
+            let width = min(120, rect.maxX - x)
+            guard width > 0 else { break }
+            result.append(Item(path: path,
+                               frame: CGRect(x: x, y: rect.minY, width: width, height: size)))
+            x += width + spacing
+        }
+        if hasOverflow, x < rect.maxX {
+            let width = min(36, rect.maxX - x)
+            result.append(Item(path: nil,
+                               frame: CGRect(x: x, y: rect.minY, width: width, height: size)))
+        }
+        return result
+    }
+}
+
 final class ChatRowCell: UICollectionViewCell {
     static let reuseID = "ChatRowCell"
 
@@ -293,14 +329,20 @@ private final class ChatRowCanvas: UIView {
     }
 
     /// ✨ + 名字：旧 UI 的助理身份头（每条助手消息一行）。
-    /// 用户消息的附件 chip 行：只读相对路径，展示名与图标同源。
+    /// 用户消息的附件 chip 行：只读相对路径，展示名与图标同源；整组靠右对齐。
     private func drawAttachments(_ paths: [String], in rect: CGRect) {
         let size = ChatLayoutMetrics.queueRowHeight
-        let spacing = ChatLayoutMetrics.queueRowSpacing
-        var x: CGFloat = 0
-        for path in paths.prefix(ChatLayoutMetrics.indicatorMaxVisible) where x < rect.width {
-            let width = min(120, rect.width - x)
-            let chip = CGRect(x: x, y: 0, width: width, height: size)
+        let remaining = max(0, paths.count - ChatLayoutMetrics.indicatorMaxVisible)
+        for item in UserAttachmentChipLayout.items(paths: paths, in: rect) {
+            let chip = item.frame
+            guard let path = item.path else {
+                ("+\(remaining)" as NSString).draw(
+                    in: chip,
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold),
+                                     .foregroundColor: UIColor.secondaryLabel,
+                                     .paragraphStyle: centeredParagraph()])
+                continue
+            }
             let chipPath = UIBezierPath(roundedRect: chip, cornerRadius: 10)
             UIColor.secondarySystemFill.setFill()
             chipPath.fill()
@@ -308,22 +350,13 @@ private final class ChatRowCanvas: UIView {
             if let image = UIImage(systemName: kind.icon,
                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 13)) {
                 image.withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
-                    .draw(in: CGRect(x: x + 8, y: (size - 15) / 2, width: 15, height: 15))
+                    .draw(in: CGRect(x: chip.minX + 8, y: (size - 15) / 2, width: 15, height: 15))
             }
             ((path as NSString).lastPathComponent as NSString).draw(
-                in: CGRect(x: x + 28, y: (size - 16) / 2, width: width - 34, height: 16),
+                in: CGRect(x: chip.minX + 28, y: (size - 16) / 2, width: chip.width - 34, height: 16),
                 withAttributes: [.font: UIFont.systemFont(ofSize: 12),
                                  .foregroundColor: UIColor.secondaryLabel,
                                  .paragraphStyle: truncatingParagraph()])
-            x += width + spacing
-        }
-        let remaining = paths.count - ChatLayoutMetrics.indicatorMaxVisible
-        if remaining > 0, x < rect.width {
-            ("+\(remaining)" as NSString).draw(
-                in: CGRect(x: x, y: 0, width: 36, height: size),
-                withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold),
-                                 .foregroundColor: UIColor.secondaryLabel,
-                                 .paragraphStyle: centeredParagraph()])
         }
     }
 
@@ -695,7 +728,8 @@ private final class ChatVoiceAudioMessageControl: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let cardWidth = min(ChatLayoutMetrics.voiceAudioBubbleWidth, bounds.width)
+        let cardWidth = min(ChatLayoutMetrics.voiceAudioBubbleWidth,
+                            cards.map { $0.preferredWidth(maxWidth: bounds.width) }.max() ?? 0)
         var y: CGFloat = 0
         for card in cards {
             card.frame = CGRect(x: max(0, bounds.width - cardWidth), y: y,
@@ -711,10 +745,7 @@ private final class ChatVoiceAudioMessageCard: UIView {
     private let playButton = UIButton(type: .system)
     private let titleLabel = UILabel()
     private let timeLabel = UILabel()
-    private let progressTrack = UIView()
-    private let progressFill = UIView()
     private var url: URL?
-    private var progress: CGFloat = 0
     private var cancellables = Set<AnyCancellable>()
 
     override init(frame: CGRect) {
@@ -740,18 +771,11 @@ private final class ChatVoiceAudioMessageCard: UIView {
 
         timeLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         timeLabel.textColor = .secondaryLabel
-        timeLabel.textAlignment = .right
-
-        progressTrack.backgroundColor = UIColor.label.withAlphaComponent(0.12)
-        progressTrack.layer.cornerRadius = 1.5
-        progressFill.backgroundColor = ChatLayoutMetrics.accentColor
-        progressFill.layer.cornerRadius = 1.5
+        timeLabel.textAlignment = .left
 
         addSubview(playButton)
         addSubview(titleLabel)
         addSubview(timeLabel)
-        addSubview(progressTrack)
-        progressTrack.addSubview(progressFill)
     }
 
     func configure(url: URL, title: String, bubbleColor: UIColor) {
@@ -771,7 +795,6 @@ private final class ChatVoiceAudioMessageCard: UIView {
     func clear() {
         cancellables.removeAll()
         url = nil
-        progress = 0
         timeLabel.text = ""
     }
 
@@ -787,10 +810,8 @@ private final class ChatVoiceAudioMessageCard: UIView {
         if total > 0 {
             let elapsed = current ? player.currentTime : 0
             timeLabel.text = VoiceAudioTimeFormat.progress(current: elapsed, total: total)
-            progress = min(1, max(0, CGFloat(elapsed / total)))
         } else {
             timeLabel.text = ""
-            progress = 0
         }
         setNeedsLayout()
     }
@@ -800,17 +821,28 @@ private final class ChatVoiceAudioMessageCard: UIView {
         VoiceAudioMessagePlayer.shared.toggle(url: url)
     }
 
+    /// [S210] 去掉进度条和大段空白：宽度只包住「播放键 + 标题 + 紧跟的时间」。
+    /// 时长算出来后会稍宽一点；容器在下一次 layout 用同一公式重算卡片宽度。
+    func preferredWidth(maxWidth: CGFloat) -> CGFloat {
+        let title = ceil(titleLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 18)).width)
+        let time = ceil(timeLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 18)).width)
+        let timePart = time > 0 ? 6 + time : 0
+        return min(maxWidth, 54 + title + timePart + 12)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let h = bounds.height
         let buttonSide: CGFloat = 32
         playButton.frame = CGRect(x: 12, y: (h - buttonSide) / 2, width: buttonSide, height: buttonSide)
         let contentX: CGFloat = 54
-        let contentWidth: CGFloat = max(0, bounds.width - contentX - 12)
-        let timeWidth: CGFloat = 64
-        titleLabel.frame = CGRect(x: contentX, y: 6, width: max(0, contentWidth - timeWidth - 4), height: 18)
-        timeLabel.frame = CGRect(x: contentX + contentWidth - timeWidth, y: 6, width: timeWidth, height: 18)
-        progressTrack.frame = CGRect(x: contentX, y: h - 15, width: contentWidth, height: 3)
-        progressFill.frame = CGRect(x: 0, y: 0, width: contentWidth * progress, height: 3)
+        let contentWidth = max(0, bounds.width - contentX - 12)
+        let timeWidth = ceil(timeLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 18)).width)
+        let gap: CGFloat = timeWidth > 0 ? 6 : 0
+        let titleWidth = min(ceil(titleLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 18)).width),
+                             max(0, contentWidth - timeWidth - gap))
+        let labelY = (h - 18) / 2
+        titleLabel.frame = CGRect(x: contentX, y: labelY, width: titleWidth, height: 18)
+        timeLabel.frame = CGRect(x: contentX + titleWidth + gap, y: labelY, width: timeWidth, height: 18)
     }
 }
