@@ -170,10 +170,18 @@ struct HomeView: View {
                 .frame(maxHeight: .infinity)
             }
 
+            // [S213] 首页同款顶栏：列表上层材质模糊+系统 accent 色渐隐，向下淡到透明。
+            // 搜索态收起草稿栏时暂时不盖搜索框；其它时候和会话页完全一致。
+            if !isSearching {
+                ChatHeaderBackdrop(tint: .accentColor)
+            }
+
             floatingButtons
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        // [S213] 隐藏导航栏系统材质/分界；顶部统一用自绘 blur 淡出。
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             if isSelectionMode {
                 ToolbarItem(placement: .topBarLeading) {
@@ -414,6 +422,7 @@ struct HomeView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .hideTopScrollEdgeEffect()
     }
 
     private func groupedListView(_ groups: [(group: SessionGroup, sessions: [ChatSession])]) -> some View {
@@ -435,6 +444,7 @@ struct HomeView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .hideTopScrollEdgeEffect()
     }
 
     private var groupedSessionList: some View {
@@ -681,18 +691,12 @@ struct HomeView: View {
         }
     }
 
+    /// [S213] 与会话页同款：标题/模型上下两个 ChatGlass 胶囊（共享 AppHeaderTitlePills）。
     private var agentTitleView: some View {
-        VStack(spacing: 1) {
-            Text(appState.agentName)
-                .font(.headline)
-                .fontWeight(.semibold)
-                .onTapGesture { showSoulSettings = true }
-            Text(appState.currentModelDisplayName)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .onTapGesture { showModelManagement = true }
-        }
+        AppHeaderTitlePills(title: appState.agentName,
+                            model: appState.currentModelDisplayName,
+                            onTitleTap: { showSoulSettings = true },
+                            onModelTap: { showModelManagement = true })
     }
 
     /// 右上角「选项」按钮外观（仅外观，用作 Menu 的 label，点击即在按钮位置就地弹出）。

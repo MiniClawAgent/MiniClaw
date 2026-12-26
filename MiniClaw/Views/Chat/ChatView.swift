@@ -572,42 +572,11 @@ struct ChatView: View {
     }
 
     /// [S211] 标题栏：标题/模型**上下排列**成两个独立玻璃胶囊（信息 App 的中轴结构）。
-    /// 紧凑字号+内边距，整块仍放进 inline 导航栏 44pt；点按语义保持原样。
-    /// iOS26 经 ChatGlass → 官方 glassEffect；iOS16–25 走 ultraThinMaterial 兼容。
+    /// [S213] 抽成 AppHeaderTitlePills，首页复用同款（字号/玻璃/点击语义一致）。
     private var header: some View {
-        VStack(spacing: 2) {
-            headerPill(title: headerTitle,
-                       font: .system(size: 13, weight: .semibold),
-                       horizontalPadding: 10, verticalPadding: 4) { showSoulSettings = true }
-            headerPill(title: headerModelName,
-                       font: .system(size: 10, weight: .medium),
-                       horizontalPadding: 8, verticalPadding: 2.5) { showModelManagement = true }
-        }
-        .transaction { $0.animation = nil }
-    }
-
-    private func headerPill(title: String, font: Font,
-                            horizontalPadding: CGFloat, verticalPadding: CGFloat,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            ChatGlass.apply(
-                HStack(spacing: 3) {
-                    Text(title)
-                        .font(font)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 7, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, verticalPadding)
-                .contentShape(Capsule()),
-                cornerRadius: 14)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(.isButton)
+        AppHeaderTitlePills(title: headerTitle, model: headerModelName,
+                            onTitleTap: { showSoulSettings = true },
+                            onModelTap: { showModelManagement = true })
     }
 
     /// 右上角菜单：只接现成页面，不放假按钮。

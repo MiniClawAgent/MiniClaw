@@ -58,3 +58,63 @@ struct ChatHeaderBackdrop: View {
         .allowsHitTesting(false)
     }
 }
+
+/// [S213] 首页/会话页共用的顶部标题胶囊：标题在上、模型在下，各自 ChatGlass。
+/// iOS26 走官方 glassEffect；iOS16–25 走 ultraThinMaterial 兜底。
+struct AppHeaderTitlePills: View {
+    let title: String
+    let model: String
+    let onTitleTap: () -> Void
+    let onModelTap: () -> Void
+
+    var body: some View {
+        VStack(spacing: 2) {
+            pill(title: title,
+                 font: .system(size: 13, weight: .semibold),
+                 horizontalPadding: 10, verticalPadding: 4,
+                 action: onTitleTap)
+            pill(title: model,
+                 font: .system(size: 10, weight: .medium),
+                 horizontalPadding: 8, verticalPadding: 2.5,
+                 action: onModelTap)
+        }
+        .transaction { $0.animation = nil }
+    }
+
+    private func pill(title: String, font: Font,
+                      horizontalPadding: CGFloat, verticalPadding: CGFloat,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ChatGlass.apply(
+                HStack(spacing: 3) {
+                    Text(title)
+                        .font(font)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 7, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, verticalPadding)
+                .contentShape(Capsule()),
+                cornerRadius: 14)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+extension View {
+    /// [S213] 隐藏 iOS26 系统 scroll edge 的顶部硬材质；旧系统是 no-op。
+    /// 首页 SwiftUI List 与手工 ChatHeaderBackdrop 配合用，避免两层/硬分界。
+    @ViewBuilder
+    func hideTopScrollEdgeEffect() -> some View {
+        if #available(iOS 26.0, *) {
+            self.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            self
+        }
+    }
+}
