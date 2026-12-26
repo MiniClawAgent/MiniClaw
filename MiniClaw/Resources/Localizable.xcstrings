@@ -15758,25 +15758,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When on, tapping the chat title or model name expands Soul / Model Management from the tapped pill with a spring zoom, and closing returns to the same pill. Turn off to restore the system full-screen cover."
+            "value" : "On by default. When on, tapping the chat title or model name expands Soul / Model Management from the tapped pill with a spring zoom, and closing returns to the same pill. Turn off in Developer Options to restore the system full-screen cover."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オンにすると、チャットのタイトルやモデル名をタップしたとき、そのピルからスプリング付きで Souls／モデル管理が拡大表示され、閉じると同じピルへ戻ります。オフにすると従来の全画面表示に戻ります。"
+            "value" : "既定でオンです。オンにすると、チャットのタイトルやモデル名をタップしたとき、そのピルからスプリング付きで Souls／モデル管理が拡大表示され、閉じると同じピルへ戻ります。開発者オプションでオフにすると従来の全画面表示に戻ります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "켜면 채팅 제목이나 모델 이름을 탭할 때 해당 알약에서 스프링 줌으로 Soul / 모델 관리가 펼쳐지고, 닫으면 같은 알약으로 돌아갑니다. 끄면 기존 전체 화면 전환으로 돌아갑니다."
+            "value" : "기본으로 켜져 있습니다. 켜면 채팅 제목이나 모델 이름을 탭할 때 해당 알약에서 스프링 줌으로 Soul / 모델 관리가 펼쳐지고, 닫으면 같은 알약으로 돌아갑니다. 개발자 옵션에서 끄면 기존 전체 화면 전환으로 돌아갑니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启后，在会话页点击会话标题或模型名，灵魂设置 / 模型管理会从被点击的胶囊以非线性弹簧缩放展开，关闭时按原路缩回原胶囊。关闭开关则恢复系统全屏弹窗。"
+            "value" : "默认开启。开启后，在会话页点击会话标题或模型名，灵魂设置 / 模型管理会从被点击的胶囊以非线性弹簧缩放展开，关闭时按原路缩回原胶囊。在开发者选项中关闭则恢复系统全屏弹窗。"
           }
         }
       }

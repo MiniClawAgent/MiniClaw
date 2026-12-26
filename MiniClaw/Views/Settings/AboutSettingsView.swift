@@ -160,7 +160,7 @@ struct DeveloperOptionsView: View {
     /// [S180] 关闭＝Apple 听写出的文字照旧；开启＝不识别文字，直接录 WAV 走音频 input_audio / 附件通道。
     @AppStorage("dev.voiceInputSendAudio") private var voiceInputSendAudio = false
     /// [S221] 会话标题/模型名 → 灵魂/模型管理：从胶囊展开、按原路收回的转场实验开关。
-    @AppStorage("dev.headerZoomTransition") private var headerZoomTransitionEnabled = false
+    @AppStorage(HeaderZoomTiming.transitionEnabledKey) private var headerZoomTransitionEnabled = HeaderZoomTiming.defaultTransitionEnabled
     /// [S223] 转场时长倍率：1.0x 基准；1.5x/2.0x 时长更长、动画更慢。
     @AppStorage(HeaderZoomTiming.durationScaleKey) private var headerZoomDurationScale = HeaderZoomTiming.defaultScale
     @State private var dumpFiles: [(name: String, size: Int)] = []

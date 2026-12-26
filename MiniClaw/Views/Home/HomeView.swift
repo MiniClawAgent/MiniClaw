@@ -44,7 +44,7 @@ struct HomeView: View {
     @State private var showModelManagement: Bool = false
     /// [S222] 复用会话页 S221 的同一个实验开关与 UIKit 缩放转场（首页设置/智能体名/模型名）。
     @State private var headerZoomFrames: [HeaderZoomTarget: CGRect] = [:]
-    @AppStorage("dev.headerZoomTransition") private var headerZoomTransitionEnabled = false
+    @AppStorage(HeaderZoomTiming.transitionEnabledKey) private var headerZoomTransitionEnabled = HeaderZoomTiming.defaultTransitionEnabled
     @State private var showTerminal: Bool = false
     @State private var showRootfsManager: Bool = false
     /// Alpine/iSH 运行时是否已启动：控制「终端」菜单项是否可点击（未启动则灰色禁用）。

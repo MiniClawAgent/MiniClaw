@@ -53,7 +53,7 @@ struct ChatView: View {
     /// [S221] 实验性缩放转场：源胶囊 global frame（由 AppHeaderTitlePills 测量）；
     /// 开关打开时走自定义 UIViewController 转场，关闭仍走系统 fullScreenCover。
     @State private var headerZoomFrames: [HeaderZoomTarget: CGRect] = [:]
-    @AppStorage("dev.headerZoomTransition") private var headerZoomTransitionEnabled = false
+    @AppStorage(HeaderZoomTiming.transitionEnabledKey) private var headerZoomTransitionEnabled = HeaderZoomTiming.defaultTransitionEnabled
     /// [S143] 未配置服务商密钥时的输入栏上方引导条 → 打开服务商设置。
     @State private var showProviderSettings = false
     /// [S103] 开发者选项开关：新「双行输入 + 附件面板」实验输入形态。
@@ -1311,6 +1311,10 @@ enum HeaderZoomTarget: Hashable { case soul, model, settings }
 /// [S223] 开发者实验：同一转场的时间倍率（1.0x = 当前基准，越大越慢）。
 /// 只作用于缩放转场的 duration；不改源 frame / spring 阻尼 / fullScreenCover 旧路径。
 enum HeaderZoomTiming {
+    static let transitionEnabledKey = "dev.headerZoomTransition"
+    /// [S226] 唐唐：用户不需要解锁隐藏的开发者选项也能直接体验 → 总开关默认开。
+    /// 已打开过开发者选项的用户仍可在开关里明确关闭（用户已保存的 false 保持不变）。
+    static let defaultTransitionEnabled = true
     static let durationScaleKey = "dev.headerZoomDurationScale"
     /// [S225] 唐唐测完定稿：默认 1.25x（1.0x 仍是原始时长基准）。
     static let defaultScale: Double = 1.25

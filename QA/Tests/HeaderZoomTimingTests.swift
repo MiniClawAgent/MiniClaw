@@ -11,6 +11,8 @@ final class HeaderZoomTimingTests: XCTestCase {
             if let old { UserDefaults.standard.set(old, forKey: key) }
         }
         XCTAssertEqual(HeaderZoomTiming.defaultScale, 1.25)
+        XCTAssertEqual(HeaderZoomTiming.transitionEnabledKey, "dev.headerZoomTransition")
+        XCTAssertTrue(HeaderZoomTiming.defaultTransitionEnabled)
         XCTAssertEqual(HeaderZoomTiming.duration(isPresenting: true, scale: 1.0), 0.48, accuracy: 0.0001)
         XCTAssertEqual(HeaderZoomTiming.duration(isPresenting: false, scale: 1.0), 0.38, accuracy: 0.0001)
         XCTAssertEqual(HeaderZoomTiming.duration(isPresenting: true), 0.60, accuracy: 0.0001)
