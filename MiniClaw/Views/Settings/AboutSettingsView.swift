@@ -131,9 +131,11 @@ struct AboutView: View {
             }
 
             if devOptionsEnabled {
-                Section("开发者选项") {
-                    NavigationLink("提示词与调试") {
+                Section(String(localized: "developer_options")) {
+                    NavigationLink {
                         DeveloperOptionsView()
+                    } label: {
+                        Label(String(localized: "developer_options"), systemImage: "wrench.and.screwdriver")
                     }
                 }
             }
@@ -147,9 +149,30 @@ struct AboutView: View {
 
 // MARK: - 开发者选项
 
-/// 开发者选项（连点关于页图标 10 次解锁）。
-/// 目前只放"把发给模型的提示词落盘"，用于核对实际注入内容，不做任何 UI 提示。
+/// [S245] 开发者选项分类页：旧的“补完计划”功能开关收进二级菜单，首页只留分类入口，
+/// 后续新计划可以继续按分类追加。连点关于页图标 10 次解锁。
 struct DeveloperOptionsView: View {
+    var body: some View {
+        List {
+            Section {
+                NavigationLink {
+                    DeveloperCompletedPlanView()
+                } label: {
+                    Label(String(localized: "developer_completed_plan_title"), systemImage: "checklist")
+                }
+            } footer: {
+                Text(String(localized: "developer_completed_plan_desc"))
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(ThemeBackground(slot: .settings))
+        .navigationTitle(String(localized: "developer_options"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// [S245] 归档的“补完计划”功能开关：原开发者选项页的全部内容原样搬到二级菜单。
+struct DeveloperCompletedPlanView: View {
     @AppStorage("dev.promptDump") private var promptDumpEnabled = false
     /// [S103] 新「双行输入 + 键盘等高附件面板」实验开关；默认关闭，旧单行输入保持正常。
     @AppStorage("dev.attachmentPanelInput") private var attachmentPanelInputEnabled = false
@@ -280,7 +303,9 @@ struct DeveloperOptionsView: View {
                 Text("已生成的文件")
             }
         }
-        .navigationTitle("开发者选项")
+        .scrollContentBackground(.hidden)
+        .background(ThemeBackground(slot: .settings))
+        .navigationTitle(String(localized: "developer_completed_plan_title"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: refresh)
     }
