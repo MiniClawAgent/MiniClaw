@@ -118,3 +118,36 @@ extension View {
         }
     }
 }
+
+/// [S215] 首页顶部的随机取色+缓慢变色。每次进入由 HomeView 重掷 seed；
+/// 颜色本身用正弦在基础 hue 上下约 25° 缓慢摆动（Cycle 60s），不是快闪/全彩虹轮播。
+enum HomeHeaderTint {
+    static let driftAmplitude: Double = 0.07
+    static let driftPeriod: TimeInterval = 60
+
+    static func hue(seed: Double, at date: Date) -> Double {
+        let wave = sin(date.timeIntervalSinceReferenceDate / driftPeriod * 2 * .pi) * driftAmplitude
+        return normalized(seed + wave)
+    }
+
+    static func color(seed: Double, at date: Date) -> Color {
+        Color(hue: hue(seed: seed, at: date), saturation: 0.62, brightness: 0.98)
+    }
+
+    static func normalized(_ value: Double) -> Double {
+        let v = value.truncatingRemainder(dividingBy: 1)
+        return v < 0 ? v + 1 : v
+    }
+}
+
+/// [S215] 首页专用：材质 blur + 随机色渐变；TimelineView 每秒把 hue 往前推一小步。
+struct HomeHeaderBackdrop: View {
+    let seed: Double
+
+    var body: some View {
+        TimelineView(.periodic(from: Date(), by: 1)) { context in
+            ChatHeaderBackdrop(tint: HomeHeaderTint.color(seed: seed, at: context.date))
+        }
+        .allowsHitTesting(false)
+    }
+}

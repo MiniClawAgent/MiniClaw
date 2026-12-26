@@ -22,6 +22,8 @@ struct HomeView: View {
     /// 否则冷启动会先闪一下"欢迎使用"空态再突然恢复全部会话（用户误以为数据丢失）。
     /// 仅首次加载置位；后续 reloadSessions（保存/回前台/返回）不影响它。
     @State private var isLoadingSessions = true
+    /// [S215] 首页顶栏每次进入随机选一个 hue；TimelineView 内做缓慢漂移。
+    @State private var homeHeaderSeed: Double = Double.random(in: 0..<1)
     /// 未完成（可续跑）会话集合：检查点为 `paused` / `interrupted` 的会话。
     /// 用于首页图标外圈橙色边框徽标，标记「上次回复中断、可继续」。
     @State private var incompleteSessionIDs: Set<UUID> = []
@@ -173,10 +175,14 @@ struct HomeView: View {
             // [S213] 首页同款顶栏：列表上层材质模糊+系统 accent 色渐隐，向下淡到透明。
             // 搜索态收起草稿栏时暂时不盖搜索框；其它时候和会话页完全一致。
             if !isSearching {
-                ChatHeaderBackdrop(tint: .accentColor)
+                HomeHeaderBackdrop(seed: homeHeaderSeed)
             }
 
             floatingButtons
+        }
+        .onAppear {
+            // [S215] 从会话/全屏页回到首页时重新掷色；初次挂载也走这里。
+            homeHeaderSeed = Double.random(in: 0..<1)
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -339,6 +345,8 @@ struct HomeView: View {
         // 进入会话页时关闭常驻 PiP（任务完成后的「已完成」悬浮窗，用户回会话查看结果即关闭）。
         .onChange(of: appState.selectedSession?.id) { _ in
             if appState.selectedSession == nil {
+                // [S215] 从会话返回首页这次算重新进入，换一组随机顶部取色。
+                homeHeaderSeed = Double.random(in: 0..<1)
                 reloadSessions()
             } else {
                 TaskPipController.shared.dismissIfShowing()
