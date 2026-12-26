@@ -48,6 +48,31 @@ final class MCLPairRecordStore {
         return record
     }
 
+    /// [MCL] 供开发者选项设备列表使用：读取全部已配对记录（按创建时间倒序）。
+    func loadAll() throws -> [MCLPairRecord] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let rows = item as? [Data] else {
+            throw MCLPairRecordStoreError.keychain(status)
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let records = try rows.map { data -> MCLPairRecord in
+            guard let record = try? decoder.decode(MCLPairRecord.self, from: data) else {
+                throw MCLPairRecordStoreError.decoding
+            }
+            return record
+        }
+        return records.sorted { $0.createdAt > $1.createdAt }
+    }
+
     func remove(hostID: String) throws {
         let status = SecItemDelete(baseQuery(hostID: hostID) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {

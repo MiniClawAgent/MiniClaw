@@ -370,6 +370,21 @@ final class MCLRuntimeStateTests: XCTestCase {
 }
 
 final class MCLPairRecordStoreTests: XCTestCase {
+    private func record(hostID: String, createdAt: TimeInterval) throws -> MCLPairRecord {
+        let host = Curve25519.KeyAgreement.PrivateKey()
+        let device = Curve25519.KeyAgreement.PrivateKey()
+        let key = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: hostID, deviceID: "d", pairingID: "p-\(hostID)"
+        )
+        return MCLPairRecord(
+            pairID: "p-\(hostID)", hostID: hostID, hostName: hostID,
+            hostPublicKey: MCLPairKeyAgreement.base64(host.publicKey),
+            deviceID: "d", devicePublicKey: MCLPairKeyAgreement.base64(device.publicKey),
+            pairKey: key, createdAt: Date(timeIntervalSince1970: createdAt)
+        )
+    }
+
     func testKeychainSaveLoadRemoveUsesIsolatedService() throws {
         let service = "com.neartop.miniclaw.mcl.test." + UUID().uuidString
         let store = MCLPairRecordStore(service: service)
@@ -392,5 +407,17 @@ final class MCLPairRecordStoreTests: XCTestCase {
         try store.remove(hostID: "h")
         XCTAssertNil(try store.load(hostID: "h"))
         try store.remove(hostID: "h") // idempotent
+    }
+
+    func testLoadAllSortsByCreatedAtDescending() throws {
+        let service = "com.neartop.miniclaw.mcl.test." + UUID().uuidString
+        let store = MCLPairRecordStore(service: service)
+        defer { try? store.removeAll() }
+        let older = try record(hostID: "h1", createdAt: 1_800_000_000)
+        let newer = try record(hostID: "h2", createdAt: 1_800_000_100)
+        try store.save(older)
+        try store.save(newer)
+        let loaded = try store.loadAll()
+        XCTAssertEqual(loaded.map(\.hostID), ["h2", "h1"])
     }
 }
