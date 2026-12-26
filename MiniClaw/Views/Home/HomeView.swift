@@ -32,6 +32,11 @@ struct HomeView: View {
     @State private var draftRefreshToken = 0
 
     @State private var isSearching: Bool = false
+    /// [MCL] 开发者选项总开关；默认关闭时首页完全走原路径。
+    @AppStorage(MCLFeature.enabledKey) private var mclEnabled = MCLFeature.defaultEnabled
+    @State private var mclHomeTab: MCLHomeTab = .local
+    @ObservedObject private var mclState = MCLRuntimeState.shared
+    @State private var mclNotice: String?
 #if targetEnvironment(simulator) && DEBUG
     /// 模拟器 UI 实证专用：自动造会话只跑一次（验证后删除）。
     @State private var didSeedDebugSessions: Bool = false
@@ -76,6 +81,8 @@ struct HomeView: View {
             session.messages.contains { $0.content.localizedCaseInsensitiveContains(searchText) }
         }
     }
+
+    private var isMCLRemote: Bool { mclEnabled && mclHomeTab == .remote }
 
     private var groupedSessions: [(group: SessionGroup, sessions: [ChatSession])] {
         var groups: [SessionGroup: [ChatSession]] = [:]
@@ -151,41 +158,67 @@ struct HomeView: View {
             // 背景主题挂载点：无主题时组件内部回退系统背景（视觉与现状一致）。
             ThemeBackground(slot: .home)
 
-            VStack(spacing: 0) {
-                // 搜索栏直接嵌在当前列表顶部：保持同一列表格式，仅就地过滤，不切到独立界面。
-                // 由右下角浮动搜索按钮（或下拉，已移除）进入，聚焦与键盘由 onChange(isSearching) 处理。
-                if isSearching {
-                    searchBar
-                }
-
-                Group {
-                    if isLoadingSessions {
-                        loadingView
-                    } else if sessions.isEmpty {
-                        emptyStateView
-                    } else if isSearching && !searchText.isEmpty && filteredSessions.isEmpty {
-                        EmptyStateView.search(text: searchText)
-                    } else if isSearching {
-                        // 搜索中：沿用首页同样的时间分组排序（空文本显示全部，有文本按关键字过滤）
-                        groupedListView(searchText.isEmpty ? groupedSessions : filteredGroupedSessions)
-                    } else {
-                        groupedSessionList
+            if isMCLRemote {
+                MCLRemoteHomeView()
+                    .frame(maxHeight: .infinity)
+            } else {
+                VStack(spacing: 0) {
+                    // 搜索栏直接嵌在当前列表顶部：保持同一列表格式，仅就地过滤，不切到独立界面。
+                    // 由右下角浮动搜索按钮（或下拉，已移除）进入，聚焦与键盘由 onChange(isSearching) 处理。
+                    if isSearching {
+                        searchBar
                     }
+
+                    Group {
+                        if isLoadingSessions {
+                            loadingView
+                        } else if sessions.isEmpty {
+                            emptyStateView
+                        } else if isSearching && !searchText.isEmpty && filteredSessions.isEmpty {
+                            EmptyStateView.search(text: searchText)
+                        } else if isSearching {
+                            // 搜索中：沿用首页同样的时间分组排序（空文本显示全部，有文本按关键字过滤）
+                            groupedListView(searchText.isEmpty ? groupedSessions : filteredGroupedSessions)
+                        } else {
+                            groupedSessionList
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
                 }
-                .frame(maxHeight: .infinity)
             }
 
             // [S213] 首页同款顶栏：列表上层材质模糊+系统 accent 色渐隐，向下淡到透明。
             // 搜索态收起草稿栏时暂时不盖搜索框；其它时候和会话页完全一致。
-            if !isSearching {
+            if isMCLRemote || !isSearching {
                 HomeHeaderBackdrop(seed: homeHeaderSeed)
             }
 
-            floatingButtons
+            if mclEnabled {
+                MCLHomeDock(activeTab: isMCLRemote ? .remote : .local,
+                            onNewSession: handleMCLNewSession,
+                            onSelectTab: selectMCLHomeTab,
+                            onSearch: handleMCLSearch)
+            } else {
+                floatingButtons
+            }
         }
         .onAppear {
             // [S215] 从会话/全屏页回到首页时重新掷色；初次挂载也走这里。
             homeHeaderSeed = Double.random(in: 0..<1)
+        }
+        .onChange(of: mclEnabled) { enabled in
+            if !enabled {
+                mclHomeTab = .local
+                isSearching = false
+                mclNotice = nil
+            }
+        }
+        .alert(Text(String(localized: "mcl_plan_title")),
+               isPresented: Binding(get: { mclNotice != nil },
+                                    set: { if !$0 { mclNotice = nil } })) {
+            Button(String(localized: "ok"), role: .cancel) { mclNotice = nil }
+        } message: {
+            Text(mclNotice ?? "")
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -217,10 +250,10 @@ struct HomeView: View {
                     settingsButton
                 }
                 ToolbarItem(placement: .principal) {
-                    agentTitleView
+                    homePrincipalView
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    optionsMenu
+                    homeOptionsMenu
                 }
             }
         }
@@ -918,6 +951,82 @@ struct HomeView: View {
         let cleaned = name.components(separatedBy: invalid).joined(separator: "_")
         let trimmed = cleaned.trimmingCharacters(in: .whitespaces)
         return trimmed.isEmpty ? "session" : trimmed
+    }
+
+    // MARK: - [MCL] 首页壳（总开关关闭时完全不会进入此路径）
+
+    @ViewBuilder
+    private var homePrincipalView: some View {
+        if isMCLRemote {
+            MCLRemoteHeaderPills(
+                deviceName: mclState.headerDeviceName ?? String(localized: "mcl_remote_unconnected_title"),
+                modelName: mclState.headerModelName ?? "—"
+            )
+        } else {
+            agentTitleView
+        }
+    }
+
+    @ViewBuilder
+    private var homeOptionsMenu: some View {
+        if isMCLRemote {
+            mclRemoteOptionsMenu
+        } else {
+            optionsMenu
+        }
+    }
+
+    private var mclRemoteOptionsMenu: some View {
+        Menu {
+            Section(String(localized: "mcl_remote_switch_computer")) {
+                if mclState.computers.isEmpty {
+                    Text(String(localized: "mcl_remote_no_computer"))
+                } else {
+                    ForEach(mclState.computers) { computer in
+                        Button {
+                            mclState.selectedComputerID = computer.id
+                        } label: {
+                            if computer.id == mclState.selectedComputer?.id {
+                                Label(computer.name, systemImage: "checkmark")
+                            } else {
+                                Text(computer.name)
+                            }
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .transaction { $0.animation = nil }
+    }
+
+    private func handleMCLNewSession() {
+        if isMCLRemote {
+            mclNotice = mclState.selectedComputer == nil
+                ? String(localized: "mcl_remote_connect_first")
+                : String(localized: "mcl_remote_new_session_pending")
+        } else {
+            createNewSession()
+        }
+    }
+
+    private func handleMCLSearch() {
+        if isMCLRemote {
+            mclNotice = mclState.selectedComputer == nil
+                ? String(localized: "mcl_remote_connect_first")
+                : String(localized: "mcl_remote_search_pending")
+        } else {
+            isSearching = true
+        }
+    }
+
+    private func selectMCLHomeTab(_ tab: MCLHomeTab) {
+        if tab == .remote {
+            if isSelectionMode { exitSelectionMode() }
+            isSearching = false
+        }
+        mclHomeTab = tab
     }
 }
 

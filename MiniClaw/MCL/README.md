@@ -1,0 +1,39 @@
+# MCL（MiniClawLink）App 侧模块
+
+本目录是 MiniClawLink 在 MiniClaw App 内的独立模块。当前为 **M1 门控骨架 + 首页壳**，唐唐尚未验收，不能标 done。
+
+## 开关
+
+- 唯一开关：`UserDefaults` / `@AppStorage` key `dev.mcl.enabled`，**默认 false**。
+- 入口：设置 → 关于 → 开发者选项 → **MCL 计划**（`MCLPlanView`）。
+- 关闭时首页/设置/本地会话/模型 API 全部走原有路径。
+- 不要在其他设置页面增加 MCL 入口；后续所有 MCL 控制与设置都放 `MCLPlanView`。
+
+## 文件
+
+- `MCLFeature.swift`：门控 key、`MCLHomeTab`、远程展示模型与 `MCLRuntimeState`（与 `ChatSession` 隔离）。
+- `MCLHomeUI.swift`：四按钮液态玻璃 Dock（创建会话｜本机、远程｜搜索）、远程首页空态壳、远程顶栏胶囊。
+- `MCLPlanView.swift`：开发者选项 → MCL 计划页面。
+- `MCL/README.md`：本文件（移除清单/维护入口）。
+
+## 现有主工程触点（可移除范围）
+
+目前只在以下位置有 MCL 引用：
+
+1. `Views/Settings/AboutSettingsView.swift` 的 `DeveloperOptionsView`：一个 NavigationLink → `MCLPlanView`。
+2. `Views/Home/HomeView.swift`：`mclEnabled` / `mclHomeTab` 状态、`isMCLRemote`、mainContent 远程分支、toolbar 远程标题/选项、Dock 替换、MCL 提示 alert 与辅助方法。
+3. `Resources/Localizable.xcstrings`：所有 `mcl_*` keys。
+4. `MiniClaw.xcodeproj`：`MiniClaw/MCL` 组与 3 个 Swift source 文件。
+5. `MiniClaw/MCL/` 本目录（全部 MCL App 侧代码）。
+
+## 完全移除清单
+
+1. 删除 `MiniClaw/MCL/` 整个目录（含本 README）。
+2. 从 `MiniClaw.xcodeproj` 移除 `MCL` group / 3 个 `MCL*.swift` 文件引用。
+3. 删除 `DeveloperOptionsView` 中 `MCLPlanView()` 的 Section。
+4. 在 `HomeView.swift` 搜索 `[MCL]` 与 `mclEnabled` / `mclHomeTab` / `mclState` / `mclNotice`，删除远程分支、Dock 替换、toolbar 条件、alert、onChange 与 `MARK: - [MCL]` 辅助方法；恢复为原始 `agentTitleView` / `optionsMenu` / `floatingButtons`。
+5. 从 `Localizable.xcstrings` 删除所有以 `mcl_` 开头的 key。
+6. 清掉 `UserDefaults` key `dev.mcl.enabled` 及后续 MCL 专属缓存/Keychain 项（届时在 `MCLStore` 统一清理）。
+7. 运行既有编译、QA 与门禁，确认首页/本地会话/模型 API 与移除前一致。
+
+移除后不得留下 MCL 的 UI、设置、缓存或网络行为；无 MCL 数据不得影响 `SessionManager`、`ChatSession` 或本地模型配置。

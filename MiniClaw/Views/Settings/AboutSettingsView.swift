@@ -163,6 +163,17 @@ struct DeveloperOptionsView: View {
             } footer: {
                 Text(String(localized: "developer_completed_plan_desc"))
             }
+
+            // [MCL] MiniClawLink 实验功能：唯一入口，默认关闭。
+            Section {
+                NavigationLink {
+                    MCLPlanView()
+                } label: {
+                    Text(String(localized: "mcl_plan_title"))
+                }
+            } footer: {
+                Text(String(localized: "mcl_plan_desc"))
+            }
         }
         .scrollContentBackground(.hidden)
         .background(ThemeBackground(slot: .settings))
