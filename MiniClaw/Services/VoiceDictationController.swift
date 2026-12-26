@@ -773,22 +773,58 @@ final class SpeechOutputService {
     private init() {}
 
     func speak(text: String, language: String?, rate: Float) async throws {
+        // 语音输出页与工具可能连续触发：先停掉上一段，避免系统 TTS 排队或两个 API 音频重叠。
+        stop()
         if let endpoint = SpeechModelRouting.endpoint(for: .speechOutput) {
-            let data = try await SpeechAPIClient.synthesize(text: text, endpoint: endpoint)
-            audioPlayer?.stop()
-            let player = try AVAudioPlayer(data: data)
-            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
-            try? AVAudioSession.sharedInstance().setActive(true)
-            player.prepareToPlay()
-            audioPlayer = player
-            player.play()
-            AppLogger.shared.info("[Voice] tts api played bytes=\(data.count)", category: "Voice")
+            let path = SpeechAPIClient.speechPath(for: endpoint)
+            AppLogger.shared.info("[Voice] tts api request provider=\(endpoint.providerType.rawValue) model=\(endpoint.modelId) path=\(path) chars=\(text.count)", category: "Voice")
+            do {
+                let data = try await SpeechAPIClient.synthesize(text: text, endpoint: endpoint)
+                let player = try AVAudioPlayer(data: data)
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
+                try? AVAudioSession.sharedInstance().setActive(true)
+                player.prepareToPlay()
+                audioPlayer = player
+                player.play()
+                AppLogger.shared.info("[Voice] tts api played bytes=\(data.count)", category: "Voice")
+            } catch {
+                AppLogger.shared.warn("[Voice] tts api failed provider=\(endpoint.providerType.rawValue) model=\(endpoint.modelId) path=\(path) error=\(error.localizedDescription)", category: "Voice")
+                throw error
+            }
         } else {
             let utterance = AVSpeechUtterance(string: text)
             if let language { utterance.voice = AVSpeechSynthesisVoice(language: language) }
             utterance.rate = max(0.0, min(1.0, rate))
             synthesizer.speak(utterance)
-            AppLogger.shared.info("[Voice] tts system chars=\(text.count)", category: "Voice")
+            AppLogger.shared.info("[Voice] tts system chars=\(text.count) language=\(language ?? "auto") rate=\(String(format: "%.2f", utterance.rate))", category: "Voice")
         }
+    }
+
+    /// [S235] 语音输出页的「停止」/关闭 sheet / 重播前停止当前朗读或 API 播放。
+    func stop() {
+        synthesizer.stopSpeaking(at: .immediate)
+        audioPlayer?.stop()
+        audioPlayer = nil
+    }
+}
+
+/// [S235] 语音输出页的纯参数换算：UI 的语速倍率 1.0× = Apple 默认 0.5，范围 0.5×–1.5×。
+enum SpeechOutputOptions {
+    static let rateMultiplierRange: ClosedRange<Double> = 0.5...1.5
+    static let defaultRateMultiplier: Double = 1.0
+
+    static func normalizedRateMultiplier(_ value: Double) -> Double {
+        min(rateMultiplierRange.upperBound, max(rateMultiplierRange.lowerBound, value))
+    }
+
+    static func appleSpeechRate(_ multiplier: Double) -> Float {
+        Float(normalizedRateMultiplier(multiplier) * 0.5)
+    }
+
+    /// SpeechSettings.preferredLanguage 的 auto 表示跟随系统语音（传 nil 给 AVSpeechSynthesisVoice）。
+    static func appleLanguage(_ preference: String) -> String? {
+        let trimmed = preference.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "auto" else { return nil }
+        return trimmed
     }
 }

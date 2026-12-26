@@ -155,6 +155,257 @@ struct ModelCapabilityIconRow: View {
     }
 }
 
+/// [S235] 会话右上角「语音输出」菜单打开的合成页。
+/// 文字合成/播放 + 语音输出模型 + 语言/语速选项；复用 SpeechOutputService（系统或 API）。
+private struct SpeechOutputModelChoice: Identifiable {
+    let selection: ModelSelection
+    let title: String
+    var id: ModelSelection { selection }
+}
+
+struct SpeechOutputView: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject private var settingsStore = SettingsStore.shared
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var content = ""
+    @State private var language = "auto"
+    @State private var rate = SpeechOutputOptions.defaultRateMultiplier
+    @State private var isSynthesizing = false
+    @State private var errorMessage: String?
+    @State private var synthesisTask: Task<Void, Never>?
+    @FocusState private var contentFocused: Bool
+
+    var body: some View {
+        Form {
+            Section {
+                ZStack(alignment: .topLeading) {
+                    if content.isEmpty {
+                        Text(String(localized: "speech_output_input_placeholder"))
+                            .foregroundStyle(.tertiary)
+                            .padding(.top, 8)
+                            .padding(.leading, 5)
+                    }
+                    TextEditor(text: $content)
+                        .focused($contentFocused)
+                        .frame(minHeight: 140)
+                        .scrollContentBackground(.hidden)
+                }
+                HStack(spacing: 16) {
+                    Button {
+                        synthesize()
+                    } label: {
+                        Label(
+                            String(localized: isSynthesizing ? "speech_output_synthesizing" : "speech_output_play"),
+                            systemImage: "speaker.wave.2.fill"
+                        )
+                    }
+                    .disabled(content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSynthesizing)
+                    Spacer()
+                    Button(String(localized: "speech_output_stop")) {
+                        cancelSynthesis()
+                    }
+                }
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            } header: {
+                Text(String(localized: "speech_output_synthesis_content"))
+            }
+
+            Section {
+                Picker(String(localized: "speech_output_model"), selection: speechOutputModelBinding) {
+                    ForEach(modelChoices) { choice in
+                        Text(choice.title).tag(choice.selection)
+                    }
+                }
+                Picker(String(localized: "speech_output_language"), selection: $language) {
+                    ForEach(languageCodes, id: \.self) { code in
+                        Text(languageLabel(code)).tag(code)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(String(localized: "speech_rate"))
+                        Spacer()
+                        Text(String(format: "%.1f×", rate))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: $rate, in: SpeechOutputOptions.rateMultiplierRange, step: 0.1) { editing in
+                        if !editing { saveSpeechOptions() }
+                    }
+                }
+            } header: {
+                Text(String(localized: "speech_output_options"))
+            } footer: {
+                Text(String(localized: "speech_output_options_footer"))
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle(String(localized: "voice_output"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(String(localized: "done")) { dismiss() }
+            }
+        }
+        .onAppear {
+            let speech = settingsStore.settings.speech
+            language = speech.preferredLanguage
+            rate = SpeechOutputOptions.normalizedRateMultiplier(speech.speechRate)
+        }
+        .onChange(of: language) { _ in saveSpeechOptions() }
+        .onDisappear {
+            saveSpeechOptions()
+            cancelSynthesis()
+        }
+    }
+
+    // MARK: 语音输出模型
+
+    private var speechOutputModelBinding: Binding<ModelSelection> {
+        Binding(
+            get: { settingsStore.settings.session.speechOutputModel },
+            set: { newValue in
+                settingsStore.update(domain: .session, summary: String(localized: "speech_output_model_changed")) {
+                    (settings: inout SessionSettings) in
+                    settings.speechOutputModel = newValue
+                }
+            }
+        )
+    }
+
+    private var modelChoices: [SpeechOutputModelChoice] {
+        var choices: [SpeechOutputModelChoice] = []
+        for model in SystemSpeechCatalog.models where ModelSlotFilter.speechOutput.accepts(model) {
+            choices.append(SpeechOutputModelChoice(
+                selection: .model(compositeKey: "\(SystemSpeechCatalog.providerId.uuidString)/\(model.modelId)"),
+                title: model.resolvedName
+            ))
+        }
+        let enabledProviders = appState.providers.filter { $0.isEnabled }
+        let showProviderLabel = enabledProviders.count > 1
+        for provider in enabledProviders {
+            let providerLabel = provider.label.isEmpty ? provider.providerType.defaultLabel : provider.label
+            for model in provider.models where !model.hidden && ModelSlotFilter.speechOutput.accepts(model) {
+                let title = showProviderLabel ? "\(model.resolvedName)（\(providerLabel)）" : model.resolvedName
+                choices.append(SpeechOutputModelChoice(
+                    selection: .model(compositeKey: "\(provider.id.uuidString)/\(model.modelId)"),
+                    title: title
+                ))
+            }
+        }
+        for group in settingsStore.settings.groups where speechOutputGroupSupports(group) {
+            choices.append(SpeechOutputModelChoice(
+                selection: .group(id: group.id),
+                title: group.name.isEmpty ? String(localized: "unnamed_group") : group.name
+            ))
+        }
+        let current = settingsStore.settings.session.speechOutputModel
+        if !choices.contains(where: { $0.selection == current }) {
+            choices.append(SpeechOutputModelChoice(selection: current, title: currentSelectionTitle(current)))
+        }
+        return choices
+    }
+
+    private func speechOutputGroupSupports(_ group: ModelGroup) -> Bool {
+        let keys: [String]
+        if !group.entries.isEmpty {
+            keys = group.entries.map(\.compositeKey)
+        } else {
+            keys = group.modelIds.compactMap { modelId in
+                for provider in appState.providers {
+                    if provider.models.contains(where: { $0.modelId == modelId }) {
+                        return "\(provider.id.uuidString)/\(modelId)"
+                    }
+                }
+                return nil
+            }
+        }
+        guard !keys.isEmpty else { return false }
+        return keys.allSatisfy { key in
+            guard let pair = resolveCompositeKey(key, in: appState.providers) else { return false }
+            return ModelSlotFilter.speechOutput.accepts(pair.model)
+        }
+    }
+
+    private func currentSelectionTitle(_ selection: ModelSelection) -> String {
+        switch selection {
+        case .none:
+            return String(localized: "none")
+        case .group(let id):
+            return settingsStore.settings.groups.first(where: { $0.id == id })?.name
+                ?? String(localized: "speech_output_current_selection")
+        case .model(let key):
+            if let pair = resolveCompositeKey(key, in: appState.providers) {
+                return pair.model.resolvedName
+            }
+            if SystemSpeechCatalog.isLegacySystemSelection(selection) {
+                return SystemSpeechCatalog.voiceModel.resolvedName
+            }
+            return key
+        }
+    }
+
+    // MARK: 语言 / 语速
+
+    private var languageCodes: [String] {
+        var codes = ["auto", "zh-CN", "en-US"]
+        if !codes.contains(language) { codes.append(language) }
+        return codes
+    }
+
+    private func languageLabel(_ code: String) -> String {
+        if code == "auto" { return String(localized: "speech_output_follow_system") }
+        return Locale.current.localizedString(forIdentifier: code) ?? code
+    }
+
+    private func saveSpeechOptions() {
+        settingsStore.update(domain: .speech, summary: String(localized: "speech_output_options_changed")) {
+            (speech: inout SpeechSettings) in
+            speech.preferredLanguage = language
+            speech.speechRate = SpeechOutputOptions.normalizedRateMultiplier(rate)
+        }
+    }
+
+    // MARK: 合成
+
+    private func synthesize() {
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        contentFocused = false
+        errorMessage = nil
+        cancelSynthesis()
+        isSynthesizing = true
+        let outputLanguage = SpeechOutputOptions.appleLanguage(language)
+        let outputRate = SpeechOutputOptions.appleSpeechRate(rate)
+        synthesisTask = Task { @MainActor in
+            do {
+                try await SpeechOutputService.shared.speak(text: text, language: outputLanguage, rate: outputRate)
+                guard !Task.isCancelled else { return }
+                isSynthesizing = false
+            } catch is CancellationError {
+                isSynthesizing = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                isSynthesizing = false
+                errorMessage = String(format: String(localized: "speech_output_failed"), error.localizedDescription)
+            }
+        }
+    }
+
+    private func cancelSynthesis() {
+        synthesisTask?.cancel()
+        synthesisTask = nil
+        isSynthesizing = false
+        SpeechOutputService.shared.stop()
+    }
+}
+
 /// 解析 compositeKey（"{providerId}/{modelId}"）为对应的 provider 与 model。
 func resolveCompositeKey(
     _ compositeKey: String,

@@ -35,3 +35,22 @@ final class SpeechAPIEndpointTests: XCTestCase {
                        "https://api.openai.com/v1/audio/transcriptions")
     }
 }
+
+
+/// [S235] 语音输出页参数换算：UI 语速倍率映射到 AVSpeechUtterance rate，auto 语言交给系统。
+final class SpeechOutputOptionsTests: XCTestCase {
+    func testRateMultiplierMapsToAppleRateAndClamps() {
+        XCTAssertEqual(SpeechOutputOptions.appleSpeechRate(1.0), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(SpeechOutputOptions.appleSpeechRate(0.5), 0.25, accuracy: 0.0001)
+        XCTAssertEqual(SpeechOutputOptions.appleSpeechRate(1.5), 0.75, accuracy: 0.0001)
+        XCTAssertEqual(SpeechOutputOptions.appleSpeechRate(0.0), 0.25, accuracy: 0.0001)
+        XCTAssertEqual(SpeechOutputOptions.appleSpeechRate(9.0), 0.75, accuracy: 0.0001)
+    }
+
+    func testLanguageAutoMapsToSystemVoice() {
+        XCTAssertNil(SpeechOutputOptions.appleLanguage("auto"))
+        XCTAssertNil(SpeechOutputOptions.appleLanguage(""))
+        XCTAssertEqual(SpeechOutputOptions.appleLanguage("zh-CN"), "zh-CN")
+        XCTAssertEqual(SpeechOutputOptions.appleLanguage("en-US"), "en-US")
+    }
+}

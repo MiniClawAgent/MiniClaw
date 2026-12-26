@@ -19,6 +19,7 @@ struct ChatView: View {
     @State private var preCompactingAnchorID: UUID?
     @State private var preserveScrollRevision = -1
     @State private var showTokenUsage = false
+    @State private var showSpeechOutput = false
     @State private var showFileManager = false
     @State private var showTerminal = false
     @State private var showBrowser = false
@@ -236,6 +237,10 @@ struct ChatView: View {
             ToolbarItem(placement: .navigationBarTrailing) { sessionMenu }
         }
         .sheet(isPresented: $showTokenUsage) { SessionTokenUsageView(session: session) }
+        .sheet(isPresented: $showSpeechOutput) {
+            NavigationStack { SpeechOutputView() }
+                .presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $showFileManager) { SessionFileManagerView(sessionID: session.id) }
         // [S143] 添加密钥横幅 → 与设置页同一套 ProviderSettingsView（不另造选择界面）。
         .sheet(isPresented: $showProviderSettings) {
@@ -647,6 +652,10 @@ struct ChatView: View {
             }
             Button { showTokenUsage = true } label: {
                 Label(String(localized: "context_usage"), systemImage: "gauge.with.needle")
+            }
+            // [S235] 语音输出（TTS）试听/选项页：输入文字合成并播放，可选输出模型/语言/语速。
+            Button { showSpeechOutput = true } label: {
+                Label(String(localized: "voice_output"), systemImage: "speaker.wave.2")
             }
             Divider()
             // [S150] 恢复会话文件管理器入口：复用 UnifiedFileBrowser（不另造浏览/预览器）。
