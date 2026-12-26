@@ -99,34 +99,46 @@ struct CustomModelEditorView: View {
                 modalityRow(String(localized: "image_input"), supported: catalogSupportsInput("image"), toggle: $draft.inputImage)
                 modalityRow(String(localized: "audio_input"), supported: catalogSupportsInput("audio"), toggle: $draft.inputAudio)
                 modalityRow(String(localized: "video_input"), supported: catalogSupportsInput("video"), toggle: $draft.inputVideo)
+                modalityRow(String(localized: "document_input"), supported: nil, toggle: documentInputBinding)
             } header: {
                 Text(String(localized: "input_modality"))
             } footer: {
                 Text(String(localized: "not_supported_means_the_model_profile_marks_this_model_as_lacking_that_input_capability_matching_attachments_are_skipped_when_sending_text_is_the_universal_baseline_and_is_on_by_default"))
             }
 
-            // [S233] 语音识别是独立能力（不是普通音频输入模态）：可让支持 ASR 接口的对话模型进入
-            // 模型管理→设置分组→语音识别候选，替换系统语音识别。
+            Section {
+                modalityRow(String(localized: "text_output"), supported: catalogSupportsOutput("text"), toggle: $draft.outputText)
+                modalityRow(String(localized: "image_output"), supported: catalogSupportsOutput("image"), toggle: $draft.outputImage)
+                modalityRow(String(localized: "audio_output"), supported: catalogSupportsOutput("audio"), toggle: $draft.outputAudio)
+                modalityRow(String(localized: "video_output"), supported: catalogSupportsOutput("video"), toggle: videoOutputBinding)
+            } header: {
+                Text(String(localized: "output_modality"))
+            } footer: {
+                Text(String(localized: "models_that_only_support_text_output_are_marked_not_supported_here_so_you_can_tell_the_model_type_at_a_glance_text_is_the_universal_baseline_and_is_on_by_default"))
+            }
+
+            // [S234] 按新规范：语音识别属于音频模态，作为可切换独立能力；语音输入不是槽位/开关，
+            // 只保留 inputAudio 模态本身（供原生音频消息能力判定）。
             Section {
                 Toggle(isOn: speechRecognitionBinding) {
-                    Label(String(localized: "speech_recognition"), systemImage: "mic")
+                    Label(String(localized: "audio_recognition"), systemImage: "mic")
                 }
             } header: {
-                Text(String(localized: "speech_recognition"))
+                Text(String(localized: "audio_modality"))
             } footer: {
                 Text(String(localized: "speech_recognition_capability_desc"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
 
+            // [S234] 视频通话/视频生成暂只留灰色开关位置，不接任何能力。
             Section {
-                modalityRow(String(localized: "text_output"), supported: catalogSupportsOutput("text"), toggle: $draft.outputText)
-                modalityRow(String(localized: "image_output"), supported: catalogSupportsOutput("image"), toggle: $draft.outputImage)
-                modalityRow(String(localized: "audio_output"), supported: catalogSupportsOutput("audio"), toggle: $draft.outputAudio)
+                Toggle(String(localized: "video_call"), isOn: .constant(false))
+                    .disabled(true)
+                Toggle(String(localized: "video_generation"), isOn: .constant(false))
+                    .disabled(true)
             } header: {
-                Text(String(localized: "output_modality"))
-            } footer: {
-                Text(String(localized: "models_that_only_support_text_output_are_marked_not_supported_here_so_you_can_tell_the_model_type_at_a_glance_text_is_the_universal_baseline_and_is_on_by_default"))
+                Text(String(localized: "video_modality"))
             }
 
             Section {
@@ -200,6 +212,17 @@ struct CustomModelEditorView: View {
             get: { draft.supportsSpeechRecognition },
             set: { draft.speechRecognition = $0 }
         )
+    }
+
+    /// [S234] 文档输入 / 视频输出能力（nil 视为 false，首次拨动写入显式 Bool?）
+    private var documentInputBinding: Binding<Bool> {
+        Binding(get: { draft.supportsDocumentInput },
+                set: { draft.inputDocument = $0 })
+    }
+
+    private var videoOutputBinding: Binding<Bool> {
+        Binding(get: { draft.supportsVideoOutput },
+                set: { draft.outputVideo = $0 })
     }
 
     // MARK: - 模型目录能力（厂商默认）

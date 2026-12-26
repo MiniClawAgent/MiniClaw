@@ -41,6 +41,24 @@ final class ModelCapabilitySummaryTests: XCTestCase {
         XCTAssertFalse(ttsKinds.contains(.speechRecognition))
     }
 
+    // MARK: [S234] 文档输入 / 视频输出能力
+
+    func testDocumentInputAndVideoOutputCapabilities() {
+        var m = blank()
+        m.inputDocument = true
+        m.outputText = true
+        let docBadges = ModelCapabilitySummary.badges(for: m)
+        XCTAssertEqual(docBadges.first(where: { $0.kind == .document })?.level, .single)
+
+        m = blank()
+        m.inputVideo = true
+        m.outputVideo = true
+        m.outputText = true
+        let videoBadge = ModelCapabilitySummary.badges(for: m).first(where: { $0.kind == .video })
+        XCTAssertEqual(videoBadge?.level, .both, "有视频输入+视频输出时视频能力图标应为绿色")
+        XCTAssertFalse(ModelCapabilitySummary.badges(for: m).map(\.kind).contains(.document))
+    }
+
     func testUnsupportedCapabilitiesAreHidden() {
         XCTAssertTrue(ModelCapabilitySummary.badges(for: blank()).isEmpty)
     }

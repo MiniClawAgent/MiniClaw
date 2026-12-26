@@ -18,18 +18,23 @@ struct ModelOverrides: Codable, Equatable, Hashable {
     var inputImage: Bool?
     var inputAudio: Bool?
     var inputVideo: Bool?
+    /// [S234] 文档输入能力覆盖
+    var inputDocument: Bool?
     /// 用户自定义输出模态覆盖
     var outputText: Bool?
     var outputImage: Bool?
     var outputAudio: Bool?
+    /// [S234] 视频输出能力覆盖
+    var outputVideo: Bool?
     /// [S233] 语音识别能力覆盖（nil = 用 baseModel 推导）
     var speechRecognition: Bool?
 
     var isEmpty: Bool {
         displayName == nil && contextLimit == nil && deepThinking == nil &&
         maxOutputTokens == nil && inputText == nil && inputImage == nil &&
-        inputAudio == nil && inputVideo == nil && outputText == nil &&
-        outputImage == nil && outputAudio == nil && speechRecognition == nil
+        inputAudio == nil && inputVideo == nil && inputDocument == nil &&
+        outputText == nil && outputImage == nil && outputAudio == nil &&
+        outputVideo == nil && speechRecognition == nil
     }
 }
 
@@ -69,9 +74,11 @@ struct ModelEntry: Identifiable, Codable, Equatable, Hashable {
         if let v = overrides.inputImage { m.inputImage = v }
         if let v = overrides.inputAudio { m.inputAudio = v }
         if let v = overrides.inputVideo { m.inputVideo = v }
+        if let v = overrides.inputDocument { m.inputDocument = v }
         if let v = overrides.outputText { m.outputText = v }
         if let v = overrides.outputImage { m.outputImage = v }
         if let v = overrides.outputAudio { m.outputAudio = v }
+        if let v = overrides.outputVideo { m.outputVideo = v }
         if let v = overrides.speechRecognition { m.speechRecognition = v }
         return m
     }

@@ -74,7 +74,7 @@ struct ModelRefreshTimestampLabel: View {
 
 /// [S195] 模型能力图标：文字/图片/音频/视频（看输入输出方向）+ 语音识别/语音合成/实时语音。
 enum ModelCapabilityKind: CaseIterable {
-    case text, image, audio, video, speechRecognition, speechSynthesis, realtimeVoice
+    case text, image, audio, video, document, speechRecognition, speechSynthesis, realtimeVoice
 
     var symbol: String {
         switch self {
@@ -82,6 +82,7 @@ enum ModelCapabilityKind: CaseIterable {
         case .image: return "photo"
         case .audio: return "waveform"
         case .video: return "video"
+        case .document: return "doc.text"
         case .speechRecognition: return "mic"
         case .speechSynthesis: return "speaker.wave.2"
         case .realtimeVoice: return "phone.connection"
@@ -112,8 +113,8 @@ enum ModelCapabilitySummary {
         add(.text, model.inputText, model.outputText)
         add(.image, model.inputImage, model.outputImage)
         add(.audio, model.inputAudio, model.outputAudio)
-        // ModelConfig 目前只有 inputVideo（无 outputVideo）。
-        add(.video, model.inputVideo, false)
+        add(.video, model.inputVideo, model.supportsVideoOutput)
+        add(.document, model.supportsDocumentInput, false)
         if ModelSlotFilter.speechRecognition.accepts(model) {
             result.append(ModelCapabilityBadge(kind: .speechRecognition, level: .both))
         }

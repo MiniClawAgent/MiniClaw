@@ -462,11 +462,18 @@ struct ModelConfig: Identifiable, Codable, Equatable, Hashable {
     var inputImage: Bool = false
     var inputAudio: Bool = false
     var inputVideo: Bool = false
+    /// [S234] 文档输入能力（Optional 兼容旧 JSON；可在模型详情手动标注）
+    var inputDocument: Bool? = nil
     /// 输出模态
     /// 文本输出：LLM 的通用基线能力，默认开启（以 `text` 作为文本输出的标准模态）。
     var outputText: Bool = true
     var outputImage: Bool = false
     var outputAudio: Bool = false
+    /// [S234] 视频输出能力（Optional 兼容旧 JSON；可在模型详情手动标注）
+    var outputVideo: Bool? = nil
+
+    var supportsDocumentInput: Bool { inputDocument ?? false }
+    var supportsVideoOutput: Bool { outputVideo ?? false }
 
     /// [S233] 显式语音识别（ASR/STT）能力：独立于普通输入/输出模态。
     /// nil = 未手动设置，兼容旧数据并沿用旧推导（纯 audio→text：inputAudio && outputText && !inputText）。

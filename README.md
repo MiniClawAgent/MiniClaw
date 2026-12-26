@@ -81,7 +81,7 @@ MiniClaw 由三部分构成，主仓库是 iOS 客户端，另外两块是它依
 | **iOS 主项目** | [`MiniClaw/`](MiniClaw) · [`MiniClaw.xcodeproj`](MiniClaw.xcodeproj) | SwiftUI + UIKit 混合的 App 本体（iOS 16+） |
 | **插件体系** | [`MiniClaw/Resources/BundledPlugins/`](MiniClaw/Resources/BundledPlugins) | 内置插件包（`.mpk`）；运行时解包到沙盒 `plugins/` |
 | **iSH 运行时** | 外部依赖 | 内置的 Alpine Shell；arm64 静态库与 rootfs 不入库 |
-| **QA 套件** | [`QA/`](QA) | 独立轻量 QA：92 个纯逻辑 XCTest + 2 条门禁；不进入 App target，可整套移除 |
+| **QA 套件** | [`QA/`](QA) | 独立轻量 QA：93 个纯逻辑 XCTest + 2 条门禁；不进入 App target，可整套移除 |
 
 ### iOS 主项目
 
