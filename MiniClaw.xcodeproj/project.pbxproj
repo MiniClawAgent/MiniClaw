@@ -165,6 +165,7 @@
 		76B7DAE8978AF8ECD5B639C191F2E73E /* Syncable.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA40CC1388F6FF28B9C295A1121ACC0A /* Syncable.swift */; };
 		7874E993831F385CCCD2D1212473BD5A /* SessionReviewService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5D194E884A6E3424078BB5F92028382 /* SessionReviewService.swift */; };
 		78C50D4F17607F3256C92B18 /* MCLPairKeyAgreement.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA78000C472FB9A3D4913729 /* MCLPairKeyAgreement.swift */; };
+		7997F123A1F9B1B6879BDEA0 /* MCLPairRecordStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1AFF9DC5E2665C53C710A81 /* MCLPairRecordStore.swift */; };
 		7A85EA96B2D7A41615D3A27BC94D2EFC /* MTColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8863D254DAD28F3942E59C5BE358D25E /* MTColor.swift */; };
 		7AAC92CCFA32FDBA46EF10919D9B815B /* TokenUsageReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE6744E593DE267E5D4709054745BA9C /* TokenUsageReport.swift */; };
 		7D2A8FCB3347D4BBE5CA06D736C74C99 /* ToolProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4448CFFE03D1DD28B6B78F365739A73 /* ToolProtocol.swift */; };
@@ -748,6 +749,7 @@
 		CFB6CDB4F9DBB4CAD05F96DF6FC15667 /* SystemProxyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemProxyStore.swift; sourceTree = "<group>"; };
 		CFFD4B0CF8FC55A35D7ADFCBF340DCDD /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		D1325D63E05A7A55DA96DBF299A7A382 /* BashSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BashSupport.swift; sourceTree = "<group>"; };
+		D1AFF9DC5E2665C53C710A81 /* MCLPairRecordStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MCLPairRecordStore.swift; sourceTree = "<group>"; };
 		D1CE31225B143867E83A2C77A4D4B93D /* TokenUsageTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenUsageTracker.swift; sourceTree = "<group>"; };
 		D359627B16D7D216DF8A4A90CD9A58F9 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		D4DBAF92775F90C10EE09DC9C7C989AB /* LLMClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMClient.swift; sourceTree = "<group>"; };
@@ -1272,6 +1274,7 @@
 				575A164A652B536EDBBB9388 /* MCLProtocol.swift */,
 				CA78000C472FB9A3D4913729 /* MCLPairKeyAgreement.swift */,
 				973DBCB7964A15EF74162943 /* MCLPairRecord.swift */,
+				D1AFF9DC5E2665C53C710A81 /* MCLPairRecordStore.swift */,
 			);
 			path = MCL;
 			sourceTree = "<group>";
@@ -2253,6 +2256,7 @@
 				09C854A2C8C4F57371BDFE31 /* MCLProtocol.swift in Sources */,
 				78C50D4F17607F3256C92B18 /* MCLPairKeyAgreement.swift in Sources */,
 				D3176BF92ECA69A6277F89C5 /* MCLPairRecord.swift in Sources */,
+				7997F123A1F9B1B6879BDEA0 /* MCLPairRecordStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

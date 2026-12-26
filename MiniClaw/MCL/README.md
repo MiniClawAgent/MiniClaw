@@ -16,6 +16,10 @@
 - `MCLPlanView.swift`：开发者选项 → MCL 计划页面。
 - `MCLPairing.swift`：一次性 `MCLPairingInvitation` + `mcl://pair?d=...` 二维码 codec + 120s TTL 校验（一键/扫码共用）。
 - `MCLCache.swift`：独立 Application Support/MCL 快照仓库（按 hostID SHA256 分文件；不写本地 ChatSession）。
+- `MCLProtocol.swift`：MCL wire envelope（req/res/event）+ 事件序号门（重复/缺口检测）。
+- `MCLPairKeyAgreement.swift`：X25519 ECDH + HKDF-SHA256 PairKey 派生（Host/设备对称）。
+- `MCLPairRecord.swift`：传输无关 PairRecord、PairingRequest、一次性配对窗口。
+- `MCLPairRecordStore.swift`：PairRecord 的 Keychain 存储（generic password，按 hostID 清）。
 - `MCL/README.md`：本文件（移除清单/维护入口）。
 
 ## 现有主工程触点（可移除范围）

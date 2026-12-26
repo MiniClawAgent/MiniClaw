@@ -2,6 +2,14 @@ import XCTest
 import CryptoKit
 @testable import MiniClaw
 
+final class MCLFeatureGateTests: XCTestCase {
+    func testMCLDefaultsOffAndUsesDeveloperKey() {
+        XCTAssertFalse(MCLFeature.defaultEnabled)
+        XCTAssertEqual(MCLFeature.enabledKey, "dev.mcl.enabled")
+        XCTAssertEqual(MCLHomeTab.allCases, [.local, .remote])
+    }
+}
+
 final class MCLPairingCodecTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -330,5 +338,31 @@ final class MCLRuntimeStateTests: XCTestCase {
         XCTAssertEqual(state.selectedComputer?.name, "Mac 2")
         XCTAssertEqual(state.selectedComputer?.modelName, "B")
         XCTAssertEqual(state.selectedComputer?.isOnline, true)
+    }
+}
+
+final class MCLPairRecordStoreTests: XCTestCase {
+    func testKeychainSaveLoadRemoveUsesIsolatedService() throws {
+        let service = "com.neartop.miniclaw.mcl.test." + UUID().uuidString
+        let store = MCLPairRecordStore(service: service)
+        defer { try? store.removeAll() }
+
+        let host = Curve25519.KeyAgreement.PrivateKey()
+        let device = Curve25519.KeyAgreement.PrivateKey()
+        let key = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: "h", deviceID: "d", pairingID: "p"
+        )
+        let record = MCLPairRecord(
+            pairID: "p", hostID: "h", hostName: "Mac",
+            hostPublicKey: MCLPairKeyAgreement.base64(host.publicKey),
+            deviceID: "d", devicePublicKey: MCLPairKeyAgreement.base64(device.publicKey),
+            pairKey: key, createdAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        try store.save(record)
+        XCTAssertEqual(try store.load(hostID: "h"), record)
+        try store.remove(hostID: "h")
+        XCTAssertNil(try store.load(hostID: "h"))
+        try store.remove(hostID: "h") // idempotent
     }
 }
