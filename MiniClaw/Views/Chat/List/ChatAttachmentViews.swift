@@ -353,7 +353,7 @@ private final class ChatImageBlockView: UIView, ChatAttachmentUpdating {
 
 /// 会话内附件点击 → 复用全应用统一的 FilePreviewView（图片/视频/音频/PDF/文本同一入口）。
 @MainActor
-private enum ChatAttachmentPreview {
+enum ChatAttachmentPreview {
     static func present(_ url: URL, from view: UIView) {
         guard let host = FilePreviewPresenter.topViewController(from: view) else { return }
         // [S148] 同快捷图片预览：overFullScreen + 42% 遮罩，能看到下层会话。

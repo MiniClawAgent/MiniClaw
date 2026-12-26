@@ -129,8 +129,11 @@ enum HeightAuthority {
                 + (row.kind == .userText ? 2 * ChatLayoutMetrics.bubblePaddingV : 0)
         case .indicators:
             return ChatLayoutMetrics.indicatorSize
-        case .attachments:
-            return ChatLayoutMetrics.queueRowHeight
+        case .attachments(let paths):
+            // [S216] 图片/视频附件与面板快捷选图同 78pt 方形；其它文件仍是旧芯片高。
+            return UserAttachmentMediaPolicy.isVisualOnly(paths)
+                ? ChatLayoutMetrics.attachmentThumbnailSize
+                : ChatLayoutMetrics.queueRowHeight
         case .audioMessage(let paths):
             let count = CGFloat(max(1, paths.count))
             return count * ChatLayoutMetrics.voiceAudioRowHeight

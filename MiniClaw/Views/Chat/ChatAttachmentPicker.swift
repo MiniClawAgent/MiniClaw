@@ -167,13 +167,13 @@ struct ChatAttachmentPanel: View {
                 if cameraAvailable {
                     Button { onSelectSource(.camera) } label: {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            RoundedRectangle(cornerRadius: ChatLayoutMetrics.attachmentThumbnailCornerRadius, style: .continuous)
                                 .fill(Color(.secondarySystemBackground))
                             Image(systemName: "camera")
                                 .font(.system(size: 22, weight: .medium))
                                 .foregroundStyle(.secondary)
                         }
-                        .frame(width: 78, height: 78)
+                        .frame(width: ChatLayoutMetrics.attachmentThumbnailSize, height: ChatLayoutMetrics.attachmentThumbnailSize)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(String(localized: "take_photo")))
@@ -257,8 +257,8 @@ private struct PhotoAssetTile: View {
                         ProgressView().controlSize(.small)
                     }
                 }
-                .frame(width: 78, height: 78)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(width: ChatLayoutMetrics.attachmentThumbnailSize, height: ChatLayoutMetrics.attachmentThumbnailSize)
+                .clipShape(RoundedRectangle(cornerRadius: ChatLayoutMetrics.attachmentThumbnailCornerRadius, style: .continuous))
 
                 // 选中态：蓝底白勾（与参考截图一致）；再点即反选。
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -277,7 +277,7 @@ private struct PhotoAssetTile: View {
     private func loadThumbnail() {
         // [S96] 旧 180px fastFormat 在 3x 屏 78pt 的格子里被放大到发糊。
         // 目标边长 ≈ 78×3×1.25，并改 highQuality 出图。
-        let edge = 78 * UIScreen.main.scale * 1.25
+        let edge = ChatLayoutMetrics.attachmentThumbnailSize * UIScreen.main.scale * 1.25
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast

@@ -50,3 +50,16 @@ enum AttachmentKind: Equatable {
         }
     }
 }
+
+extension AttachmentKind {
+    /// [S216] 用户消息里的图片/视频附件走缩略图（与附件面板快捷选图一致），其他仍是文件 chip。
+    var isVisualMedia: Bool { self == .image || self == .video }
+}
+
+enum UserAttachmentMediaPolicy {
+    static func isVisualOnly(_ paths: [String]) -> Bool {
+        !paths.isEmpty && paths.allSatisfy {
+            AttachmentKind.from(ext: ($0 as NSString).pathExtension).isVisualMedia
+        }
+    }
+}

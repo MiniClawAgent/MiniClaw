@@ -52,6 +52,8 @@ enum ChatLayoutMetrics {
     /// 输入框内附件正方形缩略图边长。
     /// [S115] 输入栏内附件缩略图与附件面板最近照片缩略图同尺寸(78pt)，圆角同为14。
     static let attachmentThumbnailSize: CGFloat = 78
+    /// [S216] 附件面板快捷选图的圆角，和用户消息里的图片/视频缩略图共用。
+    static let attachmentThumbnailCornerRadius: CGFloat = 14
     /// 排队气泡行高与间距：配件带高度由同一组常量算，绘制也读它。
     static let queueRowHeight: CGFloat = 36
     static let queueRowSpacing: CGFloat = 6

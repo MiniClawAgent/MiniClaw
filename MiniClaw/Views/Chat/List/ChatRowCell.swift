@@ -64,6 +64,8 @@ final class ChatRowCell: UICollectionViewCell {
     /// 把 48pt 固定音频行挤得上下错位；UIKit 卡片用绝对 frame，不受 safe area 影响。
     /// 播放状态仍在 VoiceAudioMessagePlayer 单例里，所以流式 reloadData / cell 复用不打断。
     private let audioControl = ChatVoiceAudioMessageControl()
+    /// [S216] 图片/视频附件缩略图（78pt，与附件面板快捷选图一致）；点击进统一 FilePreviewView。
+    private let mediaControl = ChatUserMediaAttachmentControl()
     /// 会话 host 目录；ChatListController 在 render 前注入，用来解析 attachments/<name>。
     var audioBaseDirectory: URL?
     private var renderedRow: Row?
@@ -79,6 +81,8 @@ final class ChatRowCell: UICollectionViewCell {
         audioControl.backgroundColor = .clear
         audioControl.isHidden = true
         contentView.addSubview(audioControl)
+        mediaControl.isHidden = true
+        contentView.addSubview(mediaControl)
         // [S154] 无文字宿主的行（思考/工具指示器、状态行）由 canvas 承接长按菜单；
         // 文字行被上层透明 ChatSelectionTextView 覆盖，走其 editMenuForTextIn 扩展。
         canvas.addInteraction(UIContextMenuInteraction(delegate: self))
@@ -96,6 +100,7 @@ final class ChatRowCell: UICollectionViewCell {
         selectionHost.frame = selectionFrame(in: contentView.bounds)
         attachmentHost.frame = contentView.bounds
         audioControl.frame = contentView.bounds
+        mediaControl.frame = contentView.bounds
         // 复用换高后按新 bounds 重摆一次附件视图，避免沿用旧 rect。
         attachmentPresenter.sync(host: attachmentHost, layout: renderedLayout,
                                  rect: contentView.bounds)
@@ -130,6 +135,16 @@ final class ChatRowCell: UICollectionViewCell {
             audioControl.isHidden = true
             audioControl.clear()
         }
+        // [S216] 纯图片/视频附件行：用异步加载的 78pt 缩略图控件替换 canvas 的旧文件 chip。
+        if case .attachments(let paths) = row.kind,
+           UserAttachmentMediaPolicy.isVisualOnly(paths),
+           let base = audioBaseDirectory {
+            mediaControl.configure(paths: paths, baseDirectory: base)
+            mediaControl.isHidden = false
+        } else {
+            mediaControl.isHidden = true
+            mediaControl.clear()
+        }
         setNeedsLayout()
     }
 
@@ -138,6 +153,8 @@ final class ChatRowCell: UICollectionViewCell {
         attachmentPresenter.clear()
         audioControl.isHidden = true
         audioControl.clear()
+        mediaControl.isHidden = true
+        mediaControl.clear()
     }
 
     /// 选中宿主的框与「绘制文字的起点」完全对齐（同一份常量，不另算一套）。
@@ -245,7 +262,9 @@ private final class ChatRowCanvas: UIView {
         case .userText:
             drawUserBubble(rect, style: style)
         case .attachments(let paths):
-            drawAttachments(paths, in: rect)
+            if !UserAttachmentMediaPolicy.isVisualOnly(paths) {
+                drawAttachments(paths, in: rect)
+            }
         case .audioMessage:
             break // [S180/S182] 由 cell 的 audioControl（UIKit）画可播放卡片
         case .header(let name):
@@ -844,5 +863,175 @@ private final class ChatVoiceAudioMessageCard: UIView {
         let labelY = (h - 18) / 2
         titleLabel.frame = CGRect(x: contentX, y: labelY, width: titleWidth, height: 18)
         timeLabel.frame = CGRect(x: contentX + titleWidth + gap, y: labelY, width: timeWidth, height: 18)
+    }
+}
+
+
+// MARK: - [S216] 用户消息里的图片/视频缩略图
+
+/// 行内媒体缩略图容器：最多 3 个 78pt 方形 + `+N`，整组靠右；
+/// 与 ChatAttachmentPanel.recentStrip 的 78pt/14pt/10pt 同源（常量单一口径）。
+private final class ChatUserMediaAttachmentControl: UIView {
+    private let spacing: CGFloat = 10
+    private var tiles: [ChatUserMediaThumbnailView] = []
+    private let overflowLabel = UILabel()
+    private var allPaths: [String] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        clipsToBounds = true
+        overflowLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        overflowLabel.textColor = .secondaryLabel
+        overflowLabel.textAlignment = .center
+        overflowLabel.backgroundColor = .secondarySystemFill
+        overflowLabel.layer.cornerRadius = ChatLayoutMetrics.attachmentThumbnailCornerRadius
+        overflowLabel.layer.cornerCurve = .continuous
+        overflowLabel.clipsToBounds = true
+        overflowLabel.isHidden = true
+        addSubview(overflowLabel)
+        isHidden = true
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(paths: [String], baseDirectory: URL) {
+        clear()
+        allPaths = paths
+        for path in paths.prefix(ChatLayoutMetrics.indicatorMaxVisible) {
+            let tile = ChatUserMediaThumbnailView()
+            let url = baseDirectory.appendingPathComponent(path)
+            let kind = AttachmentKind.from(ext: (path as NSString).pathExtension)
+            tile.configure(url: url, isVideo: kind == .video,
+                           accessibilityLabel: (path as NSString).lastPathComponent)
+            tile.onTap = { [weak self] in
+                guard let self else { return }
+                ChatAttachmentPreview.present(url, from: self)
+            }
+            addSubview(tile)
+            tiles.append(tile)
+        }
+        setNeedsLayout()
+    }
+
+    func clear() {
+        allPaths = []
+        for tile in tiles {
+            tile.clear()
+            tile.removeFromSuperview()
+        }
+        tiles.removeAll()
+        overflowLabel.isHidden = true
+    }
+
+    private func totalWidth(visible: Int, overflow: Bool) -> CGFloat {
+        let side = ChatLayoutMetrics.attachmentThumbnailSize
+        return CGFloat(visible) * side
+            + CGFloat(max(0, visible - 1)) * spacing
+            + (overflow ? (visible > 0 ? spacing : 0) + side : 0)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard !tiles.isEmpty else { return }
+        let side = ChatLayoutMetrics.attachmentThumbnailSize
+        var visible = min(tiles.count, allPaths.count)
+        while visible > 1 && totalWidth(visible: visible, overflow: allPaths.count > visible) > bounds.width {
+            visible -= 1
+        }
+        let hidden = max(0, allPaths.count - visible)
+        let showOverflow = hidden > 0 && totalWidth(visible: visible, overflow: true) <= bounds.width
+        let total = totalWidth(visible: visible, overflow: showOverflow)
+        var x = max(0, bounds.maxX - total)
+        let y = max(0, (bounds.height - side) / 2)
+        for (index, tile) in tiles.enumerated() {
+            tile.isHidden = index >= visible
+            if index < visible {
+                tile.frame = CGRect(x: x, y: y, width: side, height: side)
+                x += side + spacing
+            }
+        }
+        if showOverflow {
+            overflowLabel.text = "+\(hidden)"
+            overflowLabel.frame = CGRect(x: x, y: y, width: side, height: side)
+            overflowLabel.isHidden = false
+        } else {
+            overflowLabel.isHidden = true
+        }
+    }
+}
+
+private final class ChatUserMediaThumbnailView: UIControl {
+    private let imageView = UIImageView()
+    private let playIcon = UIImageView()
+    private var mediaURL: URL?
+    private var loadGeneration = 0
+    var onTap: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        layer.cornerRadius = ChatLayoutMetrics.attachmentThumbnailCornerRadius
+        layer.cornerCurve = .continuous
+        backgroundColor = .secondarySystemBackground
+        imageView.contentMode = .scaleAspectFill
+        imageView.clipsToBounds = true
+        imageView.isUserInteractionEnabled = false
+        addSubview(imageView)
+        playIcon.image = UIImage(systemName: "play.circle.fill",
+                                 withConfiguration: UIImage.SymbolConfiguration(pointSize: 44, weight: .regular))
+        playIcon.tintColor = .white.withAlphaComponent(0.9)
+        playIcon.contentMode = .center
+        playIcon.isHidden = true
+        playIcon.isUserInteractionEnabled = false
+        addSubview(playIcon)
+        addTarget(self, action: #selector(handleTap), for: .touchUpInside)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(url: URL, isVideo: Bool, accessibilityLabel: String) {
+        loadGeneration += 1
+        let generation = loadGeneration
+        mediaURL = url
+        self.accessibilityLabel = accessibilityLabel
+        imageView.backgroundColor = isVideo ? .black : .clear
+        playIcon.isHidden = !isVideo
+        if isVideo {
+            imageView.image = ChatImageLoader.cachedVideoThumbnail(url)
+            ChatImageLoader.loadVideoThumbnail(url) { [weak self] image in
+                guard let self, self.loadGeneration == generation else { return }
+                if let image { self.imageView.image = image }
+            }
+        } else {
+            imageView.image = ChatImageLoader.cached(url)
+            ChatImageLoader.load(url) { [weak self] image in
+                guard let self, self.loadGeneration == generation else { return }
+                if let image { self.imageView.image = image }
+            }
+        }
+        setNeedsLayout()
+    }
+
+    func clear() {
+        loadGeneration += 1
+        mediaURL = nil
+        imageView.image = nil
+        playIcon.isHidden = true
+        accessibilityLabel = nil
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        imageView.frame = bounds
+        playIcon.frame = bounds
+    }
+
+    override var isHighlighted: Bool {
+        didSet { alpha = isHighlighted ? 0.75 : 1 }
+    }
+
+    @objc private func handleTap() {
+        onTap?()
     }
 }
