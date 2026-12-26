@@ -256,3 +256,17 @@ enum VolatileSnapshotDelta {
         return out.joined(separator: "\n")
     }
 }
+
+/// [S209] 输出速度样本的有效性门槛。
+/// 服务端可能把一整段 reasoning/content 用 1~2 个 SSE 事件成块下发：此时首个与末个
+/// 生成事件只差几毫秒，但 output_tokens 已是整段，tokens/decodeMs 会算出 1 万+ tok/s 的
+/// 假速度（真机 S208 测试：output=52, decodeMs=4 → 14141.9 tok/s）。这种窗口测不到
+/// 真实解码耗时，不能进入消息速度快照或会话速度累计。
+enum OutputSpeedSamplePolicy {
+    static let minimumDecodeWindowMs: Double = 100
+
+    static func isUsable(decodeMs: Double, outputTokens: Int) -> Bool {
+        guard outputTokens > 0, decodeMs.isFinite, decodeMs >= minimumDecodeWindowMs else { return false }
+        return true
+    }
+}

@@ -37,6 +37,7 @@ QA/
 ├─ Tests/ReplyStatusSnapshotTests.swift # 状态快照卡：本轮 token/缓存/模型/完成时间/完整错误（S203）
 ├─ Tests/ModelTestOutputTests.swift # 模型测试 SSE：reasoning_content/thinking 也算首输出（S207）
 ├─ Tests/VolatileSnapshotDeltaTests.swift # 易变段按行 diff 只追加变化（S208）
+├─ Tests/OutputSpeedSamplePolicyTests.swift # 成块下发的超短解码窗口不算速度（S209）
 ├─ Tests/VoiceInputEntryPolicyTests.swift # 长按语音入口：折叠态才可，展开态不行（S175 新增 4 例）
 ├─ Gates/height_gate.sh             # 只允许 HeightAuthority/TextKitLayout 单一入口
 ├─ Gates/render_gate.sh             # 滚动写点/usedRect/行投影入口的门禁

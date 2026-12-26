@@ -1617,6 +1617,13 @@ final class AgentLoopEngine: ObservableObject, @unchecked Sendable {
         guard outputTokens > 0, decodeMs > 0 else {
             return OutputSpeedSample(outputTokens: outputTokens, ttftMs: ttftMs, decodeMs: decodeMs, note: "窗口或词元为 0")
         }
+        // [S209] 服务端成块下发时，首末生成事件可能只差几毫秒，52 token / 4ms 会被算成
+        // 14141 tok/s。这种窗口无法代表解码速度：decodeMs 置 nil，让 runOutputSpeedTPS
+        // 与 TokenUsageTracker 的会话速度都不采这个样本（ttft 仍保留用于日志）。
+        guard OutputSpeedSamplePolicy.isUsable(decodeMs: decodeMs, outputTokens: outputTokens) else {
+            return OutputSpeedSample(outputTokens: outputTokens, ttftMs: ttftMs, decodeMs: nil,
+                                     note: "decode窗口过短(\(Int(decodeMs.rounded()))ms)，不计速度")
+        }
         return OutputSpeedSample(outputTokens: outputTokens, ttftMs: ttftMs, decodeMs: decodeMs, note: "ok")
     }
 
