@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 @testable import MiniClaw
 
 final class MCLPairingCodecTests: XCTestCase {
@@ -129,5 +130,164 @@ final class MCLCacheStoreTests: XCTestCase {
         try store.removeAll()
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: sibling.path))
+    }
+}
+
+final class MCLProtocolTests: XCTestCase {
+    func testEnvelopeRoundTrip() throws {
+        let params: MCLJSONValue = .object([
+            "sessionId": .string("s1"),
+            "limit": .number(50),
+            "includeTools": .bool(false),
+            "afterSeq": .null,
+            "tags": .array([.string("a"), .number(2)])
+        ])
+        let request = MCLEnvelope.request(id: "req-1", method: "sessions.history", params: params)
+        let data = try JSONEncoder().encode(request)
+        XCTAssertEqual(try JSONDecoder().decode(MCLEnvelope.self, from: data), request)
+
+        let response = MCLEnvelope.response(id: "req-1", result: .object(["ok": .bool(true)]))
+        XCTAssertEqual(try JSONDecoder().decode(MCLEnvelope.self, from: JSONEncoder().encode(response)), response)
+
+        let event = MCLEnvelope.event("message.delta", seq: 12, data: .object(["delta": .string("hi")]))
+        XCTAssertEqual(try JSONDecoder().decode(MCLEnvelope.self, from: JSONEncoder().encode(event)), event)
+    }
+
+    func testUnknownFieldsAreIgnored() throws {
+        let json = #"{"v":1,"type":"req","id":"1","method":"sessions.list","params":{},"futureField":"ignored"}"#
+        let decoded = try JSONDecoder().decode(MCLEnvelope.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.method, "sessions.list")
+        XCTAssertEqual(decoded.params, .object([:]))
+    }
+
+    func testFailureCarriesStructuredError() {
+        let value = MCLEnvelope.failure(
+            id: "r", error: .init(code: "forbidden", message: "device revoked")
+        )
+        XCTAssertEqual(value.type, "res")
+        XCTAssertEqual(value.ok, false)
+        XCTAssertEqual(value.error?.code, "forbidden")
+    }
+
+    func testSequenceTrackerRejectsDuplicateAndGap() {
+        var tracker = MCLSequenceTracker()
+        XCTAssertEqual(tracker.consume(1), .accepted)
+        XCTAssertEqual(tracker.consume(1), .duplicate)
+        XCTAssertEqual(tracker.consume(3), .gap(expected: 2, received: 3))
+        XCTAssertEqual(tracker.lastSeq, 1)
+        XCTAssertEqual(tracker.consume(2), .accepted)
+        XCTAssertEqual(tracker.consume(3), .accepted)
+        tracker.reset(to: 10)
+        XCTAssertEqual(tracker.consume(11), .accepted)
+        XCTAssertEqual(tracker.consume(10), .duplicate)
+    }
+}
+
+final class MCLPairKeyAgreementTests: XCTestCase {
+    func testHostAndDeviceDeriveSamePairKey() throws {
+        let host = Curve25519.KeyAgreement.PrivateKey()
+        let device = Curve25519.KeyAgreement.PrivateKey()
+        let hostKey = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: "host-1", deviceID: "device-1", pairingID: "pair-1"
+        )
+        let deviceKey = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: device, peerPublicKey: host.publicKey,
+            hostID: "host-1", deviceID: "device-1", pairingID: "pair-1"
+        )
+        XCTAssertEqual(hostKey, deviceKey)
+        XCTAssertEqual(hostKey.count, 32)
+    }
+
+    func testPairKeyBindsPairingAndDeviceIdentity() throws {
+        let host = Curve25519.KeyAgreement.PrivateKey()
+        let device = Curve25519.KeyAgreement.PrivateKey()
+        let base = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: "h", deviceID: "d", pairingID: "p1"
+        )
+        let otherPair = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: "h", deviceID: "d", pairingID: "p2"
+        )
+        let otherDevice = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: "h", deviceID: "d2", pairingID: "p1"
+        )
+        XCTAssertNotEqual(base, otherPair)
+        XCTAssertNotEqual(base, otherDevice)
+    }
+
+    func testPublicKeyBase64RoundTrip() throws {
+        let key = Curve25519.KeyAgreement.PrivateKey().publicKey
+        let encoded = MCLPairKeyAgreement.base64(key)
+        XCTAssertEqual(MCLPairKeyAgreement.publicKey(base64: encoded)?.rawRepresentation, key.rawRepresentation)
+        XCTAssertNil(MCLPairKeyAgreement.publicKey(base64: "not-a-key"))
+    }
+}
+
+final class MCLPairingWindowTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func fixture() throws -> (Curve25519.KeyAgreement.PrivateKey,
+                                     Curve25519.KeyAgreement.PrivateKey,
+                                     MCLPairingInvitation) {
+        let host = Curve25519.KeyAgreement.PrivateKey()
+        let device = Curve25519.KeyAgreement.PrivateKey()
+        let invitation = try MCLPairingCodec.makeInvitation(
+            hostID: "host-1", hostName: "Mac",
+            hostPublicKey: MCLPairKeyAgreement.base64(host.publicKey),
+            endpoint: "wss://192.168.1.2:42800/mcl/v1/link",
+            now: now, ttl: 120
+        )
+        return (host, device, invitation)
+    }
+
+    private func request(_ invitation: MCLPairingInvitation,
+                         device: Curve25519.KeyAgreement.PrivateKey) -> MCLPairingRequest {
+        MCLPairingRequest(
+            pairingID: invitation.pairingID, deviceID: "device-1", deviceName: "iPhone",
+            devicePublicKey: MCLPairKeyAgreement.base64(device.publicKey),
+            secret: invitation.secret
+        )
+    }
+
+    func testAcceptThenMakeRecordMatchesDeviceKey() throws {
+        let (host, device, invitation) = try fixture()
+        let req = request(invitation, device: device)
+        var window = MCLPairingWindow(invitation: invitation)
+        try window.accept(req, now: now)
+        let record = try window.makePairRecord(for: req, hostPrivateKey: host, now: now)
+        XCTAssertEqual(record.pairID, invitation.pairingID)
+        XCTAssertEqual(record.transportHints.lanEndpoints, [invitation.endpoint])
+        let deviceKey = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: device, peerPublicKey: host.publicKey,
+            hostID: invitation.hostID, deviceID: "device-1", pairingID: invitation.pairingID
+        )
+        XCTAssertEqual(record.pairKey, deviceKey)
+        XCTAssertNoThrow(try record.validate())
+        XCTAssertEqual(try JSONDecoder().decode(MCLPairRecord.self, from: JSONEncoder().encode(record)), record)
+    }
+
+    func testReplayAndWrongSecretRejected() throws {
+        let (_, device, invitation) = try fixture()
+        let req = request(invitation, device: device)
+        var window = MCLPairingWindow(invitation: invitation)
+        try window.accept(req, now: now)
+        XCTAssertThrowsError(try window.accept(req, now: now)) { error in
+            XCTAssertEqual(error as? MCLPairingWindowError, .alreadyUsed)
+        }
+
+        let wrongSecret = MCLPairingRequest(pairingID: req.pairingID, deviceID: req.deviceID,
+                                            deviceName: req.deviceName, devicePublicKey: req.devicePublicKey,
+                                            secret: "wrong")
+        var fresh = MCLPairingWindow(invitation: invitation)
+        XCTAssertThrowsError(try fresh.accept(wrongSecret, now: now)) { error in
+            XCTAssertEqual(error as? MCLPairingWindowError, .wrongSecret)
+        }
+        let expiredNow = now.addingTimeInterval(121)
+        XCTAssertThrowsError(try fresh.accept(req, now: expiredNow)) { error in
+            XCTAssertEqual(error as? MCLPairingWindowError, .expired)
+        }
     }
 }
