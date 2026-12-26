@@ -269,6 +269,36 @@ struct CustomModelEditorView: View {
     }
 }
 
+/// [S207] 模型测试的 SSE 输出判定（与界面解耦，QA 可直接验证）。
+/// 关键：思考模型的首个生成内容可能在 `reasoning_content` / `thinking` 里，
+/// 不能只认 text/delta/content/output_text —— 否则 DeepSeek 1214 会误报「流结束未收到输出」。
+enum ModelTestOutputDetector {
+    private static let generatedTextKeys: Set<String> = [
+        "text", "delta", "content", "output_text",
+        "reasoning_content", "reasoning", "thinking",
+    ]
+
+    static func hasOutput(_ data: Data) -> Bool {
+        guard let json = try? JSONSerialization.jsonObject(with: data) else { return false }
+        return hasOutput(json)
+    }
+
+    static func hasOutput(_ value: Any) -> Bool {
+        if let dictionary = value as? [String: Any] {
+            for (key, child) in dictionary {
+                if generatedTextKeys.contains(key), let text = child as? String,
+                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return true
+                }
+                if hasOutput(child) { return true }
+            }
+        } else if let array = value as? [Any] {
+            return array.contains(where: hasOutput)
+        }
+        return false
+    }
+}
+
 private struct ModelLatencyTestView: View {
     let provider: LLMProvider
     let model: ModelConfig
@@ -330,10 +360,13 @@ private struct ModelLatencyTestView: View {
                     return
                 }
                 guard (200...299).contains(http.statusCode) else {
+                    AppLogger.shared.warn("[ModelTest] HTTP failed status=\(http.statusCode) model=\(model.modelId)",
+                                          category: "Settings", subsystem: "ModelTest")
                     status = .failed("HTTP \(http.statusCode)")
                     return
                 }
 
+                var firstPayloadPreview: String?
                 for try await line in bytes.lines {
                     guard !Task.isCancelled else { return }
                     let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -343,11 +376,17 @@ private struct ModelLatencyTestView: View {
                           let jsonData = payload.data(using: .utf8) else {
                         continue
                     }
+                    if firstPayloadPreview == nil { firstPayloadPreview = String(payload.prefix(400)) }
                     guard containsOutputText(jsonData) else { continue }
                     let latency = Date().timeIntervalSince(startedAt)
+                    AppLogger.shared.info(String(format: "[ModelTest] first output %.3fs model=%@",
+                                                latency, model.modelId),
+                                          category: "Settings", subsystem: "ModelTest")
                     status = .success(latency)
                     return
                 }
+                AppLogger.shared.warn("[ModelTest] stream ended without output model=\(model.modelId) first=\(firstPayloadPreview ?? "nil")",
+                                      category: "Settings", subsystem: "ModelTest")
                 status = .failed(String(localized: "stream_ended_with_no_output"))
             } catch is CancellationError {
                 if case .running = status {
@@ -464,24 +503,7 @@ private struct ModelLatencyTestView: View {
     }
 
     private func containsOutputText(_ data: Data) -> Bool {
-        guard let json = try? JSONSerialization.jsonObject(with: data) else { return false }
-        return hasOutputText(json)
-    }
-
-    private func hasOutputText(_ value: Any) -> Bool {
-        if let dictionary = value as? [String: Any] {
-            for (key, child) in dictionary {
-                if ["text", "delta", "content", "output_text"].contains(key),
-                   let text = child as? String,
-                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return true
-                }
-                if hasOutputText(child) { return true }
-            }
-        } else if let array = value as? [Any] {
-            return array.contains(where: hasOutputText)
-        }
-        return false
+        ModelTestOutputDetector.hasOutput(data)
     }
 
     private enum TestStatus {
