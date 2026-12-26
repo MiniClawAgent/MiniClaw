@@ -414,6 +414,8 @@ final class AgentRunService {
                 if terminalSaved { AgentTaskStore.shared.clear(sessionID: session.id) }
                 // 全量对账仍异步（标题/摘要等会话级字段）。
                 SessionManager.shared.persist(session)
+                // [S243] 首条用户消息只有图片/语音等附件时，首条 AI 回复完成后按回复生成标题。
+                self.generateAITitleFromFirstReplyIfNeeded(session: session, assistantMessage: assistantMessage)
                 // [2026-09-11 审计修复] 排队消息续跑：与 onInterrupted 同口径——否则
                 // headless（快捷指令/Siri 后台）跑完或回复在后台完成时，队列永久滞留。
                 AppState.shared?.drainPendingQueueIfNeeded(sessionID: sessionID)

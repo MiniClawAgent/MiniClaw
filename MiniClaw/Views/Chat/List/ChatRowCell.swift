@@ -717,7 +717,11 @@ final class VoiceAudioMessagePlayer: ObservableObject {
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 guard !Task.isCancelled, let self, self.isPlaying, let player = self.player else { return }
                 self.currentTime = player.currentTime
-                if !player.isPlaying || player.currentTime >= max(0, player.duration - 0.05) {
+                // [S243] 不能按 duration-0.05 提前收尾：此时 AVAudioPlayer 仍可能 isPlaying=true，
+                // 把 currentTime 归 0 会让它从开头继续播一遍（用户听到语音播放两次）。
+                // 只在系统真的播完（isPlaying=false）后归零，并先 stop 确保不会续播。
+                if !player.isPlaying {
+                    player.stop()
                     player.currentTime = 0
                     self.currentTime = 0
                     self.isPlaying = false

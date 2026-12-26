@@ -614,8 +614,13 @@ struct ChatView: View {
         if session.titleIsPlaceholder,
            let first = session.messages.first(where: { $0.role == .user })?.content {
             let trimmed = first.trimmingCharacters(in: .whitespacesAndNewlines)
-            let prefix = String(trimmed.prefix(8))
-            return trimmed.count > 8 ? prefix + "…" : prefix
+            if !trimmed.isEmpty {
+                let prefix = String(trimmed.prefix(8))
+                return trimmed.count > 8 ? prefix + "…" : prefix
+            }
+            // [S243] 纯语音/图片首条正文为空；占位标题（如「语音消息」）仍在 session.title，
+            // 不能再拿空 content 拼出空标题，导致会话页顶栏完全不显示文字。
+            return localizedDefault(session.title)
         }
         return localizedDefault(session.title)
     }

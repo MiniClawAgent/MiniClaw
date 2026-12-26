@@ -221,3 +221,18 @@ final class SpeechStreamChunkerTests: XCTestCase {
         XCTAssertTrue(blank.chunks.isEmpty)
     }
 }
+
+/// [S243] 纯图片/语音首条消息延迟到 AI 回复后生成标题的纯策略。
+final class AutoTitlePolicyTests: XCTestCase {
+    func testAttachmentOnlyFirstMessageNeedsReplyTitle() {
+        XCTAssertTrue(AutoTitlePolicy.needsReplyTitle(firstUserText: "  \n", attachmentCount: 1))
+        XCTAssertFalse(AutoTitlePolicy.needsReplyTitle(firstUserText: "看看这张图", attachmentCount: 1))
+        XCTAssertFalse(AutoTitlePolicy.needsReplyTitle(firstUserText: "", attachmentCount: 0))
+    }
+
+    func testReplyTitleSourcePrefersFinalPreviewThenContent() {
+        XCTAssertEqual(AutoTitlePolicy.replyTitleSource(preview: " 最终回复 ", content: "完整内容"), "最终回复")
+        XCTAssertEqual(AutoTitlePolicy.replyTitleSource(preview: "   ", content: " 完整内容 "), "完整内容")
+        XCTAssertNil(AutoTitlePolicy.replyTitleSource(preview: nil, content: " \n "))
+    }
+}

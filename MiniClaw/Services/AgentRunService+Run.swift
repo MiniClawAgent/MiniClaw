@@ -213,7 +213,30 @@ extension AgentRunService {
         let placeholder = String(derived.prefix(40))
         session.title = placeholder
         session.titleIsPlaceholder = true
+        // [S243] 仅图片/语音等附件（没有文字）：副模型无法读附件本体，先用占位标题，
+        // 等首条 AI 回复完成后再用回复正文生成标题/图标。
+        if let first = session.messages.first(where: { $0.role == .user }),
+           AutoTitlePolicy.needsReplyTitle(firstUserText: first.content, attachmentCount: first.attachments.count) {
+            AppLogger.shared.info("[Title] defer attachment-only title until first reply", category: "Session")
+            return
+        }
         generateAITitleInBackground(session: session, firstUserText: firstUserText, placeholder: placeholder)
+    }
+
+    /// [S243] 首条用户消息只有附件时，首条 AI 回复完成后以回复正文生成标题/图标/配色。
+    func generateAITitleFromFirstReplyIfNeeded(session: ChatSession, assistantMessage: ChatMessage) {
+        guard SettingsStore.shared.settings.session.autoGenerateTitle,
+              session.titleIsPlaceholder else { return }
+        let userMessages = session.messages.filter { $0.role == .user }
+        guard userMessages.count == 1, let first = userMessages.first,
+              AutoTitlePolicy.needsReplyTitle(firstUserText: first.content,
+                                              attachmentCount: first.attachments.count),
+              let reply = AutoTitlePolicy.replyTitleSource(preview: assistantMessage.previewText,
+                                                           content: assistantMessage.content) else { return }
+        let excerpt = String(reply.prefix(2000))
+        let prompt = "用户只发送了图片/语音等附件，没有文字说明。以下是 AI 对这条消息的回复，请据此生成会话标题、图标与配色：\n\n" + excerpt
+        AppLogger.shared.info("[Title] generate from first reply chars=\(excerpt.count)", category: "Session")
+        generateAITitleInBackground(session: session, firstUserText: prompt, placeholder: session.title)
     }
 
     private func generateAITitleInBackground(session: ChatSession, firstUserText: String, placeholder: String) {
@@ -289,7 +312,7 @@ extension AgentRunService {
     }
 
     private static let titleGenerationSystemPrompt = """
-    你是会话标题、图标与配色生成器。请根据用户的第一条消息，生成：
+    你是会话标题、图标与配色生成器。请根据用户的第一条消息（若用户只发送图片/语音等附件，则根据 AI 的回复），生成：
     1. 一句简短的中文会话标题（**不超过 10 个字**，提炼核心意图，不要原样照抄整句话；会话页标题栏空间有限，超长会被截断）;
     2. 一个能代表该会话主题的 SF Symbols 图标名称（仅用英文小写与点号）。请结合对话主题选取恰当的图形，并尽量让不同会话之间的图标彼此区分、风格多样——不要总是使用同一批固定图标，也不要照搬下面示例，需因地制宜。
        参考维度（仅举例，务必按主题变通）：
@@ -365,3 +388,20 @@ extension AgentRunService {
     }
 
 }
+
+/// [S243] 附件首条消息的标题策略（纯函数，QA 可测）。
+enum AutoTitlePolicy {
+    /// 用户首条消息没有文字、只有附件：副模型读不到内容，延迟到首条 AI 回复再命名。
+    static func needsReplyTitle(firstUserText: String, attachmentCount: Int) -> Bool {
+        firstUserText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachmentCount > 0
+    }
+
+    /// 优先最终轮回复（不含工具过程），再回退完整 content。
+    static func replyTitleSource(preview: String?, content: String) -> String? {
+        let p = preview?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !p.isEmpty { return p }
+        let c = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return c.isEmpty ? nil : c
+    }
+}
+
