@@ -19,6 +19,7 @@
 - `MCLProtocol.swift`：MCL wire envelope（req/res/event）+ 事件序号门（重复/缺口检测）。
 - `MCLPairKeyAgreement.swift`：X25519 ECDH + HKDF-SHA256 PairKey 派生（Host/设备对称）。
 - `MCLPairRecord.swift`：传输无关 PairRecord、PairingRequest、一次性配对窗口。
+- `MCLPairingClient.swift`：设备侧配对逻辑（用邀请构造请求；Host/设备产出同一 PairRecord）。
 - `MCLPairRecordStore.swift`：PairRecord 的 Keychain 存储（generic password，按 hostID 清）。
 - `MCL/README.md`：本文件（移除清单/维护入口）。
 

@@ -298,6 +298,17 @@ final class MCLPairingWindowTests: XCTestCase {
             XCTAssertEqual(error as? MCLPairingWindowError, .expired)
         }
     }
+
+    func testClientAndHostProduceSamePairRecord() throws {
+        let (host, device, invitation) = try fixture()
+        let client = MCLPairingClient(deviceID: "device-1", deviceName: "iPhone", privateKey: device)
+        let req = try client.makeRequest(for: invitation, now: now)
+        var window = MCLPairingWindow(invitation: invitation)
+        try window.accept(req, now: now)
+        let hostRecord = try window.makePairRecord(for: req, hostPrivateKey: host, now: now)
+        let clientRecord = try client.makePairRecord(for: invitation, now: now)
+        XCTAssertEqual(hostRecord, clientRecord)
+    }
 }
 
 @MainActor
