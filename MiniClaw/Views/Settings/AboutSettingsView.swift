@@ -158,7 +158,7 @@ struct DeveloperOptionsView: View {
                 NavigationLink {
                     DeveloperCompletedPlanView()
                 } label: {
-                    Label(String(localized: "developer_completed_plan_title"), systemImage: "checklist")
+                    Text(String(localized: "developer_completed_plan_title"))
                 }
             } footer: {
                 Text(String(localized: "developer_completed_plan_desc"))
