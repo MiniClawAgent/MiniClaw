@@ -80,7 +80,7 @@ final class ChatLiveSheetModel: ObservableObject {
             for row in rows {
                 guard case .indicators(let list) = row.kind else { continue }
                 if let found = list.first(where: { $0.id == id }),
-                   case .thinking(_, _, let text, _, _) = found {
+                   case .thinking(_, _, let text, _, _, _) = found {
                     let next = IndicatorContent.thinking(id: id, text: text)
                     if next != content { content = next }
                     return

@@ -42,10 +42,11 @@ struct IndicatorBadge: Equatable {
 enum IndicatorPresentation {
     static func badge(for indicator: Indicator, groupTools: [ToolDetail] = []) -> IndicatorBadge {
         switch indicator {
-        case .thinking(_, let id, let text, let startedAt, let endedAt):
+        case .thinking(_, let id, let text, let startedAt, let endedAt, let isRunning):
             return IndicatorBadge(symbol: "wand.and.stars",
                                   label: String(localized: "deep_thinking"),
-                                  tone: .success,
+                                  // [S219] 正在思考 → 与工具 running 同款蓝色外框；思考完成才绿色。
+                                  tone: isRunning ? .running : .success,
                                   layout: .capsule(durationText: ThinkingDurationFormatter.text(
                                       startedAt: startedAt, endedAt: endedAt)),
                                   content: .thinking(id: id, text: text),
