@@ -1313,16 +1313,20 @@ enum HeaderZoomTarget: Hashable { case soul, model, settings }
 enum HeaderZoomTiming {
     static let durationScaleKey = "dev.headerZoomDurationScale"
     static let defaultScale: Double = 1.0
-    static let presets: [Double] = [1.0, 1.5, 2.0, 3.0]
+    /// [S224] 唐唐指定档位：0.5x 更快，1.0x 基准，1.5x/1.75x 更慢。
+    static let presets: [Double] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75]
 
     static func label(for scale: Double) -> String {
-        String(format: "%.1fx", scale)
+        let text = String(format: "%g", scale)
+        return (text.contains(".") ? text : text + ".0") + "x"
     }
 
     static var currentScale: Double {
         let value = UserDefaults.standard.double(forKey: durationScaleKey)
-        guard value.isFinite, value > 0 else { return defaultScale }
-        return min(max(value, 0.5), 5.0)
+        // [S224] 旧实验版存过 2.0/3.0 等现已不在预设里的值 → 回基准 1.0；
+        // 避免 Picker 选不中、动画继续跑一个用户设置页看不到的倍率。
+        guard value.isFinite, presets.contains(value) else { return defaultScale }
+        return value
     }
 
     static func duration(isPresenting: Bool, scale: Double = currentScale) -> TimeInterval {

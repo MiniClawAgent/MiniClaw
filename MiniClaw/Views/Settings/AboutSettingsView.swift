@@ -190,6 +190,11 @@ struct DeveloperOptionsView: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    .onAppear {
+                        if !HeaderZoomTiming.presets.contains(headerZoomDurationScale) {
+                            headerZoomDurationScale = HeaderZoomTiming.defaultScale
+                        }
+                    }
                     Text(String(localized: "developer_header_zoom_speed_desc"))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
