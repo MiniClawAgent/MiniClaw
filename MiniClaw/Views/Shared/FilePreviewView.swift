@@ -57,6 +57,9 @@ struct FilePreviewView: View {
     @State private var showShare = false
     @State private var dragOffset: CGFloat = 0
     @State private var isImageZoomed = false
+    /// [S218] 图片只解码一次。原先把 `UIImage(contentsOfFile:)` 写在 computed imageViewer 里，
+    /// 下拉时 dragOffset 每帧变化 → body 重算 → 每一帧把 5.5MB HEIC 重新读盘解码，所以特别卡。
+    private let previewImage: UIImage?
 
     /// 本地文件 **同步预读**（读取上限 2MB，毫秒级）：
     /// 打开预览即见内容，无「加载中」转圈——本地小文件预览不该有任何加载态。
@@ -73,6 +76,7 @@ struct FilePreviewView: View {
             date = attrs[.modificationDate] as? Date
         }
         let rawType = MediaType.classify(url: fileURL.absoluteString) ?? .file
+        previewImage = rawType == .image ? UIImage(contentsOfFile: fileURL.path) : nil
         switch rawType {
         case .code, .html, .file:
             // 文本候选（白名单文本 + 未知扩展名内容探测）：读前 2MB 尝试 UTF-8 解码；
@@ -193,7 +197,7 @@ struct FilePreviewView: View {
     /// [S147] 两侧留 16pt（全局 horizontalInset 口径），不再贴屏幕边。
     private var imageViewer: some View {
         Group {
-            if let image = UIImage(contentsOfFile: fileURL.path) {
+            if let image = previewImage {
                 PreviewZoomableImageView(image: image,
                                         horizontalInset: ChatLayoutMetrics.horizontalInset,
                                         onZoomChange: { zoomed in
