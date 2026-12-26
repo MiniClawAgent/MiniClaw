@@ -4,9 +4,17 @@ import XCTest
 /// S223：缩放转场的时长倍率（1.0x 基准，越大越慢）。
 final class HeaderZoomTimingTests: XCTestCase {
     func testBaselineDurations() {
-        XCTAssertEqual(HeaderZoomTiming.defaultScale, 1.0)
+        let key = HeaderZoomTiming.durationScaleKey
+        let old = UserDefaults.standard.object(forKey: key)
+        UserDefaults.standard.removeObject(forKey: key)
+        defer {
+            if let old { UserDefaults.standard.set(old, forKey: key) }
+        }
+        XCTAssertEqual(HeaderZoomTiming.defaultScale, 1.25)
         XCTAssertEqual(HeaderZoomTiming.duration(isPresenting: true, scale: 1.0), 0.48, accuracy: 0.0001)
         XCTAssertEqual(HeaderZoomTiming.duration(isPresenting: false, scale: 1.0), 0.38, accuracy: 0.0001)
+        XCTAssertEqual(HeaderZoomTiming.duration(isPresenting: true), 0.60, accuracy: 0.0001)
+        XCTAssertEqual(HeaderZoomTiming.duration(isPresenting: false), 0.475, accuracy: 0.0001)
         XCTAssertEqual(HeaderZoomTiming.presets, [0.5, 0.75, 1.0, 1.25, 1.5, 1.75])
         XCTAssertEqual(HeaderZoomTiming.label(for: 0.5), "0.5x")
         XCTAssertEqual(HeaderZoomTiming.label(for: 0.75), "0.75x")

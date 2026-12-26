@@ -1312,7 +1312,8 @@ enum HeaderZoomTarget: Hashable { case soul, model, settings }
 /// 只作用于缩放转场的 duration；不改源 frame / spring 阻尼 / fullScreenCover 旧路径。
 enum HeaderZoomTiming {
     static let durationScaleKey = "dev.headerZoomDurationScale"
-    static let defaultScale: Double = 1.0
+    /// [S225] 唐唐测完定稿：默认 1.25x（1.0x 仍是原始时长基准）。
+    static let defaultScale: Double = 1.25
     /// [S224] 唐唐指定档位：0.5x 更快，1.0x 基准，1.5x/1.75x 更慢。
     static let presets: [Double] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75]
 
