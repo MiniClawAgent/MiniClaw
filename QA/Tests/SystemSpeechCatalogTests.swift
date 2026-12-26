@@ -25,6 +25,18 @@ final class SystemSpeechCatalogTests: XCTestCase {
         XCTAssertEqual(badges.map(\.level), [.both, .both])
     }
 
+    func testSystemVoiceSelectionsResolveToSystemSpeechForBothSlots() {
+        let voiceKey = "\(SystemSpeechCatalog.providerId.uuidString)/\(SystemSpeechCatalog.voiceModelId)"
+        let oldASRKey = "\(SystemSpeechCatalog.providerId.uuidString)/\(SystemSpeechCatalog.legacyASRModelId)"
+        let oldTTSKey = "\(SystemSpeechCatalog.providerId.uuidString)/\(SystemSpeechCatalog.legacyTTSModelId)"
+        XCTAssertTrue(SpeechModelRouting.usesSystemSpeech(SystemSpeechCatalog.voiceSelection))
+        XCTAssertTrue(SpeechModelRouting.usesSystemSpeech(.model(compositeKey: voiceKey)))
+        XCTAssertTrue(SpeechModelRouting.usesSystemSpeech(.model(compositeKey: oldASRKey)))
+        XCTAssertTrue(SpeechModelRouting.usesSystemSpeech(.model(compositeKey: oldTTSKey)))
+        XCTAssertTrue(SpeechModelRouting.usesSystemSpeech(.none))
+        XCTAssertFalse(SpeechModelRouting.usesSystemSpeech(.model(compositeKey: "provider/deepseek-v4.1-flash-1214")))
+    }
+
     func testSystemVoiceResolvesVoiceAndLegacyCompositeKeysWithoutPersistedProvider() {
         let voiceKey = "\(SystemSpeechCatalog.providerId.uuidString)/\(SystemSpeechCatalog.voiceModelId)"
         let oldASRKey = "\(SystemSpeechCatalog.providerId.uuidString)/\(SystemSpeechCatalog.legacyASRModelId)"

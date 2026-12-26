@@ -603,6 +603,14 @@ struct SpeechModelEndpoint: Sendable {
     }
 }
 
+extension SpeechModelRouting {
+    /// [S237] 语音槽映射的唯一判定：未指定或系统虚拟模型（含 S193 旧 key）→ 系统 Apple；
+    /// 其余选择才进入 API endpoint 解析。
+    nonisolated static func usesSystemSpeech(_ selection: ModelSelection) -> Bool {
+        selection.isNone || SystemSpeechCatalog.isSystemSelection(selection)
+    }
+}
+
 @MainActor
 enum SpeechModelRouting {
     /// 语音识别/输出槽为 .none 时返回 nil → 调用方走系统 Apple Speech / AVSpeechSynthesizer。
@@ -614,9 +622,9 @@ enum SpeechModelRouting {
         case .speechOutput: selection = session.speechOutputModel
         default: return nil
         }
-        // [S193] .none 或显式选中的系统虚拟模型（system-asr / system-tts）都走系统 Apple；
+        // [S193/S237] .none 或显式选中的系统虚拟模型（system-voice / 旧 system-asr/tts）都走系统 Apple；
         // 不要把它送进 resolveModelRoutingPlan（虚拟 provider 不在 providers 数组里，会误回落主模型）。
-        guard !selection.isNone, !SystemSpeechCatalog.isSystemSelection(selection) else { return nil }
+        guard !usesSystemSpeech(selection) else { return nil }
         guard let appState = AppState.shared,
               let plan = appState.resolveModelRoutingPlan(for: purpose),
               let route = plan.endpoints.first,
@@ -834,6 +842,12 @@ final class SpeechOutputService {
                 throw error
             }
         } else {
+            // [S237] 系统语音路径：ASR 录音后 audio session 可能是 record/inactive，播前切到 playback
+            // 并激活；否则 AVSpeechSynthesizer 在部分情况下会无声。API 路径同样已设置 playback。
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try? session.setActive(true)
+            synthesizer.usesApplicationAudioSession = true
             let utterance = AVSpeechUtterance(string: text)
             if let language { utterance.voice = AVSpeechSynthesisVoice(language: language) }
             utterance.rate = max(0.0, min(1.0, rate))
