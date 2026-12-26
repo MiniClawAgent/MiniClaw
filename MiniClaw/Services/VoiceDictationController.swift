@@ -1033,11 +1033,39 @@ enum SpeechOutputOptions {
         min(delayRange.upperBound, max(delayRange.lowerBound, value))
     }
 
-    static func systemVoices() -> [SpeechSystemVoiceOption] {
-        AVSpeechSynthesisVoice.speechVoices()
+    static func systemVoices(languagePreference: String = "auto",
+                             filterByLanguage: Bool = false) -> [SpeechSystemVoiceOption] {
+        let all = AVSpeechSynthesisVoice.speechVoices()
             .map { SpeechSystemVoiceOption(id: $0.identifier,
-                                            title: "\($0.name) · \($0.language)") }
+                                            title: "\($0.name) · \($0.language)",
+                                            language: $0.language) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        guard filterByLanguage else { return all }
+        return filterSystemVoices(all, languagePreference: languagePreference)
+    }
+
+    /// [S240] 音色语言过滤：按基础语言码匹配（zh-CN/zh-TW 都属中文，en-US/en-GB 都属英文）。
+    /// auto/空 = 跟随系统首选语言；显式 zh-CN/en-US 时按其基础语言过滤。
+    static func systemVoiceLanguageBase(_ preference: String) -> String {
+        let trimmed = preference.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effective: String
+        if trimmed.isEmpty || trimmed == "auto" {
+            effective = Locale.preferredLanguages.first ?? Locale.current.identifier
+        } else {
+            effective = trimmed
+        }
+        let normalized = effective.replacingOccurrences(of: "_", with: "-")
+        return normalized.split(separator: "-").first.map { String($0).lowercased() } ?? ""
+    }
+
+    static func filterSystemVoices(_ voices: [SpeechSystemVoiceOption],
+                                   languagePreference: String) -> [SpeechSystemVoiceOption] {
+        let base = systemVoiceLanguageBase(languagePreference)
+        guard !base.isEmpty else { return voices }
+        return voices.filter {
+            $0.language.replacingOccurrences(of: "_", with: "-")
+                .split(separator: "-").first.map { String($0).lowercased() } == base
+        }
     }
 
     /// [S238] DeepSeek pcm 24kHz/16bit/mono 与 OpenAI pcm 24kHz PCM16 mono 都是无头裸流；
@@ -1078,6 +1106,7 @@ enum SpeechOutputOptions {
 struct SpeechSystemVoiceOption: Identifiable, Equatable {
     let id: String
     let title: String
+    let language: String
 }
 
 

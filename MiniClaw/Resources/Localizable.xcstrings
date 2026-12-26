@@ -65899,6 +65899,35 @@
         }
       }
     },
+    "speech_output_filter_system_voices_by_language" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show current-language voices only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅显示当前语言的音色"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在の言語の音色のみ表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 언어의 음색만 표시"
+          }
+        }
+      }
+    },
     "speech_output_voice" : {
       "extractionState" : "manual",
       "localizations" : {

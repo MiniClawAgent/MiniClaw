@@ -243,7 +243,11 @@ struct SpeechOutputView: View {
                 Button(String(localized: "done")) { dismiss() }
             }
         }
-        .onAppear { loadSpeechOptions() }
+        .onAppear {
+            loadSpeechOptions()
+            DispatchQueue.main.async { reconcileSystemVoiceSelection() }
+        }
+        .onChange(of: systemLanguage) { _ in reconcileSystemVoiceSelection() }
         .onDisappear { saveSpeechOptions() }
     }
 
@@ -356,6 +360,9 @@ struct SpeechOutputView: View {
 
     @ViewBuilder
     private var systemOptions: some View {
+        // [S240] 系统音色过滤：默认开启，只显示当前语言的音色（可关闭显示全部）。
+        Toggle(String(localized: "speech_output_filter_system_voices_by_language"),
+               isOn: systemVoiceLanguageFilterBinding)
         // [S238] AVSpeechUtterance 全套可调项：音色/语言/语速/音高/音量/前后停顿。
         Picker(String(localized: "speech_output_voice"), selection: systemVoiceBinding) {
             Text(String(localized: "speech_output_default_voice")).tag("")
@@ -444,9 +451,25 @@ struct SpeechOutputView: View {
         return String(localized: "speech_output_system_footer")
     }
 
+    private var systemVoiceLanguageFilterBinding: Binding<Bool> {
+        Binding(
+            get: { settingsStore.settings.speech.filtersSystemVoicesByLanguage },
+            set: { enabled in
+                settingsStore.update(domain: .speech, summary: String(localized: "speech_output_options_changed")) {
+                    (speech: inout SpeechSettings) in
+                    speech.filterSystemVoicesByLanguage = enabled
+                }
+                if enabled { reconcileSystemVoiceSelection() }
+            }
+        )
+    }
+
     private var systemVoiceBinding: Binding<String> {
         Binding(
-            get: { settingsStore.settings.speech.voiceIdentifier },
+            get: {
+                let current = settingsStore.settings.speech.voiceIdentifier
+                return systemVoiceChoices.contains(where: { $0.id == current }) ? current : ""
+            },
             set: { voice in
                 settingsStore.update(domain: .speech, summary: String(localized: "speech_output_options_changed")) {
                     (speech: inout SpeechSettings) in
@@ -457,12 +480,28 @@ struct SpeechOutputView: View {
     }
 
     private var systemVoiceChoices: [SpeechSystemVoiceOption] {
-        var voices = SpeechOutputOptions.systemVoices()
-        let current = settingsStore.settings.speech.voiceIdentifier
-        if !current.isEmpty, !voices.contains(where: { $0.id == current }) {
-            voices.append(SpeechSystemVoiceOption(id: current, title: current))
+        let filterOn = settingsStore.settings.speech.filtersSystemVoicesByLanguage
+        var voices = SpeechOutputOptions.systemVoices(languagePreference: systemLanguage,
+                                                       filterByLanguage: filterOn)
+        if !filterOn {
+            let current = settingsStore.settings.speech.voiceIdentifier
+            if !current.isEmpty, !voices.contains(where: { $0.id == current }) {
+                voices.append(SpeechSystemVoiceOption(id: current, title: current, language: ""))
+            }
         }
         return voices
+    }
+
+    /// [S240] 过滤开启时，已选音色若不属于当前语言，回到「默认音色」避免保留越界选项。
+    private func reconcileSystemVoiceSelection() {
+        let speech = settingsStore.settings.speech
+        guard speech.filtersSystemVoicesByLanguage, !speech.voiceIdentifier.isEmpty else { return }
+        if !systemVoiceChoices.contains(where: { $0.id == speech.voiceIdentifier }) {
+            settingsStore.update(domain: .speech, summary: String(localized: "speech_output_options_changed")) {
+                (speech: inout SpeechSettings) in
+                speech.voiceIdentifier = ""
+            }
+        }
     }
 
     private func ttsFormatBinding(_ endpoint: SpeechModelEndpoint) -> Binding<String> {

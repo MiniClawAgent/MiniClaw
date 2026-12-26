@@ -25,6 +25,9 @@ struct SpeechSettings: Codable, Equatable {
     var ttsFilterMarkdown: Bool? = nil
     var ttsInstructions: String? = nil
     var ttsFormat: String? = nil
+    /// [S240] 系统音色列表默认只显示当前语言的音色（nil = true，旧 JSON 兼容）。
+    var filterSystemVoicesByLanguage: Bool? = nil
+    var filtersSystemVoicesByLanguage: Bool { filterSystemVoicesByLanguage ?? true }
     /// [S238] 系统 TTS（AVSpeechUtterance）可调项：音高 0.5–2.0、音量 0–1、前/后停顿 0–2s。
     var speechPitch: Double? = nil
     var speechVolume: Double? = nil

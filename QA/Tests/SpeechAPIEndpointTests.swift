@@ -47,6 +47,28 @@ final class SpeechOutputOptionsTests: XCTestCase {
         XCTAssertEqual(SpeechOutputOptions.appleSpeechRate(9.0), 0.75, accuracy: 0.0001)
     }
 
+    func testSystemVoiceLanguageFilterUsesBaseLanguageCode() {
+        let voices = [
+            SpeechSystemVoiceOption(id: "zh-cn", title: "zh-CN", language: "zh-CN"),
+            SpeechSystemVoiceOption(id: "zh-tw", title: "zh-TW", language: "zh-TW"),
+            SpeechSystemVoiceOption(id: "en-us", title: "en-US", language: "en-US"),
+            SpeechSystemVoiceOption(id: "ja-jp", title: "ja-JP", language: "ja-JP"),
+        ]
+        XCTAssertEqual(SpeechOutputOptions.filterSystemVoices(voices, languagePreference: "zh-CN").map(\.id),
+                       ["zh-cn", "zh-tw"])
+        XCTAssertEqual(SpeechOutputOptions.filterSystemVoices(voices, languagePreference: "en-US").map(\.id),
+                       ["en-us"])
+        XCTAssertEqual(SpeechOutputOptions.systemVoiceLanguageBase("zh-Hans-CN"), "zh")
+        XCTAssertEqual(SpeechOutputOptions.systemVoiceLanguageBase("en_GB"), "en")
+    }
+
+    func testSystemVoiceLanguageFilterDefaultsOn() {
+        XCTAssertTrue(SpeechSettings().filtersSystemVoicesByLanguage)
+        var settings = SpeechSettings()
+        settings.filterSystemVoicesByLanguage = false
+        XCTAssertFalse(settings.filtersSystemVoicesByLanguage)
+    }
+
     func testSystemPitchVolumeDelayClampAndWAVWrapper() {
         XCTAssertEqual(SpeechOutputOptions.normalizedPitch(0.1), 0.5)
         XCTAssertEqual(SpeechOutputOptions.normalizedPitch(9), 2.0)
