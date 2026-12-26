@@ -245,12 +245,12 @@ struct ChatView: View {
             ToolbarItem(placement: .principal) { header }
             ToolbarItem(placement: .navigationBarTrailing) { sessionMenu }
         }
-        .sheet(isPresented: $showTokenUsage) { SessionTokenUsageView(session: session) }
-        .sheet(isPresented: $showSpeechOutput) {
+        .sheet(isPresented: $showTokenUsage, onDismiss: { dismissKeyboardAfterSheet() }) { SessionTokenUsageView(session: session) }
+        .sheet(isPresented: $showSpeechOutput, onDismiss: { dismissKeyboardAfterSheet() }) {
             NavigationStack { SpeechOutputView() }
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showFileManager) { SessionFileManagerView(sessionID: session.id) }
+        .sheet(isPresented: $showFileManager, onDismiss: { dismissKeyboardAfterSheet() }) { SessionFileManagerView(sessionID: session.id) }
         // [S143] 添加密钥横幅 → 与设置页同一套 ProviderSettingsView（不另造选择界面）。
         .sheet(isPresented: $showProviderSettings) {
             NavigationStack {
@@ -260,7 +260,7 @@ struct ChatView: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showBrowser, onDismiss: { browserStartURL = nil }) {
+        .sheet(isPresented: $showBrowser, onDismiss: { browserStartURL = nil; dismissKeyboardAfterSheet() }) {
             BrowserView(startURL: browserStartURL).presentationDetents([.large])
         }
         // [S122] 子代理详情：底部 sheet，内容复用主会话同一套新列表渲染。
@@ -370,6 +370,7 @@ struct ChatView: View {
             guard let url = note.object as? URL else { return }
             let scheme = url.scheme?.lowercased() ?? ""
             if scheme == "http" || scheme == "https" {
+                dismissKeyboard()
                 browserStartURL = url
                 showBrowser = true
                 return
@@ -586,11 +587,22 @@ struct ChatView: View {
 
     /// 收键盘的唯一入口：点外面、下滑输入栏、发送后都走它，不等隐藏通知、不加延迟。
     private func dismissKeyboard() {
-        guard isInputFocused || showAttachmentPanel else { return }
-        withAnimation(.easeOut(duration: keyboardAnimationDuration)) {
-            showAttachmentPanel = false
-            isInputFocused = false
+        if isInputFocused || showAttachmentPanel {
+            withAnimation(.easeOut(duration: keyboardAnimationDuration)) {
+                showAttachmentPanel = false
+                isInputFocused = false
+            }
         }
+        // [S242] 只改 FocusState 有时不立即让 UIKit 输入控件 resign（sheet 返回后键盘仍挂着）；
+        // 统一补一次 resignFirstResponder，确保键盘真的收起。
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    /// [S242] 菜单页面关闭后兜底：若返回时键盘/焦点状态不一致，再清一次，不留悬空键盘。
+    private func dismissKeyboardAfterSheet() {
+        showAttachmentPanel = false
+        isInputFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     /// [S151] 占位标题显示首条用户消息前 8 字（超出才补单字符省略号）；
@@ -682,21 +694,21 @@ struct ChatView: View {
                 }
                 Divider()
             }
-            Button { showTokenUsage = true } label: {
+            Button { dismissKeyboard(); showTokenUsage = true } label: {
                 Label(String(localized: "context_usage"), systemImage: "gauge.with.needle")
             }
-            // [S235] 语音输出（TTS）试听/选项页：输入文字合成并播放，可选输出模型/语言/语速。
-            Button { showSpeechOutput = true } label: {
+            // [S235] 语音输出（TTS）设置页。
+            Button { dismissKeyboard(); showSpeechOutput = true } label: {
                 Label(String(localized: "voice_output"), systemImage: "speaker.wave.2")
             }
             Divider()
             // [S150] 恢复会话文件管理器入口：复用 UnifiedFileBrowser（不另造浏览/预览器）。
-            Button { showFileManager = true } label: {
+            Button { dismissKeyboard(); showFileManager = true } label: {
                 Label(String(localized: "file_management_for_the_current_session"), systemImage: "folder")
             }
             // [S90] 终端入口隐藏：不再让用户手动进终端自己输入执行内容。
             // AI 的 shell_execute 工具和终端查看页代码保留，仅去掉这个菜单入口。
-            Button { showBrowser = true } label: {
+            Button { dismissKeyboard(); showBrowser = true } label: {
                 Label(String(localized: "browser"), systemImage: "safari")
             }
             // [S156] 渲染诊断只保留「设置 → 关于 → 开发者选项 → 渲染诊断」入口，
