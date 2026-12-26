@@ -20,23 +20,39 @@ enum ChatGlass {
     }
 }
 
-/// [S210] 会话页顶部渐变：以会话图标色为基调，从顶栏向下淡出，像系统信息 App 的
-/// scroll-edge 渐变。iOS 16–25 一样可用（纯 SwiftUI，无 iOS 26 API）。
+/// [S211] 会话页顶部 scroll-edge：材质高斯模糊 + 会话图标色渐隐，整体向下淡到完全透明。
+/// 放在列表**上层**、导航栏按钮/标题下层，才能真的把滚到顶部的消息内容模糊掉；
+/// `.allowsHitTesting(false)` 不拦滚动和点击。iOS 16+ 的 ultraThinMaterial 均可用。
 struct ChatHeaderBackdrop: View {
     let tint: Color
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        LinearGradient(
-            stops: [
-                .init(color: tint.opacity(colorScheme == .dark ? 0.20 : 0.18), location: 0),
-                .init(color: tint.opacity(colorScheme == .dark ? 0.08 : 0.06), location: 0.48),
-                .init(color: .clear, location: 1),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            LinearGradient(
+                stops: [
+                    .init(color: tint.opacity(colorScheme == .dark ? 0.20 : 0.18), location: 0),
+                    .init(color: tint.opacity(colorScheme == .dark ? 0.08 : 0.06), location: 0.48),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .frame(height: 165)
+        .mask(
+            LinearGradient(
+                stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black.opacity(0.92), location: 0.32),
+                    .init(color: .black.opacity(0.42), location: 0.70),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
         )
-        .frame(height: 180)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea(edges: .top)
         .allowsHitTesting(false)

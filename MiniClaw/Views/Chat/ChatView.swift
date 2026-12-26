@@ -88,8 +88,6 @@ struct ChatView: View {
         ZStack {
             // 背景层铺满全屏（含顶栏与底部安全区），列表穿透、控制器与 cell 均透明。
             ThemeBackground(slot: .chat)
-            // [S210] 顶栏比系统默认多一层以会话色为基调的渐隐，模仿信息 App 的 scroll-edge。
-            ChatHeaderBackdrop(tint: headerTintColor)
             ChatListRepresentable(session: session, revision: revision,
                                   bandHeight: bandHeight, viewport: viewport,
                                   experimentalInput: usesAttachmentPanelInput,
@@ -107,6 +105,8 @@ struct ChatView: View {
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
                 // 会话切换必须重建控制器（其 session 是不可变的），否则标题切了列表还是旧会话。
                 .id(session.id)
+            // [S211] 放在列表上层：顶部滚动内容先被高斯模糊+会话色，再向下淡到完全透明。
+            ChatHeaderBackdrop(tint: headerTintColor)
         }
         .overlay(alignment: .bottom) {
             // 输入栏外层不加任何背景：底部安全区由列表与背景层穿透。
@@ -220,6 +220,8 @@ struct ChatView: View {
         .modifier(IgnoreKeyboardSafeAreaForAttachmentPanel(enabled: usesAttachmentPanelInput))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        // [S211] 系统导航栏在滚动后会叠材质并留一条分界线；改用自己在上层做的模糊淡出。
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) { header }
             ToolbarItem(placement: .navigationBarTrailing) { sessionMenu }
@@ -562,26 +564,30 @@ struct ChatView: View {
         return AppState.shared?.currentModelDisplayName ?? ""
     }
 
-    /// [S210] 顶栏主题色：优先会话图标色，否则系统 accent；只用于顶部渐隐。
+    /// [S211] 顶栏渐隐的会话色：优先会话图标色，否则系统 accent。
     private var headerTintColor: Color {
         session.iconColor
             .flatMap { sanitizeSessionIconColor($0) }
             .flatMap { Color(hex: $0) } ?? .accentColor
     }
 
-    /// [S210] 标题栏：两个独立玻璃胶囊各包会话标题/模型（点击语义保持原样）。
+    /// [S211] 标题栏：标题/模型**上下排列**成两个独立玻璃胶囊（信息 App 的中轴结构）。
+    /// 紧凑字号+内边距，整块仍放进 inline 导航栏 44pt；点按语义保持原样。
     /// iOS26 经 ChatGlass → 官方 glassEffect；iOS16–25 走 ultraThinMaterial 兼容。
     private var header: some View {
-        HStack(spacing: 5) {
+        VStack(spacing: 2) {
             headerPill(title: headerTitle,
-                       font: .system(size: 14, weight: .semibold)) { showSoulSettings = true }
+                       font: .system(size: 13, weight: .semibold),
+                       horizontalPadding: 10, verticalPadding: 4) { showSoulSettings = true }
             headerPill(title: headerModelName,
-                       font: .system(size: 11, weight: .medium)) { showModelManagement = true }
+                       font: .system(size: 10, weight: .medium),
+                       horizontalPadding: 8, verticalPadding: 2.5) { showModelManagement = true }
         }
         .transaction { $0.animation = nil }
     }
 
     private func headerPill(title: String, font: Font,
+                            horizontalPadding: CGFloat, verticalPadding: CGFloat,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             ChatGlass.apply(
@@ -591,13 +597,13 @@ struct ChatView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 7, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, verticalPadding)
                 .contentShape(Capsule()),
-                cornerRadius: 15)
+                cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)

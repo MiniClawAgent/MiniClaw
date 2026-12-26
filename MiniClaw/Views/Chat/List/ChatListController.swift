@@ -101,6 +101,11 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
             }
             host = current.parent
         }
+        // [S211] iOS26 自动 scroll edge effect 会是硬切/有分界线（截图实证），
+        // 这里隐藏它；顶部改用 ChatView 上层自定义的材质模糊→透明淡出（iOS16+ 同款）。
+        if #available(iOS 26.0, *) {
+            collectionView.topEdgeEffect.isHidden = true
+        }
     }
 
     override func viewDidLayoutSubviews() {
