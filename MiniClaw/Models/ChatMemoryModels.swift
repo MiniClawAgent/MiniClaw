@@ -14,6 +14,16 @@ struct SpeechSettings: Codable, Equatable {
     var voiceIdentifier: String = ""
     var speechRate: Double = 1.0
     var preferredLanguage: String = "auto"
+    /// [S236] AI 回复完成时自动用当前语音输出模型朗读正文；Optional 兼容旧 settings.json。
+    var autoReadReplies: Bool? = nil
+    var autoReadRepliesEnabled: Bool { autoReadReplies ?? false }
+    /// [S236] API 语音输出选项（均 Optional 兼容旧 JSON；nil = 默认值）。
+    /// ttsVoiceID = OpenAI voice 或 DeepSeek voice_id；ttsSpeed 仅 OpenAI speed（0.25–4.0）；
+    /// ttsFilterMarkdown 仅 DeepSeek filter_markdown（默认 true）；ttsInstructions 仅支持指令的 OpenAI TTS 模型。
+    var ttsVoiceID: String? = nil
+    var ttsSpeed: Double? = nil
+    var ttsFilterMarkdown: Bool? = nil
+    var ttsInstructions: String? = nil
 }
 
 /// 记忆设置（memory）

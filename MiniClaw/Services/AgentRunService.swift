@@ -1,6 +1,11 @@
 import Foundation
 import SwiftUI
 
+extension Notification.Name {
+    /// [S236] 主会话正常完成一条 AI 回复。object = session id；userInfo["messageID"] = assistant message id。
+    static let chatReplyCompleted = Notification.Name("MiniClawChatReplyCompleted")
+}
+
 /// Agent 运行服务层（2026-08-07 批次2：引擎管线服务化）。
 ///
 /// 目标：让「消费深链/快捷指令任务 → 启动引擎」不依赖 ChatView（UI）也能执行——
@@ -392,6 +397,12 @@ final class AgentRunService {
                 assistantMessage.setPhase(.finished)
                 AppLogger.shared.info(String(format: String(localized: "agent_persist_oncomplete"), assistantMessage.content.count, assistantMessage.toolCalls.count, assistantMessage.reasoningSegments.count, String(format: "%.1f", assistantMessage.taskElapsedSeconds ?? -1)), category: "Agent", subsystem: "Persist")
                 AppState.shared?.chatRuntimes[sessionID] = nil
+                // [S236] 正常完成事件：ChatView 在收到后按语音输出开关自动朗读这条回复。
+                NotificationCenter.default.post(
+                    name: .chatReplyCompleted,
+                    object: session.id,
+                    userInfo: ["messageID": assistantMessage.id]
+                )
                 // P1-4 升级：整轮 Agent 跑完（成功）后才回跳 x-success，并把回复文本交给等待中的快捷指令。
                 if let cb = deepLinkCallback { AppState.shared?.fireDeepLinkSuccess(cb.xSuccess, replyText: assistantMessage.content) }
                 // [2026-11-21] 先同步落「终态最小集」，成功后才清检查点：否则进程在

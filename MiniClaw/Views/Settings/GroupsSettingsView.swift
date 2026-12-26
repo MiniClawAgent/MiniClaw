@@ -163,56 +163,25 @@ private struct SpeechOutputModelChoice: Identifiable {
     var id: ModelSelection { selection }
 }
 
+/// [S236] 语音输出页：顶部总开关控制 AI 回复完成后自动 TTS 播报；
+/// 下方选项按实际 API 协议展示——DeepSeek 用 voice_id/filter_markdown，
+/// OpenAI 兼容用 voice/speed/instructions，系统语音用语言/语速。
 struct SpeechOutputView: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject private var settingsStore = SettingsStore.shared
     @Environment(\.dismiss) private var dismiss
 
-    @State private var content = ""
-    @State private var language = "auto"
-    @State private var rate = SpeechOutputOptions.defaultRateMultiplier
-    @State private var isSynthesizing = false
-    @State private var errorMessage: String?
-    @State private var synthesisTask: Task<Void, Never>?
-    @FocusState private var contentFocused: Bool
+    @State private var systemLanguage = "auto"
+    @State private var systemRate = SpeechOutputOptions.defaultRateMultiplier
+    @State private var apiSpeed = 1.0
+    @State private var apiInstructions = ""
 
     var body: some View {
         Form {
             Section {
-                ZStack(alignment: .topLeading) {
-                    if content.isEmpty {
-                        Text(String(localized: "speech_output_input_placeholder"))
-                            .foregroundStyle(.tertiary)
-                            .padding(.top, 8)
-                            .padding(.leading, 5)
-                    }
-                    TextEditor(text: $content)
-                        .focused($contentFocused)
-                        .frame(minHeight: 140)
-                        .scrollContentBackground(.hidden)
-                }
-                HStack(spacing: 16) {
-                    Button {
-                        synthesize()
-                    } label: {
-                        Label(
-                            String(localized: isSynthesizing ? "speech_output_synthesizing" : "speech_output_play"),
-                            systemImage: "speaker.wave.2.fill"
-                        )
-                    }
-                    .disabled(content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSynthesizing)
-                    Spacer()
-                    Button(String(localized: "speech_output_stop")) {
-                        cancelSynthesis()
-                    }
-                }
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
-            } header: {
-                Text(String(localized: "speech_output_synthesis_content"))
+                Toggle(String(localized: "speech_output_auto_read_title"), isOn: autoReadRepliesBinding)
+            } footer: {
+                Text(String(localized: "speech_output_auto_read_desc"))
             }
 
             Section {
@@ -221,27 +190,19 @@ struct SpeechOutputView: View {
                         Text(choice.title).tag(choice.selection)
                     }
                 }
-                Picker(String(localized: "speech_output_language"), selection: $language) {
-                    ForEach(languageCodes, id: \.self) { code in
-                        Text(languageLabel(code)).tag(code)
+                if let endpoint = currentEndpoint {
+                    if endpoint.usesDeepSeekToolsAPI {
+                        deepSeekOptions(endpoint)
+                    } else {
+                        openAIOptions(endpoint)
                     }
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(String(localized: "speech_rate"))
-                        Spacer()
-                        Text(String(format: "%.1f×", rate))
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Slider(value: $rate, in: SpeechOutputOptions.rateMultiplierRange, step: 0.1) { editing in
-                        if !editing { saveSpeechOptions() }
-                    }
+                } else {
+                    systemOptions
                 }
             } header: {
                 Text(String(localized: "speech_output_options"))
             } footer: {
-                Text(String(localized: "speech_output_options_footer"))
+                Text(optionsFooter)
             }
         }
         .scrollContentBackground(.hidden)
@@ -253,19 +214,30 @@ struct SpeechOutputView: View {
                 Button(String(localized: "done")) { dismiss() }
             }
         }
-        .onAppear {
-            let speech = settingsStore.settings.speech
-            language = speech.preferredLanguage
-            rate = SpeechOutputOptions.normalizedRateMultiplier(speech.speechRate)
-        }
-        .onChange(of: language) { _ in saveSpeechOptions() }
-        .onDisappear {
-            saveSpeechOptions()
-            cancelSynthesis()
-        }
+        .onAppear { loadSpeechOptions() }
+        .onDisappear { saveSpeechOptions() }
+    }
+
+    // MARK: 顶部开关：自动朗读 AI 回复
+
+    private var autoReadRepliesBinding: Binding<Bool> {
+        Binding(
+            get: { settingsStore.settings.speech.autoReadRepliesEnabled },
+            set: { enabled in
+                settingsStore.update(domain: .speech, summary: String(localized: "speech_output_auto_read_changed")) {
+                    (speech: inout SpeechSettings) in
+                    speech.autoReadReplies = enabled
+                }
+                if !enabled { SpeechOutputService.shared.stop() }
+            }
+        )
     }
 
     // MARK: 语音输出模型
+
+    private var currentEndpoint: SpeechModelEndpoint? {
+        SpeechModelRouting.endpoint(for: .speechOutput)
+    }
 
     private var speechOutputModelBinding: Binding<ModelSelection> {
         Binding(
@@ -351,11 +323,101 @@ struct SpeechOutputView: View {
         }
     }
 
-    // MARK: 语言 / 语速
+    // MARK: 协议相关选项
 
-    private var languageCodes: [String] {
+    @ViewBuilder
+    private var systemOptions: some View {
+        Picker(String(localized: "speech_output_language"), selection: $systemLanguage) {
+            ForEach(systemLanguageCodes, id: \.self) { code in
+                Text(languageLabel(code)).tag(code)
+            }
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(String(localized: "speech_rate"))
+                Spacer()
+                Text(String(format: "%.1f×", systemRate))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: $systemRate, in: SpeechOutputOptions.rateMultiplierRange, step: 0.1)
+        }
+    }
+
+    @ViewBuilder
+    private func deepSeekOptions(_ endpoint: SpeechModelEndpoint) -> some View {
+        Picker(String(localized: "speech_output_voice"), selection: apiVoiceBinding(endpoint)) {
+            ForEach(SpeechTTSVoiceCatalog.voices(for: endpoint)) { voice in
+                Text(voice.title).tag(voice.id)
+            }
+        }
+        Toggle(String(localized: "speech_output_filter_markdown"), isOn: filterMarkdownBinding)
+    }
+
+    @ViewBuilder
+    private func openAIOptions(_ endpoint: SpeechModelEndpoint) -> some View {
+        Picker(String(localized: "speech_output_voice"), selection: apiVoiceBinding(endpoint)) {
+            ForEach(SpeechTTSVoiceCatalog.voices(for: endpoint)) { voice in
+                Text(voice.title).tag(voice.id)
+            }
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(String(localized: "speech_rate"))
+                Spacer()
+                Text(String(format: "%.2g×", apiSpeed))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: $apiSpeed, in: SpeechTTSVoiceCatalog.speedRange, step: 0.05)
+        }
+        if SpeechTTSVoiceCatalog.supportsInstructions(endpoint) {
+            TextField(String(localized: "speech_output_instructions_placeholder"), text: $apiInstructions, axis: .vertical)
+                .lineLimit(2...4)
+        }
+    }
+
+    private var optionsFooter: String {
+        if let endpoint = currentEndpoint {
+            return endpoint.usesDeepSeekToolsAPI
+                ? String(localized: "speech_output_deepseek_footer")
+                : String(localized: "speech_output_openai_footer")
+        }
+        return String(localized: "speech_output_system_footer")
+    }
+
+    private func apiVoiceBinding(_ endpoint: SpeechModelEndpoint) -> Binding<String> {
+        Binding(
+            get: {
+                SpeechTTSVoiceCatalog.effectiveVoice(
+                    stored: settingsStore.settings.speech.ttsVoiceID,
+                    endpoint: endpoint
+                )
+            },
+            set: { voice in
+                settingsStore.update(domain: .speech, summary: String(localized: "speech_output_options_changed")) {
+                    (speech: inout SpeechSettings) in
+                    speech.ttsVoiceID = voice
+                }
+            }
+        )
+    }
+
+    private var filterMarkdownBinding: Binding<Bool> {
+        Binding(
+            get: { settingsStore.settings.speech.ttsFilterMarkdown ?? true },
+            set: { enabled in
+                settingsStore.update(domain: .speech, summary: String(localized: "speech_output_options_changed")) {
+                    (speech: inout SpeechSettings) in
+                    speech.ttsFilterMarkdown = enabled
+                }
+            }
+        )
+    }
+
+    private var systemLanguageCodes: [String] {
         var codes = ["auto", "zh-CN", "en-US"]
-        if !codes.contains(language) { codes.append(language) }
+        if !codes.contains(systemLanguage) { codes.append(systemLanguage) }
         return codes
     }
 
@@ -364,45 +426,24 @@ struct SpeechOutputView: View {
         return Locale.current.localizedString(forIdentifier: code) ?? code
     }
 
+    // MARK: 读写语音输出选项
+
+    private func loadSpeechOptions() {
+        let speech = settingsStore.settings.speech
+        systemLanguage = speech.preferredLanguage
+        systemRate = SpeechOutputOptions.normalizedRateMultiplier(speech.speechRate)
+        apiSpeed = SpeechTTSVoiceCatalog.normalizedSpeed(speech.ttsSpeed ?? 1.0)
+        apiInstructions = speech.ttsInstructions ?? ""
+    }
+
     private func saveSpeechOptions() {
         settingsStore.update(domain: .speech, summary: String(localized: "speech_output_options_changed")) {
             (speech: inout SpeechSettings) in
-            speech.preferredLanguage = language
-            speech.speechRate = SpeechOutputOptions.normalizedRateMultiplier(rate)
+            speech.preferredLanguage = systemLanguage
+            speech.speechRate = SpeechOutputOptions.normalizedRateMultiplier(systemRate)
+            speech.ttsSpeed = SpeechTTSVoiceCatalog.normalizedSpeed(apiSpeed)
+            speech.ttsInstructions = apiInstructions
         }
-    }
-
-    // MARK: 合成
-
-    private func synthesize() {
-        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        contentFocused = false
-        errorMessage = nil
-        cancelSynthesis()
-        isSynthesizing = true
-        let outputLanguage = SpeechOutputOptions.appleLanguage(language)
-        let outputRate = SpeechOutputOptions.appleSpeechRate(rate)
-        synthesisTask = Task { @MainActor in
-            do {
-                try await SpeechOutputService.shared.speak(text: text, language: outputLanguage, rate: outputRate)
-                guard !Task.isCancelled else { return }
-                isSynthesizing = false
-            } catch is CancellationError {
-                isSynthesizing = false
-            } catch {
-                guard !Task.isCancelled else { return }
-                isSynthesizing = false
-                errorMessage = String(format: String(localized: "speech_output_failed"), error.localizedDescription)
-            }
-        }
-    }
-
-    private func cancelSynthesis() {
-        synthesisTask?.cancel()
-        synthesisTask = nil
-        isSynthesizing = false
-        SpeechOutputService.shared.stop()
     }
 }
 

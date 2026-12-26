@@ -732,18 +732,48 @@ enum SpeechAPIClient {
 
     /// 文字转语音：DeepSeek 用 /v1/tools/tts（无 model 字段，voice_id=stella，wav）；
     /// 其它 OpenAI 兼容供应商用 /v1/audio/speech（model/input/voice=alloy/response_format=wav）。
-    static func synthesize(text: String, endpoint: SpeechModelEndpoint) async throws -> Data {
+    /// [S236] 按 OpenAI 语音合成 / DeepSeek 语音合成文档组装请求体。
+    /// DeepSeek: text + voice_id(stella/tide) + format(wav) + filter_markdown(默认 true)，无 speed/语言参数。
+    /// OpenAI 兼容: model + input + voice + response_format(wav) + speed(0.25–4.0)；
+    /// instructions 仅对 gpt-4o-mini-tts 系列发送（tts-1/tts-1-hd 不支持）。
+    static func speechPayload(
+        text: String,
+        endpoint: SpeechModelEndpoint,
+        options: SpeechSynthesisOptions = SpeechSynthesisOptions()
+    ) -> [String: Any] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if endpoint.usesDeepSeekToolsAPI {
+            return [
+                "text": trimmed,
+                "voice_id": options.voice ?? SpeechTTSVoiceCatalog.defaultDeepSeekVoice,
+                "format": "wav",
+                "filter_markdown": options.filterMarkdown ?? true,
+            ]
+        }
+        var payload: [String: Any] = [
+            "model": endpoint.modelId,
+            "input": trimmed,
+            "voice": options.voice ?? SpeechTTSVoiceCatalog.defaultOpenAIVoice,
+            "response_format": "wav",
+            "speed": SpeechTTSVoiceCatalog.normalizedSpeed(options.speed ?? SpeechTTSVoiceCatalog.defaultSpeed),
+        ]
+        if let instructions = options.instructions?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !instructions.isEmpty,
+           SpeechTTSVoiceCatalog.supportsInstructions(endpoint) {
+            payload["instructions"] = instructions
+        }
+        return payload
+    }
+
+    static func synthesize(
+        text: String,
+        endpoint: SpeechModelEndpoint,
+        options: SpeechSynthesisOptions = SpeechSynthesisOptions()
+    ) async throws -> Data {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw SpeechAPIClientError.emptyText }
-        let payload: [String: Any]
-        let path: String
-        path = speechPath(for: endpoint)
-        if endpoint.usesDeepSeekToolsAPI {
-            payload = ["text": trimmed, "voice_id": "stella", "format": "wav", "filter_markdown": true]
-        } else {
-            payload = ["model": endpoint.modelId, "input": trimmed,
-                       "voice": "alloy", "response_format": "wav"]
-        }
+        let payload = speechPayload(text: trimmed, endpoint: endpoint, options: options)
+        let path = speechPath(for: endpoint)
         guard let url = endpoint.url(path) else { throw SpeechAPIClientError.invalidConfiguration }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -769,17 +799,28 @@ final class SpeechOutputService {
     static let shared = SpeechOutputService()
     private let synthesizer = AVSpeechSynthesizer()
     private var audioPlayer: AVAudioPlayer?
+    /// [S236] stop()/新 speak 使上一笔在途 API 请求的结果失效，避免关闭开关/离开会话后延迟出声。
+    private var playbackGeneration = 0
 
     private init() {}
 
     func speak(text: String, language: String?, rate: Float) async throws {
         // 语音输出页与工具可能连续触发：先停掉上一段，避免系统 TTS 排队或两个 API 音频重叠。
         stop()
+        let generation = playbackGeneration
         if let endpoint = SpeechModelRouting.endpoint(for: .speechOutput) {
+            let speech = SettingsStore.shared.settings.speech
+            let options = SpeechSynthesisOptions(
+                voice: SpeechTTSVoiceCatalog.effectiveVoice(stored: speech.ttsVoiceID, endpoint: endpoint),
+                speed: SpeechTTSVoiceCatalog.normalizedSpeed(speech.ttsSpeed ?? SpeechTTSVoiceCatalog.defaultSpeed),
+                instructions: speech.ttsInstructions,
+                filterMarkdown: speech.ttsFilterMarkdown ?? true
+            )
             let path = SpeechAPIClient.speechPath(for: endpoint)
-            AppLogger.shared.info("[Voice] tts api request provider=\(endpoint.providerType.rawValue) model=\(endpoint.modelId) path=\(path) chars=\(text.count)", category: "Voice")
+            AppLogger.shared.info("[Voice] tts api request provider=\(endpoint.providerType.rawValue) model=\(endpoint.modelId) path=\(path) chars=\(text.count) voice=\(options.voice ?? "-") speed=\(String(format: "%.2f", options.speed ?? SpeechTTSVoiceCatalog.defaultSpeed)) filter_markdown=\(options.filterMarkdown ?? true)", category: "Voice")
             do {
-                let data = try await SpeechAPIClient.synthesize(text: text, endpoint: endpoint)
+                let data = try await SpeechAPIClient.synthesize(text: text, endpoint: endpoint, options: options)
+                guard generation == playbackGeneration else { return }
                 let player = try AVAudioPlayer(data: data)
                 try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
                 try? AVAudioSession.sharedInstance().setActive(true)
@@ -788,6 +829,7 @@ final class SpeechOutputService {
                 player.play()
                 AppLogger.shared.info("[Voice] tts api played bytes=\(data.count)", category: "Voice")
             } catch {
+                if Task.isCancelled { throw CancellationError() }
                 AppLogger.shared.warn("[Voice] tts api failed provider=\(endpoint.providerType.rawValue) model=\(endpoint.modelId) path=\(path) error=\(error.localizedDescription)", category: "Voice")
                 throw error
             }
@@ -800,11 +842,29 @@ final class SpeechOutputService {
         }
     }
 
-    /// [S235] 语音输出页的「停止」/关闭 sheet / 重播前停止当前朗读或 API 播放。
+    /// [S235/S236] 关闭自动朗读 / 离开会话 / 新一段开始前，停止当前系统朗读或 API 播放。
     func stop() {
+        playbackGeneration &+= 1
         synthesizer.stopSpeaking(at: .immediate)
         audioPlayer?.stop()
         audioPlayer = nil
+    }
+}
+
+/// [S236] 自动朗读 AI 回复的准入/取文规则。
+/// 只朗读正常完成的 assistant 回复：用户停止、异常中断、错误消息和流式中消息都不朗读；
+/// 优先最终轮答复 previewText（不含工具过程叙述），缺失时回退 content。
+enum AutoReadReplyPolicy {
+    static func readableText(from message: ChatMessage) -> String? {
+        guard message.role == .assistant,
+              message.phase == .finished,
+              message.wasStopped != true,
+              !message.wasInterrupted,
+              message.errorText == nil else { return nil }
+        let preview = message.previewText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fallback = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = preview.isEmpty ? fallback : preview
+        return text.isEmpty ? nil : text
     }
 }
 
@@ -826,5 +886,61 @@ enum SpeechOutputOptions {
         let trimmed = preference.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != "auto" else { return nil }
         return trimmed
+    }
+}
+
+
+/// [S236] 语音合成音色/参数目录，按实际端点协议选择，来源：
+/// OpenAI Audio speech（voice、speed 0.25–4.0、instructions 仅 gpt-4o-mini-tts）；
+/// DeepSeek /v1/tools/tts（voice_id stella/tide、format wav/pcm、filter_markdown 默认 true）。
+struct SpeechTTSVoiceOption: Identifiable, Equatable {
+    let id: String
+    let title: String
+}
+
+struct SpeechSynthesisOptions {
+    var voice: String? = nil
+    var speed: Double? = nil
+    var instructions: String? = nil
+    var filterMarkdown: Bool? = nil
+}
+
+enum SpeechTTSVoiceCatalog {
+    static let defaultDeepSeekVoice = "stella"
+    static let defaultOpenAIVoice = "alloy"
+    static let defaultSpeed: Double = 1.0
+    static let speedRange: ClosedRange<Double> = 0.25...4.0
+
+    static func normalizedSpeed(_ value: Double) -> Double {
+        min(speedRange.upperBound, max(speedRange.lowerBound, value))
+    }
+
+    static func voices(for endpoint: SpeechModelEndpoint) -> [SpeechTTSVoiceOption] {
+        if endpoint.usesDeepSeekToolsAPI {
+            return [
+                SpeechTTSVoiceOption(id: "stella", title: String(localized: "tts_voice_stella")),
+                SpeechTTSVoiceOption(id: "tide", title: String(localized: "tts_voice_tide")),
+            ]
+        }
+        return ["alloy", "ash", "ballad", "coral", "echo", "fable", "onyx", "nova",
+                "sage", "shimmer", "verse", "marin", "cedar"].map { id in
+            SpeechTTSVoiceOption(id: id, title: id.capitalized)
+        }
+    }
+
+    static func defaultVoice(for endpoint: SpeechModelEndpoint) -> String {
+        endpoint.usesDeepSeekToolsAPI ? defaultDeepSeekVoice : defaultOpenAIVoice
+    }
+
+    static func effectiveVoice(stored: String?, endpoint: SpeechModelEndpoint) -> String {
+        let options = voices(for: endpoint)
+        if let stored, options.contains(where: { $0.id == stored }) { return stored }
+        return defaultVoice(for: endpoint)
+    }
+
+    /// OpenAI 文档：instructions 仅适用于 gpt-4o-mini-tts 系列，不适用于 tts-1/tts-1-hd。
+    static func supportsInstructions(_ endpoint: SpeechModelEndpoint) -> Bool {
+        guard !endpoint.usesDeepSeekToolsAPI else { return false }
+        return endpoint.modelId.lowercased().contains("gpt-4o-mini-tts")
     }
 }

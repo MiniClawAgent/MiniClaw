@@ -54,3 +54,92 @@ final class SpeechOutputOptionsTests: XCTestCase {
         XCTAssertEqual(SpeechOutputOptions.appleLanguage("en-US"), "en-US")
     }
 }
+
+
+/// [S236] 语音输出选项对照 OpenAI / DeepSeek 语音合成文档。
+final class SpeechTTSSynthesisOptionsTests: XCTestCase {
+    private func endpoint(_ type: ProviderType, _ model: String) -> SpeechModelEndpoint {
+        SpeechModelEndpoint(providerType: type, baseURL: "https://api.example.com", apiKey: "k",
+                            modelId: model, customHeaders: [:], azureEnabled: false)
+    }
+
+    func testDeepSeekSpeechPayloadFollowsDoc() {
+        let p = SpeechAPIClient.speechPayload(
+            text: " 你好 ",
+            endpoint: endpoint(.deepSeek, "deepseek-chat"),
+            options: SpeechSynthesisOptions(voice: "tide", speed: 4.0, instructions: "x", filterMarkdown: false)
+        )
+        XCTAssertEqual(p["text"] as? String, "你好")
+        XCTAssertEqual(p["voice_id"] as? String, "tide")
+        XCTAssertEqual(p["format"] as? String, "wav")
+        XCTAssertEqual(p["filter_markdown"] as? Bool, false)
+        XCTAssertNil(p["speed"])
+        XCTAssertNil(p["instructions"])
+    }
+
+    func testOpenAISpeechPayloadFollowsDoc() {
+        let p = SpeechAPIClient.speechPayload(
+            text: "hello",
+            endpoint: endpoint(.openai, "gpt-4o-mini-tts"),
+            options: SpeechSynthesisOptions(voice: "coral", speed: 2.0, instructions: " cheerful ", filterMarkdown: true)
+        )
+        XCTAssertEqual(p["model"] as? String, "gpt-4o-mini-tts")
+        XCTAssertEqual(p["input"] as? String, "hello")
+        XCTAssertEqual(p["voice"] as? String, "coral")
+        XCTAssertEqual(p["response_format"] as? String, "wav")
+        XCTAssertEqual(p["speed"] as? Double, 2.0)
+        XCTAssertEqual(p["instructions"] as? String, "cheerful")
+
+        let tts1 = SpeechAPIClient.speechPayload(
+            text: "hello", endpoint: endpoint(.openai, "tts-1"),
+            options: SpeechSynthesisOptions(instructions: "cheerful")
+        )
+        XCTAssertNil(tts1["instructions"], "tts-1/tts-1-hd 不支持 instructions")
+    }
+
+    func testVoiceCatalogAndSpeedClamp() {
+        let ds = endpoint(.deepSeek, "deepseek-chat")
+        let oa = endpoint(.openai, "gpt-4o-mini-tts")
+        XCTAssertEqual(SpeechTTSVoiceCatalog.voices(for: ds).map(\.id), ["stella", "tide"])
+        XCTAssertTrue(SpeechTTSVoiceCatalog.voices(for: oa).map(\.id).contains("alloy"))
+        XCTAssertEqual(SpeechTTSVoiceCatalog.effectiveVoice(stored: "tide", endpoint: ds), "tide")
+        XCTAssertEqual(SpeechTTSVoiceCatalog.effectiveVoice(stored: "alloy", endpoint: ds), "stella")
+        XCTAssertEqual(SpeechTTSVoiceCatalog.normalizedSpeed(0.1), 0.25)
+        XCTAssertEqual(SpeechTTSVoiceCatalog.normalizedSpeed(9.0), 4.0)
+        XCTAssertEqual(SpeechTTSVoiceCatalog.normalizedSpeed(1.0), 1.0)
+    }
+}
+
+/// [S236] 自动朗读只在正常完成的 assistant 回复上触发。
+final class AutoReadReplyPolicyTests: XCTestCase {
+    func testAutoReadUsesFinalReplyText() {
+        let m = ChatMessage(role: .assistant, content: "过程叙述\n最终正文")
+        m.previewText = " 最终正文 "
+        XCTAssertEqual(AutoReadReplyPolicy.readableText(from: m), "最终正文")
+        m.previewText = "   "
+        XCTAssertEqual(AutoReadReplyPolicy.readableText(from: m), "过程叙述\n最终正文")
+        let empty = ChatMessage(role: .assistant, content: "  ")
+        XCTAssertNil(AutoReadReplyPolicy.readableText(from: empty))
+    }
+
+    func testAutoReadRejectsNonNormalReplies() {
+        let stopped = ChatMessage(role: .assistant, content: "x")
+        stopped.wasStopped = true
+        XCTAssertNil(AutoReadReplyPolicy.readableText(from: stopped))
+
+        let interrupted = ChatMessage(role: .assistant, content: "x")
+        interrupted.wasInterrupted = true
+        XCTAssertNil(AutoReadReplyPolicy.readableText(from: interrupted))
+
+        let failed = ChatMessage(role: .assistant, content: "x")
+        failed.errorText = "boom"
+        XCTAssertNil(AutoReadReplyPolicy.readableText(from: failed))
+
+        let streaming = ChatMessage(role: .assistant, content: "x")
+        streaming.setPhase(.streaming)
+        XCTAssertNil(AutoReadReplyPolicy.readableText(from: streaming))
+
+        let user = ChatMessage(role: .user, content: "hello")
+        XCTAssertNil(AutoReadReplyPolicy.readableText(from: user))
+    }
+}

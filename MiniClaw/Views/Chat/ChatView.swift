@@ -21,6 +21,9 @@ struct ChatView: View {
     @State private var showTokenUsage = false
     @State private var showSpeechOutput = false
     @State private var showFileManager = false
+    /// [S236] 自动朗读 AI 回复：记录已朗读消息避免重复，Task 可随离开会话取消。
+    @State private var lastAutoSpokenReplyID: UUID?
+    @State private var autoReadTask: Task<Void, Never>?
     @State private var showTerminal = false
     @State private var showBrowser = false
     /// [S118] 点聊天链接时带进浏览器的 URL；普通「浏览器」入口为 nil。
@@ -304,6 +307,7 @@ struct ChatView: View {
         .onDisappear {
             voiceInput.cancel()
             VoiceAudioMessagePlayer.shared.stop()
+            stopAutoRead()
         }
         .onChange(of: voiceInputEnabled) { enabled in
             if !enabled { voiceInput.cancel() }
@@ -323,6 +327,13 @@ struct ChatView: View {
         // [S121] 换模型 = 换上下文窗口/压缩阈值 → 重算空闲态估算（有 runtime 时引擎会接管）。
         .onChange(of: session.modelName) { _ in
             Task { await AgentRunService.shared.prepareContextOnSessionOpen(session, force: true) }
+        }
+        // [S236] 只由正常完成通知触发（排队消息导致 status 立刻回 running 也不会漏）；历史会话不重读。
+        .onReceive(NotificationCenter.default.publisher(for: .chatReplyCompleted)) { note in
+            guard let sessionID = note.object as? UUID, sessionID == session.id,
+                  let messageID = note.userInfo?["messageID"] as? UUID,
+                  let message = session.messages.first(where: { $0.id == messageID }) else { return }
+            autoReadReplyIfNeeded(message)
         }
         // [S120] ask_user 弹窗出现时收起键盘，避免键盘顶起弹窗；弹窗消失不抢焦点。
         .onChange(of: askUserBroker.active?.callId) { newCallId in
@@ -673,6 +684,33 @@ struct ChatView: View {
             Image(systemName: "ellipsis")
         }
         .transaction { $0.animation = nil }
+    }
+
+    /// [S236] 正常完成的 assistant 回复自动朗读（使用与「语音输出」页同一个服务/模型槽）。
+    private func autoReadReplyIfNeeded(_ message: ChatMessage) {
+        guard settingsStore.settings.speech.autoReadRepliesEnabled else { return }
+        guard message.id != lastAutoSpokenReplyID else { return }
+        guard let text = AutoReadReplyPolicy.readableText(from: message) else { return }
+        lastAutoSpokenReplyID = message.id
+        let speech = settingsStore.settings.speech
+        let language = SpeechOutputOptions.appleLanguage(speech.preferredLanguage)
+        let rate = SpeechOutputOptions.appleSpeechRate(speech.speechRate)
+        autoReadTask?.cancel()
+        AppLogger.shared.info("[Voice] auto read reply message=\(message.id.uuidString.prefix(8)) chars=\(text.count)", category: "Voice")
+        autoReadTask = Task { @MainActor in
+            do {
+                try await SpeechOutputService.shared.speak(text: text, language: language, rate: rate)
+            } catch is CancellationError {
+            } catch {
+                AppLogger.shared.warn("[Voice] auto read failed message=\(message.id.uuidString.prefix(8)) error=\(error.localizedDescription)", category: "Voice")
+            }
+        }
+    }
+
+    private func stopAutoRead() {
+        autoReadTask?.cancel()
+        autoReadTask = nil
+        SpeechOutputService.shared.stop()
     }
 
     /// 命令列表的唯一构造点：内置在前、技能按使用次数降序（SkillManager 已排好）。
