@@ -109,6 +109,27 @@ final class RowProjectionTests: XCTestCase {
         XCTAssertEqual(rows[rows.count - 2].id, "\(reply.id.uuidString):status")
     }
 
+    func testPreCompactingMarkerIsAfterAnchorMessageAndOnlyAtThatMessage() {
+        let user = RowSource(id: UUID(), role: .user, content: "hello", reasoning: [], tools: [],
+                             status: nil, headerName: "", attachments: [])
+        let reply = assistant("world", status: RowStatus(state: .completed, elapsed: 1, speed: 2))
+
+        let rows = RowProjection.rows(from: [user, reply], preCompactingAnchorID: reply.id)
+
+        XCTAssertEqual(rows.last?.id, "\(reply.id.uuidString):preCompactingContext")
+        XCTAssertEqual(rows.last?.kind, .preCompactingContext)
+        XCTAssertEqual(rows[rows.count - 2].kind, .status(RowStatus(state: .completed, elapsed: 1, speed: 2)))
+        XCTAssertFalse(rows.contains { $0.kind == .compactedContext })
+    }
+
+    func testPreCompactingTakesPrecedenceOverCompletedAtSameAnchor() {
+        let reply = assistant("world")
+        let rows = RowProjection.rows(from: [reply], compactAnchorID: reply.id,
+                                      preCompactingAnchorID: reply.id)
+        XCTAssertEqual(rows.last?.kind, .preCompactingContext)
+        XCTAssertFalse(rows.contains { $0.kind == .compactedContext })
+    }
+
     @MainActor
     func testSnapToRoundBoundary() {
         let content = "0123456789\n\nABCDEFGHIJKLMNOPQRSTUVWXYZ" // boundary at 10 (Character offset)

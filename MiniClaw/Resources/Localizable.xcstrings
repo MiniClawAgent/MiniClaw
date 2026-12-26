@@ -12037,6 +12037,35 @@
         }
       }
     },
+    "context_precompacting_marker" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pre-compacting context"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンテキストを事前圧縮中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨텍스트 사전 압축 중"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预压缩上下文"
+          }
+        }
+      }
+    },
     "context_limit" : {
       "extractionState" : "manual",
       "localizations" : {

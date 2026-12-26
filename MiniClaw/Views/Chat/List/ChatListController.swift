@@ -19,6 +19,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
     private var viewport: ChatViewportMetrics?
     /// SwiftUI 侧发送代际；只用于避免重复刷新。
     var lastRevision: Int = 0
+    /// [S232] 用户已点「压缩上下文」、摘要尚在生成时的锚点消息；由 ChatView 同步注入。
+    var preCompactingAnchorID: UUID?
     /// [S105] 开发者实验输入开关：为 true 时 contentInsetAdjustmentBehavior=.never，
     /// 上下安全区由 currentInsets 手动折算进 inset；避免键盘 safe area 变化时系统
     /// 自动把 offset 拨 34（从附件面板切回键盘“弹一下”的根）。
@@ -242,7 +244,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         let runtime = AppState.shared?.chatRuntimes[session.id]
         let sources = ChatSnapshot.sources(session: session, runtime: runtime)
         let rows = RowProjection.rows(from: sources, showThinking: SettingsStore.shared.settings.chat.showThinking,
-                                      compactAnchorID: session.compactAnchorID)
+                                      compactAnchorID: session.compactAnchorID,
+                                      preCompactingAnchorID: preCompactingAnchorID)
         let textWidth = ChatLayoutMetrics.textWidth(containerWidth: view.bounds.width)
         let newTable = HeightAuthority.buildTable(rows: rows, textWidth: textWidth, style: style,
                                                   sessionID: session.id)
@@ -295,7 +298,8 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         }
         let runtime = AppState.shared?.chatRuntimes[session.id]
         let rows = RowProjection.rows(from: ChatSnapshot.sources(session: session, runtime: runtime), showThinking: SettingsStore.shared.settings.chat.showThinking,
-                                      compactAnchorID: session.compactAnchorID)
+                                      compactAnchorID: session.compactAnchorID,
+                                      preCompactingAnchorID: preCompactingAnchorID)
         let anchorID = scroll?.anchorRowID(in: old)
         // [S144] 用户正在拖动/已离开底部时不能 pin：手指拖动期间的新帧不再抢回底部。
         let pinned = (scroll?.isPinnedToBottom ?? true) && !(scroll?.isUserInteracting ?? false)
@@ -511,7 +515,7 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
                 }
             })
         }
-        if !busy, messageIndex > 0, let compact = onCompactAbove {
+        if !busy, preCompactingAnchorID == nil, messageIndex > 0, let compact = onCompactAbove {
             actions.append(UIAction(title: String(localized: "Compact Above"),
                                     image: UIImage(systemName: "arrow.down.right.and.arrow.up.left"),
                                     attributes: .destructive) { _ in compact(messageID) })

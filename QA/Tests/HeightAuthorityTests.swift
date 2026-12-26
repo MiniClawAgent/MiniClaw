@@ -95,6 +95,14 @@ final class HeightAuthorityTests: XCTestCase {
         XCTAssertEqual(after.total - base.total,
                        ChatLayoutMetrics.rowSpacing + ChatLayoutMetrics.compactedContextRowHeight,
                        accuracy: 0.0001)
+
+        // [S232] 预压缩指示器与已压缩指示器共用同一行高/行距。
+        let pre = row(id: "anchor:preCompactingContext", kind: .preCompactingContext)
+        let withPre = HeightAuthority.buildTable(rows: base.rows + [pre], textWidth: width, style: style())
+        XCTAssertEqual(withPre.heights.last, ChatLayoutMetrics.compactedContextRowHeight)
+        XCTAssertEqual(withPre.total - base.total,
+                       ChatLayoutMetrics.rowSpacing + ChatLayoutMetrics.compactedContextRowHeight,
+                       accuracy: 0.0001)
     }
 
     func testIndexAtYMatchesOffsets() {

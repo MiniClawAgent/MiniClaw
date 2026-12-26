@@ -203,8 +203,13 @@ extension ChatRowCell: UIContextMenuInteractionDelegate {
     /// [S154] 指示器/状态等非文字行的长按菜单（消息级动作）。
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                 configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        guard let row = renderedRow, let menu = menuProvider?(row.messageID),
-              !menu.children.isEmpty else { return nil }
+        guard let row = renderedRow else { return nil }
+        // [S232] 压缩状态指示器只是状态提示，不是锚点消息本身：不能响应长按菜单。
+        switch row.kind {
+        case .compactedContext, .preCompactingContext: return nil
+        default: break
+        }
+        guard let menu = menuProvider?(row.messageID), !menu.children.isEmpty else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
     }
 }
@@ -283,14 +288,17 @@ private final class ChatRowCanvas: UIView {
         case .status(let status):
             drawStatus(status, in: rect)
         case .compactedContext:
-            drawCompactedContext(in: rect)
+            drawCompactedContext(in: rect, marker: String(localized: "context_compacted_marker"))
+        case .preCompactingContext:
+            drawCompactedContext(in: rect, marker: String(localized: "context_precompacting_marker"))
         }
     }
 
-    /// [S160] 折叠上方的可见锚点：小胶囊居中，SF 压缩图标 +「已压缩上下文」。
+    /// [S160] 折叠上方的可见锚点：SF 压缩图标 + 文案居中，两侧 1pt 虚线伸到内容边界。
+    /// [S232] 去掉文字的胶囊底色（只保留虚线 + 图标 + 文案）；预压缩与已压缩共用此绘制。
     /// 只表示「锚点之上已压成摘要」；真正截断仍在 buildHistory，本行不入 markdown/模型上下文。
-    private func drawCompactedContext(in rect: CGRect) {
-        let text = String(localized: "context_compacted_marker")
+    private func drawCompactedContext(in rect: CGRect, marker: String) {
+        let text = marker
         let attrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 12, weight: .medium),
             .foregroundColor: UIColor.secondaryLabel
@@ -325,8 +333,6 @@ private final class ChatRowCanvas: UIView {
             ctx.strokePath()
             ctx.restoreGState()
         }
-        UIColor.secondarySystemFill.setFill()
-        UIBezierPath(roundedRect: chipRect, cornerRadius: 12).fill()
         let contentX = chipRect.midX - totalWidth / 2
         if let image = UIImage(systemName: "arrow.down.right.and.arrow.up.left",
                                withConfiguration: UIImage.SymbolConfiguration(pointSize: 11,

@@ -15,6 +15,9 @@ struct ChatView: View {
     @FocusState private var isInputFocused: Bool
     /// 每次发送 +1，驱动列表重建（不做隐式观察，数据流单向）。
     @State private var revision = 0
+    /// [S232] 摘要生成中的预压缩锚点；与 preserveScrollRevision 一起驱动列表保留阅读位置。
+    @State private var preCompactingAnchorID: UUID?
+    @State private var preserveScrollRevision = -1
     @State private var showTokenUsage = false
     @State private var showFileManager = false
     @State private var showTerminal = false
@@ -93,6 +96,7 @@ struct ChatView: View {
             // 背景层铺满全屏（含顶栏与底部安全区），列表穿透、控制器与 cell 均透明。
             ThemeBackground(slot: .chat)
             ChatListRepresentable(session: session, revision: revision,
+                                  preCompactingAnchorID: preCompactingAnchorID,
                                   bandHeight: bandHeight, viewport: viewport,
                                   experimentalInput: usesAttachmentPanelInput,
                                   scrollToMessageID: appState.scrollToMessageID,
@@ -104,7 +108,8 @@ struct ChatView: View {
                                   onEditMessage: { editMessage($0) },
                                   onRetryMessage: { retryMessage($0) },
                                   onCompactAbove: { compactAbove($0) },
-                                  onRerunFromHere: { retryMessage($0) })
+                                  onRerunFromHere: { retryMessage($0) },
+                                  preserveScrollOnRevision: revision == preserveScrollRevision)
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
                 .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
                 // 会话切换必须重建控制器（其 session 是不可变的），否则标题切了列表还是旧会话。
@@ -304,6 +309,11 @@ struct ChatView: View {
         // 的显示/隐藏会改行数与高度→必须走同一 revision/rebuild 通道）。
         .onChange(of: settingsStore.settings.chat.showThinking) { _ in
             revision += 1
+        }
+        // [S232] 手动压缩完成 / 系统自动压缩写回 compactAnchorID 时保留当前阅读位置，
+        // 让锚点消息下方的「已压缩上下文」指示器即时出现（不靠流式帧碰巧刷新）。
+        .onChange(of: session.compactAnchorID) { _ in
+            bumpRevisionPreservingReading()
         }
         // [S121] 换模型 = 换上下文窗口/压缩阈值 → 重算空闲态估算（有 runtime 时引擎会接管）。
         .onChange(of: session.modelName) { _ in
@@ -899,22 +909,40 @@ struct ChatView: View {
 
     /// 折叠上方：给所选消息之前的历史生成摘要并设 compactAnchor；旧实现走同一
     /// generateCompactionSummary / buildHistory 机制，不新造上下文格式。
+    private func bumpRevisionPreservingReading() {
+        revision += 1
+        preserveScrollRevision = revision
+    }
+
     private func compactAbove(_ messageID: UUID) {
         guard AppState.shared?.chatRuntimes[session.id] == nil,
-              let idx = session.messages.firstIndex(where: { $0.id == messageID }), idx > 0 else { return }
+              let idx = session.messages.firstIndex(where: { $0.id == messageID }), idx > 0,
+              preCompactingAnchorID == nil else { return }
+        // [S232] 立刻在长按消息下方显示「预压缩上下文」虚线提示；摘要完成后再换成已压缩。
+        preCompactingAnchorID = messageID
+        bumpRevisionPreservingReading()
         Task { @MainActor in
             guard let summary = await AgentRunService.shared.generateCompactionSummary(
                 session: session, anchorMessageID: messageID) else {
+                preCompactingAnchorID = nil
+                bumpRevisionPreservingReading()
                 AppLogger.shared.warn("[CompactAbove] summary unavailable anchor=\(messageID.uuidString.prefix(8))",
                                       category: "Chat")
                 return
             }
-            guard session.messages.contains(where: { $0.id == messageID }) else { return }
+            guard session.messages.contains(where: { $0.id == messageID }) else {
+                preCompactingAnchorID = nil
+                bumpRevisionPreservingReading()
+                return
+            }
+            let anchorChanged = session.compactAnchorID != messageID
             session.compactAnchorID = messageID
             session.compactSummary = summary
+            preCompactingAnchorID = nil
             session.updatedAt = Date()
             SessionManager.shared.persist(session)
-            revision += 1
+            // 换锚点时由 onChange 刷；同锚点重复压缩 onChange 不触发，这里显式刷。
+            if !anchorChanged { bumpRevisionPreservingReading() }
             Task { await AgentRunService.shared.prepareContextOnSessionOpen(session, force: true) }
         }
     }
@@ -1173,6 +1201,8 @@ struct SubagentChatView: View {
 private struct ChatListRepresentable: UIViewControllerRepresentable {
     let session: ChatSession
     let revision: Int
+    /// [S232] 摘要生成中的预压缩锚点；nil 时列表不显示预压缩行。
+    var preCompactingAnchorID: UUID? = nil
     let bandHeight: CGFloat
     let viewport: ChatViewportMetrics
     /// [S105] 实验输入下 contentInsetAdjustmentBehavior 改 .never，避免 SwiftUI
@@ -1208,6 +1238,7 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
         let controller = ChatListController(session: session, style: .current(),
                                             experimentalInput: experimentalInput,
                                             bindStream: bindStream)
+        controller.preCompactingAnchorID = preCompactingAnchorID
         controller.lastRevision = revision
         controller.attach(viewport)
         context.coordinator.onScrollTargetConsumed = onScrollTargetConsumed
@@ -1227,6 +1258,7 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: ChatListController, context: Context) {
+        controller.preCompactingAnchorID = preCompactingAnchorID
         controller.setExperimentalInput(experimentalInput)
         controller.setViewportInsets(bandHeight: bandHeight)
         context.coordinator.onScrollTargetConsumed = onScrollTargetConsumed

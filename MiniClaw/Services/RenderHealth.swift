@@ -169,6 +169,7 @@ final class RenderHealth {
         case .indicators: return "indicators"
         case .status: return "status"
         case .compactedContext: return "compactedContext"
+        case .preCompactingContext: return "preCompactingContext"
         }
     }
 
