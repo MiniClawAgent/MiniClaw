@@ -1305,8 +1305,31 @@ private struct ChatProviderKeyBanner: View {
 
 // MARK: - [S221] 会话标题缩放转场（开发者实验）
 
-/// 源胶囊种类：会话标题 → 灵魂设置；模型名 → 模型管理。
+/// 源胶囊种类：会话标题 → 灵魂设置；模型名 → 模型管理；首页齿轮 → 设置；首页标题 → 灵魂。
 enum HeaderZoomTarget: Hashable { case soul, model, settings }
+
+/// [S223] 开发者实验：同一转场的时间倍率（1.0x = 当前基准，越大越慢）。
+/// 只作用于缩放转场的 duration；不改源 frame / spring 阻尼 / fullScreenCover 旧路径。
+enum HeaderZoomTiming {
+    static let durationScaleKey = "dev.headerZoomDurationScale"
+    static let defaultScale: Double = 1.0
+    static let presets: [Double] = [1.0, 1.5, 2.0, 3.0]
+
+    static func label(for scale: Double) -> String {
+        String(format: "%.1fx", scale)
+    }
+
+    static var currentScale: Double {
+        let value = UserDefaults.standard.double(forKey: durationScaleKey)
+        guard value.isFinite, value > 0 else { return defaultScale }
+        return min(max(value, 0.5), 5.0)
+    }
+
+    static func duration(isPresenting: Bool, scale: Double = currentScale) -> TimeInterval {
+        let safeScale = min(max(scale.isFinite ? scale : defaultScale, 0.5), 5.0)
+        return (isPresenting ? 0.48 : 0.38) * safeScale
+    }
+}
 
 /// 全屏 UIKit 转场：把目标页从源胶囊 frame 以非线性 spring 放大，dismiss 时原路缩回。
 /// 用 UIKit 而非 fullScreenCover：后者的系统滑入动画不可替换，也盖不到导航栏。
@@ -1343,14 +1366,16 @@ final class HeaderZoomTransitionCoordinator: NSObject, UIViewControllerTransitio
     func animationController(forPresented presented: UIViewController,
                              presenting: UIViewController?,
                              source: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        HeaderZoomAnimator(sourceFrame: sourceFrame, isPresenting: true)
+        HeaderZoomAnimator(sourceFrame: sourceFrame, isPresenting: true,
+                           durationScale: HeaderZoomTiming.currentScale)
     }
 
     func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
         // SettingsView 自己用 @Environment(\.dismiss) 关闭（不经过 coordinator.dismiss()）；
         // 在转场委托里清掉强引用，避免已关闭的 hosting controller 一直留着。
         presented = nil
-        return HeaderZoomAnimator(sourceFrame: sourceFrame, isPresenting: false)
+        return HeaderZoomAnimator(sourceFrame: sourceFrame, isPresenting: false,
+                                  durationScale: HeaderZoomTiming.currentScale)
     }
 }
 
@@ -1370,14 +1395,16 @@ private final class HeaderZoomPresentationController: UIPresentationController {
 private final class HeaderZoomAnimator: NSObject, UIViewControllerAnimatedTransitioning {
     private let sourceFrame: CGRect
     private let isPresenting: Bool
+    private let durationScale: Double
 
-    init(sourceFrame: CGRect, isPresenting: Bool) {
+    init(sourceFrame: CGRect, isPresenting: Bool, durationScale: Double = HeaderZoomTiming.defaultScale) {
         self.sourceFrame = sourceFrame
         self.isPresenting = isPresenting
+        self.durationScale = durationScale
     }
 
     func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
-        isPresenting ? 0.48 : 0.38
+        HeaderZoomTiming.duration(isPresenting: isPresenting, scale: durationScale)
     }
 
     func animateTransition(using context: UIViewControllerContextTransitioning) {

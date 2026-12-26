@@ -45,6 +45,7 @@ QA/
 ├─ Tests/LLMImagePayloadTests.swift # HEIC→JPEG + EXIF orientation 方向修复（S217）
 ├─ Tests/ThinkingIndicatorToneTests.swift # 思考中蓝框/完成绿框（S219）
 ├─ Tests/ToolIndicatorStateTests.swift # 工具溢出只 +N / 失败工具 isRunning=false（S220）
+├─ Tests/HeaderZoomTimingTests.swift # 缩放转场时长倍率（S223）
 ├─ Tests/VoiceInputEntryPolicyTests.swift # 长按语音入口：折叠态才可，展开态不行（S175 新增 4 例）
 ├─ Gates/height_gate.sh             # 只允许 HeightAuthority/TextKitLayout 单一入口
 ├─ Gates/render_gate.sh             # 滚动写点/usedRect/行投影入口的门禁

@@ -15694,6 +15694,64 @@
         }
       }
     },
+    "developer_header_zoom_speed_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animation duration multiplier"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "动画时长倍率"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アニメーション時間の倍率"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "애니메이션 시간 배율"
+          }
+        }
+      }
+    },
+    "developer_header_zoom_speed_desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1.0x is the baseline; 1.5x / 2.0x make the zoom animation longer and slower. Applies to both expanding and closing; changes take effect from the next transition."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1.0x 为当前基准；1.5x / 2.0x 会让展开与收回动画的时长变长、速度变慢。修改后从下一次转场开始生效。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1.0x が基準です。1.5x / 2.0x にすると、展開と収納のアニメーション時間が長くなり、遅くなります。変更は次回の遷移から反映されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1.0x가 기본값입니다. 1.5x / 2.0x는 펼침과 닫힘 애니메이션 시간을 늘려 더 느리게 만듭니다. 변경은 다음 전환부터 적용됩니다."
+          }
+        }
+      }
+    },
     "developer_header_zoom_desc" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -139,7 +139,7 @@ system prompt 分两段拼装，目的是保住 KV 缓存前缀：
 
 ### 2.10 QA（`QA/`，全项目长期基建）
 
-- 独立轻量套件：`MiniClawQATests`（85 个纯逻辑 XCTest） + `QA/Gates/{height,render}_gate.sh`；
+- 独立轻量套件：`MiniClawQATests`（87 个纯逻辑 XCTest） + `QA/Gates/{height,render}_gate.sh`；
   不进 App target，不新增 QA 插件，不把 QA 暴露给模型。
 - 当前只测纯逻辑和单一权威门禁；真机截图基线与旧 FixtureHarness 明确不做。
 - 运行、读数、修失败是执行开发者的默认责任（本项目由 AI 助手负责；产品负责人不操作数据）。

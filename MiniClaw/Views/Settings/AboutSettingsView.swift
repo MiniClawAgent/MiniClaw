@@ -161,6 +161,8 @@ struct DeveloperOptionsView: View {
     @AppStorage("dev.voiceInputSendAudio") private var voiceInputSendAudio = false
     /// [S221] 会话标题/模型名 → 灵魂/模型管理：从胶囊展开、按原路收回的转场实验开关。
     @AppStorage("dev.headerZoomTransition") private var headerZoomTransitionEnabled = false
+    /// [S223] 转场时长倍率：1.0x 基准；1.5x/2.0x 时长更长、动画更慢。
+    @AppStorage(HeaderZoomTiming.durationScaleKey) private var headerZoomDurationScale = HeaderZoomTiming.defaultScale
     @State private var dumpFiles: [(name: String, size: Int)] = []
 
     var body: some View {
@@ -180,6 +182,18 @@ struct DeveloperOptionsView: View {
                 Text(String(localized: "developer_header_zoom_desc"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                if headerZoomTransitionEnabled {
+                    Picker(String(localized: "developer_header_zoom_speed_title"),
+                           selection: $headerZoomDurationScale) {
+                        ForEach(HeaderZoomTiming.presets, id: \.self) { scale in
+                            Text(HeaderZoomTiming.label(for: scale)).tag(scale)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    Text(String(localized: "developer_header_zoom_speed_desc"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             } header: {
                 Text(String(localized: "developer_header_zoom_section"))
             }
