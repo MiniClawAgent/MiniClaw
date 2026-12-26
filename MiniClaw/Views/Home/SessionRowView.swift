@@ -35,7 +35,7 @@ struct SessionRowView: View {
 
                     Spacer()
 
-                    Text(session.updatedAt, style: .relative)
+                    SessionListTimeLabel(date: session.updatedAt)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -478,5 +478,38 @@ private func rgbComponents(from hex: String) -> (Double, Double, Double)? {
                 Double((rgb & 0x0000FF00) >> 8) / 255)
     default:
         return nil
+    }
+}
+
+/// [S214] 首页会话列表右侧的相对时间：<1分钟显示“1分钟内”，<1小时只显示分钟数，
+/// ≥1小时继续用原来的 `Text(style: .relative)`（小时/天等不改格式）。
+enum SessionListTimeDisplay: Equatable {
+    case withinMinute
+    case minutes(Int)
+    case systemRelative
+
+    static func at(date: Date, now: Date) -> SessionListTimeDisplay {
+        let elapsed = max(0, now.timeIntervalSince(date))
+        if elapsed < 60 { return .withinMinute }
+        if elapsed < 3600 { return .minutes(max(1, Int(elapsed / 60))) }
+        return .systemRelative
+    }
+}
+
+/// 30 秒刷新一次本地文字；不会因为只是读时间而让整条会话行每秒重建。
+private struct SessionListTimeLabel: View {
+    let date: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: Date(), by: 30)) { context in
+            switch SessionListTimeDisplay.at(date: date, now: context.date) {
+            case .withinMinute:
+                Text(String(localized: "session_time_within_one_minute"))
+            case .minutes(let count):
+                Text(String(format: String(localized: "session_time_minutes_format"), Int64(count)))
+            case .systemRelative:
+                Text(date, style: .relative)
+            }
+        }
     }
 }
