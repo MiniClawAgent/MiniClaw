@@ -74,6 +74,11 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         indicatorTap.delegate = self
         collectionView.addGestureRecognizer(indicatorTap)
         self.indicatorTap = indicatorTap
+        // [S212] 在第一次上屏前就关掉 iOS26 系统 topEdgeEffect；此前放到 viewDidAppear，
+        // 首页推入会话时它会先显示一层硬材质，转场结束才消失。
+        if #available(iOS 26.0, *) {
+            collectionView.topEdgeEffect.isHidden = true
+        }
         scroll = ChatScrollAuthority(collectionView: collectionView, layout: listLayout)
         let keyboard = ChatKeyboardMetrics(referenceView: collectionView)
         keyboardMetrics = keyboard
@@ -89,23 +94,29 @@ final class ChatListController: UIViewController, UICollectionViewDataSource, UI
         }
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        // 把列表注册给系统导航栏：滚到顶部用透明 scrollEdgeAppearance，滑到栏下切材质。
-        // 不自己画渐变、不强制 toolbarBackground。
+    /// [S212] 把列表注册给系统导航栏：滚到顶部用透明 scrollEdgeAppearance，滑到栏下切材质。
+    /// 必须在转场开始前（viewWillAppear）完成；以前在 viewDidAppear 才做，首页推入会话时
+    /// 导航栏会先用默认材质遮罩，动画结束才切换成透明（录屏里“一瞬的遮挡”）。
+    private func registerAsTopScrollViewIfPossible() {
         var host: UIViewController? = self
         while let current = host {
             if let navigation = current.navigationController {
                 navigation.setContentScrollView(collectionView, for: .top)
-                break
+                return
             }
             host = current.parent
         }
-        // [S211] iOS26 自动 scroll edge effect 会是硬切/有分界线（截图实证），
-        // 这里隐藏它；顶部改用 ChatView 上层自定义的材质模糊→透明淡出（iOS16+ 同款）。
-        if #available(iOS 26.0, *) {
-            collectionView.topEdgeEffect.isHidden = true
-        }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        registerAsTopScrollViewIfPossible()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 兜底：若 viewWillAppear 时父导航还没接好，这里再补一次。
+        registerAsTopScrollViewIfPossible()
     }
 
     override func viewDidLayoutSubviews() {
