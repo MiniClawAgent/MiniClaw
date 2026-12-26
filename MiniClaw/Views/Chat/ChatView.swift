@@ -50,6 +50,10 @@ struct ChatView: View {
     /// [S122] 标题栏点按入口：会话标题 → 灵魂设置；模型名 → 模型管理（GroupsSettingsView）。
     @State private var showSoulSettings = false
     @State private var showModelManagement = false
+    /// [S221] 实验性缩放转场：源胶囊 global frame（由 AppHeaderTitlePills 测量）；
+    /// 开关打开时走自定义 UIViewController 转场，关闭仍走系统 fullScreenCover。
+    @State private var headerZoomFrames: [HeaderZoomTarget: CGRect] = [:]
+    @AppStorage("dev.headerZoomTransition") private var headerZoomTransitionEnabled = false
     /// [S143] 未配置服务商密钥时的输入栏上方引导条 → 打开服务商设置。
     @State private var showProviderSettings = false
     /// [S103] 开发者选项开关：新「双行输入 + 附件面板」实验输入形态。
@@ -575,8 +579,49 @@ struct ChatView: View {
     /// [S213] 抽成 AppHeaderTitlePills，首页复用同款（字号/玻璃/点击语义一致）。
     private var header: some View {
         AppHeaderTitlePills(title: headerTitle, model: headerModelName,
-                            onTitleTap: { showSoulSettings = true },
-                            onModelTap: { showModelManagement = true })
+                            onTitleTap: { openHeaderSettings(.soul) },
+                            onModelTap: { openHeaderSettings(.model) },
+                            onTitleFrame: { updateHeaderZoomFrame(.soul, $0) },
+                            onModelFrame: { updateHeaderZoomFrame(.model, $0) })
+    }
+
+    private func updateHeaderZoomFrame(_ target: HeaderZoomTarget, _ frame: CGRect) {
+        if headerZoomFrames[target] != frame { headerZoomFrames[target] = frame }
+    }
+
+    /// [S221] 开发者开关打开且已测到源胶囊 frame 时，用自定义「从胶囊展开/收回」转场；
+    /// 否则完全沿用原来的系统全屏弹窗。
+    private func openHeaderSettings(_ target: HeaderZoomTarget) {
+        if headerZoomTransitionEnabled,
+           let frame = headerZoomFrames[target], frame.width > 1, frame.height > 1 {
+            let content: AnyView
+            switch target {
+            case .soul:
+                content = AnyView(
+                    NavigationStack {
+                        SoulSettingsView(dismissAction: { HeaderZoomTransitionCoordinator.shared.dismiss() })
+                    }
+                    .environmentObject(appState))
+            case .model:
+                content = AnyView(
+                    NavigationStack {
+                        GroupsSettingsView(dismissAction: { HeaderZoomTransitionCoordinator.shared.dismiss() })
+                    }
+                    .environmentObject(appState))
+            }
+            AppLogger.shared.info("[HeaderZoom] present target=\(target) source=\(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))",
+                                  category: "Chat", subsystem: "Zoom")
+            HeaderZoomTransitionCoordinator.shared.present(content, sourceFrame: frame)
+            return
+        }
+        if headerZoomTransitionEnabled && headerZoomFrames[target] == nil {
+            AppLogger.shared.warn("[HeaderZoom] source frame missing target=\(target) → fallback fullScreenCover",
+                                  category: "Chat", subsystem: "Zoom")
+        }
+        switch target {
+        case .soul: showSoulSettings = true
+        case .model: showModelManagement = true
+        }
     }
 
     /// 右上角菜单：只接现成页面，不放假按钮。
@@ -1252,5 +1297,156 @@ private struct ChatProviderKeyBanner: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .onTapGesture(perform: onTap)
+    }
+}
+
+
+// MARK: - [S221] 会话标题缩放转场（开发者实验）
+
+/// 源胶囊种类：会话标题 → 灵魂设置；模型名 → 模型管理。
+enum HeaderZoomTarget: Hashable { case soul, model }
+
+/// 全屏 UIKit 转场：把目标页从源胶囊 frame 以非线性 spring 放大，dismiss 时原路缩回。
+/// 用 UIKit 而非 fullScreenCover：后者的系统滑入动画不可替换，也盖不到导航栏。
+@MainActor
+private final class HeaderZoomTransitionCoordinator: NSObject, UIViewControllerTransitioningDelegate {
+    static let shared = HeaderZoomTransitionCoordinator()
+    private var sourceFrame: CGRect = .zero
+    private var presented: UIViewController?
+
+    func present(_ content: AnyView, sourceFrame: CGRect) {
+        if let presented, presented.presentingViewController != nil { return }
+        guard let host = FilePreviewPresenter.topViewController() else { return }
+        self.sourceFrame = sourceFrame
+        let controller = UIHostingController(rootView: content)
+        controller.view.backgroundColor = .clear
+        controller.modalPresentationStyle = .custom
+        controller.transitioningDelegate = self
+        presented = controller
+        host.present(controller, animated: true)
+    }
+
+    func dismiss() {
+        guard let presented else { return }
+        AppLogger.shared.info("[HeaderZoom] dismiss", category: "Chat", subsystem: "Zoom")
+        presented.dismiss(animated: true) { [weak self] in self?.presented = nil }
+    }
+
+    func presentationController(forPresented presented: UIViewController,
+                                presenting: UIViewController?,
+                                source: UIViewController) -> UIPresentationController? {
+        HeaderZoomPresentationController(presentedViewController: presented, presenting: presenting)
+    }
+
+    func animationController(forPresented presented: UIViewController,
+                             presenting: UIViewController?,
+                             source: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        HeaderZoomAnimator(sourceFrame: sourceFrame, isPresenting: true)
+    }
+
+    func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        HeaderZoomAnimator(sourceFrame: sourceFrame, isPresenting: false)
+    }
+}
+
+private final class HeaderZoomPresentationController: UIPresentationController {
+    override var frameOfPresentedViewInContainerView: CGRect {
+        containerView?.bounds ?? .zero
+    }
+
+    override func presentationTransitionWillBegin() {
+        super.presentationTransitionWillBegin()
+        presentedView?.frame = frameOfPresentedViewInContainerView
+    }
+}
+
+/// 源 frame → 全屏 frame 的 spring 插值。present 与 dismiss 用同一份 sourceFrame，
+/// 保证关闭时缩回原胶囊而不只是消失；Reduce Motion 时退化为简单淡入淡出。
+private final class HeaderZoomAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+    private let sourceFrame: CGRect
+    private let isPresenting: Bool
+
+    init(sourceFrame: CGRect, isPresenting: Bool) {
+        self.sourceFrame = sourceFrame
+        self.isPresenting = isPresenting
+    }
+
+    func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
+        isPresenting ? 0.48 : 0.38
+    }
+
+    func animateTransition(using context: UIViewControllerContextTransitioning) {
+        guard let container = context.containerView as UIView? else { return }
+        let containerBounds = container.bounds
+        let source = container.convert(sourceFrame, from: nil)
+        let reducedMotion = UIAccessibility.isReduceMotionEnabled
+
+        // 源胶囊相对全屏的缩放（宽高分别取比值，Pill 的 capsule 形状会自然铺满成全屏）。
+        let sourceWidth = max(1, min(source.width, containerBounds.width))
+        let sourceHeight = max(1, min(source.height, containerBounds.height))
+        let sx = max(0.015, sourceWidth / max(1, containerBounds.width))
+        let sy = max(0.015, sourceHeight / max(1, containerBounds.height))
+        let sourceCenter = CGPoint(x: source.midX, y: source.midY)
+        let screenCenter = CGPoint(x: containerBounds.midX, y: containerBounds.midY)
+
+        if isPresenting {
+            guard let toView = context.viewController(forKey: .to)?.view else {
+                context.completeTransition(false)
+                return
+            }
+            container.addSubview(toView)
+            toView.frame = containerBounds
+            toView.layoutIfNeeded()
+            toView.clipsToBounds = true
+            if reducedMotion {
+                toView.alpha = 0
+                UIView.animate(withDuration: 0.2, animations: { toView.alpha = 1 }) { finished in
+                    toView.layer.cornerRadius = 0
+                    context.completeTransition(!context.transitionWasCancelled)
+                }
+                return
+            }
+            toView.transform = CGAffineTransform(scaleX: sx, y: sy)
+            toView.center = sourceCenter
+            toView.layer.cornerRadius = max(1, sourceHeight / 2 / sy)
+            UIView.animate(withDuration: transitionDuration(using: context), delay: 0,
+                           usingSpringWithDamping: 0.82, initialSpringVelocity: 0.25,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                toView.transform = .identity
+                toView.center = screenCenter
+                toView.layer.cornerRadius = 0
+            } completion: { _ in
+                toView.transform = .identity
+                toView.center = screenCenter
+                toView.layer.cornerRadius = 0
+                context.completeTransition(!context.transitionWasCancelled)
+            }
+        } else {
+            guard let fromView = context.viewController(forKey: .from)?.view else {
+                context.completeTransition(false)
+                return
+            }
+            fromView.clipsToBounds = true
+            if reducedMotion {
+                UIView.animate(withDuration: 0.2, animations: { fromView.alpha = 0 }) { _ in
+                    context.completeTransition(!context.transitionWasCancelled)
+                }
+                return
+            }
+            UIView.animate(withDuration: transitionDuration(using: context), delay: 0,
+                           usingSpringWithDamping: 0.9, initialSpringVelocity: 0.2,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                fromView.transform = CGAffineTransform(scaleX: sx, y: sy)
+                fromView.center = sourceCenter
+                fromView.layer.cornerRadius = max(1, sourceHeight / 2 / sy)
+                fromView.alpha = 0.15
+            } completion: { _ in
+                fromView.transform = .identity
+                fromView.center = screenCenter
+                fromView.layer.cornerRadius = 0
+                fromView.alpha = 1
+                context.completeTransition(!context.transitionWasCancelled)
+            }
+        }
     }
 }

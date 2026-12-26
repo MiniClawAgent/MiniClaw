@@ -66,24 +66,28 @@ struct AppHeaderTitlePills: View {
     let model: String
     let onTitleTap: () -> Void
     let onModelTap: () -> Void
+    /// [S221] 转场所需的源胶囊 global frame；首页不传（nil）则不参与测量。
+    var onTitleFrame: ((CGRect) -> Void)? = nil
+    var onModelFrame: ((CGRect) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 2) {
             pill(title: title,
                  font: .system(size: 13, weight: .semibold),
                  horizontalPadding: 10, verticalPadding: 4,
-                 action: onTitleTap)
+                 action: onTitleTap, onFrame: onTitleFrame)
             pill(title: model,
                  font: .system(size: 10, weight: .medium),
                  horizontalPadding: 8, verticalPadding: 2.5,
-                 action: onModelTap)
+                 action: onModelTap, onFrame: onModelFrame)
         }
         .transaction { $0.animation = nil }
     }
 
     private func pill(title: String, font: Font,
                       horizontalPadding: CGFloat, verticalPadding: CGFloat,
-                      action: @escaping () -> Void) -> some View {
+                      action: @escaping () -> Void,
+                      onFrame: ((CGRect) -> Void)?) -> some View {
         Button(action: action) {
             ChatGlass.apply(
                 HStack(spacing: 3) {
@@ -103,6 +107,11 @@ struct AppHeaderTitlePills: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityAddTraits(.isButton)
+        .background(GeometryReader { proxy in
+            Color.clear
+                .onAppear { onFrame?(proxy.frame(in: .global)) }
+                .onChange(of: proxy.frame(in: .global)) { frame in onFrame?(frame) }
+        })
     }
 }
 

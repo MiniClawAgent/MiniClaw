@@ -159,6 +159,8 @@ struct DeveloperOptionsView: View {
     @AppStorage("dev.voiceInputSendOnRelease") private var voiceInputSendOnRelease = false
     /// [S180] 关闭＝Apple 听写出的文字照旧；开启＝不识别文字，直接录 WAV 走音频 input_audio / 附件通道。
     @AppStorage("dev.voiceInputSendAudio") private var voiceInputSendAudio = false
+    /// [S221] 会话标题/模型名 → 灵魂/模型管理：从胶囊展开、按原路收回的转场实验开关。
+    @AppStorage("dev.headerZoomTransition") private var headerZoomTransitionEnabled = false
     @State private var dumpFiles: [(name: String, size: Int)] = []
 
     var body: some View {
@@ -171,6 +173,15 @@ struct DeveloperOptionsView: View {
                     .foregroundStyle(.secondary)
             } header: {
                 Text(String(localized: "developer_attachment_panel_input_section"))
+            }
+
+            Section {
+                Toggle(String(localized: "developer_header_zoom_title"), isOn: $headerZoomTransitionEnabled)
+                Text(String(localized: "developer_header_zoom_desc"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text(String(localized: "developer_header_zoom_section"))
             }
 
             Section {
