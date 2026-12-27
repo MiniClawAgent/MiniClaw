@@ -25,11 +25,14 @@ final class MCLDiscovery: ObservableObject {
     @Published private(set) var lastError: String?
 
     private var browser: NWBrowser?
+    private var generation = 0
 
     init() {}
 
     func start() {
         stop()
+        generation += 1
+        let currentGeneration = generation
         let browser = NWBrowser(
             for: .bonjourWithTXTRecord(type: "_mcl._tcp", domain: nil),
             using: .tcp
@@ -39,7 +42,7 @@ final class MCLDiscovery: ObservableObject {
         lastError = nil
         browser.stateUpdateHandler = { [weak self] state in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.generation == currentGeneration else { return }
                 switch state {
                 case .failed(let error):
                     self.lastError = error.localizedDescription
@@ -57,7 +60,7 @@ final class MCLDiscovery: ObservableObject {
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             let parsed = Self.parse(results: results, now: Date())
             Task { @MainActor [weak self] in
-                guard let self, self.browser != nil else { return }
+                guard let self, self.generation == currentGeneration, self.browser != nil else { return }
                 self.hosts = parsed
             }
         }
@@ -65,6 +68,7 @@ final class MCLDiscovery: ObservableObject {
     }
 
     func stop() {
+        generation += 1
         browser?.cancel()
         browser = nil
         isBrowsing = false
