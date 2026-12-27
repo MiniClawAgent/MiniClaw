@@ -193,11 +193,11 @@ struct MCLGlobalPairingOverlay: View {
             cardPresented = false
         }
         .task {
-            if mclEnabled { connection.refreshPairedDevices() }
+            if mclEnabled { connection.activateFromStorage() }
             syncAutoDiscovery()
         }
         .onChange(of: mclEnabled) { enabled in
-            if enabled { connection.refreshPairedDevices() }
+            if enabled { connection.activateFromStorage() }
             syncAutoDiscovery()
         }
         .onChange(of: connection.pairedDevices) { _ in
@@ -218,7 +218,7 @@ struct MCLGlobalPairingOverlay: View {
         }
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
-            if mclEnabled { connection.refreshPairedDevices() }
+            if mclEnabled { connection.activateFromStorage() }
             syncAutoDiscovery()
         }
     }

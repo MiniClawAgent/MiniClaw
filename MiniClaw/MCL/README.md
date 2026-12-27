@@ -24,7 +24,7 @@
 - `MCLDSHSnapshot.swift`：DSH snapshot JSON → `MCLSnapshot` 解码/映射（工作区、未分组、running、pendingApproval、相对时间）。
 - `MCLClientTransport.swift`：M2 LAN 客户端传输（TLS 证书指纹 pin、配对 HTTP、WSS PairKey HMAC 挑战、请求/响应）；未接 UI。
 - `MCLSnapshotSync.swift`：M3 只读同步桥（认证快照 → DTO → `MCLSnapshot` → 独立缓存 → 远程首页 runtime；离线恢复缓存）；未接远程首页 UI。
-- `MCLConnectionController.swift`：M2/M3 UI 控制器（粘贴邀请 → 配对 → Keychain → WSS 认证 → 快照同步；定时心跳/刷新、断线重连、断开/离线缓存恢复），只在开发者选项 MCL 页使用。
+- `MCLConnectionController.swift`：M2/M3 连接控制器（粘贴/一键邀请 → 配对 → Keychain → WSS 认证 → 快照同步；定时心跳/刷新、断线重连、断开/离线缓存恢复）。`activateFromStorage()` 统一执行“恢复离线缓存 → 启动已配对设备自动重连 → 刷新配对列表”：App 冷启动在 `MiniClawApp.init` 中调用一次（总开关开启时），全局配对浮层在启动/回前台/开启开关时调用，MCL 开发者页也复用；不能只在进入 MCL 页才恢复。`reconnectIfOffline()` 允许从 offline/idle/failed 进入重连。
 - `MCLDiscovery.swift`：M2 客户端 mDNS 发现（`NWBrowser` 浏览 `_mcl._tcp`，解析 TXT 中的 Host 名/电脑名/设备型号/Harness/端点/指纹/配对窗口到期时间与窗口期一次性邀请字段；弹窗名称拆为 harness 名 + 电脑名两行，旧广播回退从 `- ` 拆分；按设备型号映射 SF Symbols 图标；手动 `start()/stop()` 与全局自动发现租约相互独立；`MCLPairingDismissalStore` 暂时保留但 UI 不调用 10 分钟忽略）。
 - `MCLQRScanner.swift`：M2 扫码入口（`AVCaptureSession` 识别 `mcl://pair?...` 二维码，扫到后填入/发起配对；真机相机未验收）。
 - `MCLDeviceManagementView.swift`：远程首页右上菜单 →「设备管理」：手机端已配对设备列表与忽略配对确认。

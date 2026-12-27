@@ -203,10 +203,18 @@ final class MCLConnectionController: ObservableObject {
     /// 自动开始重连循环；不需要用户重新粘贴邀请。用户断开或关闭 MCL 开关即停止。
     func reconnectIfOffline() {
         guard !isBusy, activeRecord != nil else { return }
-        guard phase == .offline || phase == .idle else { return }
+        guard phase == .offline || phase == .idle || phase == .failed else { return }
         phase = .reconnecting
         statusDetail = nil
         startAutoLoop()
+    }
+
+    /// [MCL] App 冷启动/回前台/开启总开关时的统一恢复入口：
+    /// 先从缓存恢复离线电脑与选中项，再启动已配对设备的自动重连，最后刷新设备列表。
+    func activateFromStorage() {
+        restoreCachedComputers()
+        reconnectIfOffline()
+        refreshPairedDevices()
     }
 
     /// [MCL] 读取 Keychain 中已配对设备的安全摘要供手机端列表显示。

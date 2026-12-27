@@ -155,17 +155,13 @@ struct MCLPlanView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             if enabled {
-                connection.restoreCachedComputers()
-                connection.reconnectIfOffline()
-                connection.refreshPairedDevices()
+                connection.activateFromStorage()
                 discovery.start()
             }
         }
         .onChange(of: enabled) { isOn in
             if isOn {
-                connection.restoreCachedComputers()
-                connection.reconnectIfOffline()
-                connection.refreshPairedDevices()
+                connection.activateFromStorage()
                 discovery.start()
             } else {
                 connection.disconnect()

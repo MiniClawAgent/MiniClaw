@@ -991,6 +991,63 @@ final class MCLConnectionControllerTests: XCTestCase {
         XCTAssertEqual(state.selectedComputer?.isOnline, false)
     }
 
+    func testActivateFromStorageRestoresCacheAndStartsReconnectOnAppLaunch() throws {
+        let dir = tempDirectory()
+        let store = MCLPairRecordStore(service: "com.neartop.miniclaw.mcl.test." + UUID().uuidString)
+        defer {
+            try? store.removeAll()
+            try? FileManager.default.removeItem(at: dir)
+            MCLRuntimeState.shared.reset()
+        }
+        let state = MCLRuntimeState.shared
+        state.reset()
+
+        let host = Curve25519.KeyAgreement.PrivateKey()
+        let device = Curve25519.KeyAgreement.PrivateKey()
+        let key = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: "host-launch", deviceID: "device-launch", pairingID: "pair-launch"
+        )
+        let record = MCLPairRecord(
+            pairID: "pair-launch", hostID: "host-launch", hostName: "启动 Mac",
+            hostPublicKey: MCLPairKeyAgreement.base64(host.publicKey),
+            deviceID: "device-launch",
+            devicePublicKey: MCLPairKeyAgreement.base64(device.publicKey),
+            pairKey: key,
+            transportHints: MCLTransportHints(
+                lanEndpoints: ["wss://127.0.0.1:1/mcl/v1/link"],
+                tlsFingerprint: String(repeating: "c", count: 64)
+            ),
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        try store.save(record)
+        let cache = MCLCacheStore(directory: dir)
+        let snapshot = MCLSnapshot(
+            hostID: "host-launch", hostName: "启动 Mac", modelName: "—",
+            syncedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            workspaces: [MCLWorkspaceGroup(id: "w-launch", name: "启动缓存", sessions: [
+                MCLSessionSummary(id: "s-launch", title: "退出前会话", relativeTime: "1分钟",
+                                  isRunning: false, needsApproval: false),
+            ])],
+            ungroupedSessions: []
+        )
+        try cache.save(snapshot)
+
+        let controller = MCLConnectionController(cacheStore: cache, recordStore: store, runtime: state)
+        controller.activateFromStorage()
+
+        XCTAssertEqual(controller.pairedDevices.map(\.hostID), ["host-launch"])
+        XCTAssertEqual(controller.phase, .reconnecting)
+        XCTAssertEqual(controller.activeHostID, "host-launch")
+        XCTAssertEqual(state.selectedComputerID, "host-launch")
+        XCTAssertEqual(state.selectedComputer?.isOnline, false)
+        XCTAssertEqual(state.workspaces, snapshot.workspaces)
+        XCTAssertEqual(state.workspaces.first?.sessions.first?.title, "退出前会话")
+
+        controller.disconnect()
+        XCTAssertEqual(controller.phase, .offline)
+    }
+
     func testIgnorePairingRemovesPhoneRecordCacheAndComputer() throws {
         let dir = tempDirectory()
         let store = MCLPairRecordStore(service: "com.neartop.miniclaw.mcl.test." + UUID().uuidString)

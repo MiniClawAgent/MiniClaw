@@ -23,6 +23,13 @@ struct MiniClawApp: App {
         // 不再等 HomeView 出现（后台 intent 无 UI 时 HomeView 可能不出现，任务会静默丢失）。
         // HomeView 处仍保留 load 调用（幂等，仅重读磁盘）。
         SessionManager.shared.load()
+        // [MCL] 冷启动尽早恢复离线缓存并开始自动重连：不能等用户进入 MCL 开发者页才恢复，
+        // 否则退出重进后直接进首页远程页会只看到“尚未连接电脑”。
+        let mclEnabledAtLaunch = UserDefaults.standard.object(forKey: MCLFeature.enabledKey) as? Bool
+            ?? MCLFeature.defaultEnabled
+        if mclEnabledAtLaunch {
+            MCLConnectionController.shared.activateFromStorage()
+        }
         // App 启动即创建运行时目录，并同步随版本发布的项目托管规则。
         _ = FileSystemManager.shared
         // 安装崩溃/信号处理器与主线程卡死看门狗（依赖 FileSystemManager 已创建根目录）。
