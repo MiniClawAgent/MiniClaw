@@ -98,6 +98,21 @@ final class MCLPairingCodecTests: XCTestCase {
             XCTAssertEqual(error as? MCLPairingInvitationError, .expired)
         }
     }
+
+    func testDecodeNodeGeneratedPairingQRURI() throws {
+        let uri = "mcl://pair?d=eyJ2ZXJzaW9uIjoxLCJwYWlyaW5nSUQiOiJwYWlyLTEiLCJob3N0SUQiOiJob3N0LTEiLCJob3N0TmFtZSI6IlRlc3QgTWFjIiwiaG9zdFB1YmxpY0tleSI6Imhvc3QtcHVibGljLWtleSIsImVuZHBvaW50Ijoid3NzOi8vMTkyLjE2OC4xLjI6NDI4MDAvbWNsL3YxL2xpbmsiLCJzZWNyZXQiOiJvbmUtdGltZS1wYWlyaW5nLXNlY3JldCIsImV4cGlyZXNBdCI6IjIwMjYtMTItMjdUMTI6MDA6MDBaIiwidGxzRmluZ2VycHJpbnQiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIn0"
+        let now = Date(timeIntervalSince1970: 1_798_369_200) // 2026-12-27T11:00:00Z
+        let value = try MCLPairingCodec.decodeInvitationText(uri, now: now)
+        XCTAssertEqual(value.version, 1)
+        XCTAssertEqual(value.pairingID, "pair-1")
+        XCTAssertEqual(value.hostID, "host-1")
+        XCTAssertEqual(value.hostName, "Test Mac")
+        XCTAssertEqual(value.hostPublicKey, "host-public-key")
+        XCTAssertEqual(value.endpoint, "wss://192.168.1.2:42800/mcl/v1/link")
+        XCTAssertEqual(value.secret, "one-time-pairing-secret")
+        XCTAssertEqual(value.expiresAt, Date(timeIntervalSince1970: 1_798_372_800))
+        XCTAssertEqual(value.tlsFingerprint, String(repeating: "a", count: 64))
+    }
 }
 
 final class MCLCacheStoreTests: XCTestCase {

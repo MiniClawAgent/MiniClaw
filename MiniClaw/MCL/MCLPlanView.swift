@@ -7,6 +7,7 @@ struct MCLPlanView: View {
     @ObservedObject private var connection = MCLConnectionController.shared
     @ObservedObject private var discovery = MCLDiscovery.shared
     @State private var invitationText = ""
+    @State private var showScanner = false
 
     var body: some View {
         List {
@@ -26,6 +27,12 @@ struct MCLPlanView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .privacySensitive()
+
+                    Button {
+                        showScanner = true
+                    } label: {
+                        Label(String(localized: "mcl_scan_button"), systemImage: "qrcode.viewfinder")
+                    }
 
                     Button {
                         Task {
@@ -119,6 +126,15 @@ struct MCLPlanView: View {
         }
         .onDisappear {
             discovery.stop()
+        }
+        .sheet(isPresented: $showScanner) {
+            MCLQRScannerSheet { code in
+                invitationText = code
+                Task {
+                    let paired = await connection.pair(invitationText: code)
+                    if paired { invitationText = "" }
+                }
+            }
         }
     }
 
