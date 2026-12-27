@@ -76,8 +76,9 @@ struct MCLPairingOverlayWindowAnchor: UIViewControllerRepresentable {
 }
 
 /// [MCL] 全局自动配对：任意 App 界面收到附近电脑广播时，从底部弹出配对卡片。
-/// 授权弹窗（工具确认 / ask_user）出现时让位；关闭或下拉忽略该 Host 10 分钟；
-/// 广播关闭时自动收起，用户未关闭且广播仍存在时不会自行消失。
+/// 授权弹窗（工具确认 / ask_user）出现时让位；广播关闭时自动收起。
+/// TEMP(2026-12-27)：10 分钟忽略暂时停用，关闭/下拉只隐藏当前 pairingNonce，
+/// 下一轮新广播（新 nonce）仍会弹出；后期恢复 Host 级 10 分钟忽略。
 struct MCLGlobalPairingOverlay: View {
     let windowModel: MCLPairingOverlayWindowModel
 
@@ -88,8 +89,7 @@ struct MCLGlobalPairingOverlay: View {
     @ObservedObject private var confirmBridge = ToolConfirmationBridge.shared
     @ObservedObject private var askUserBroker = AskUserBroker.shared
     @State private var pairingHost: MCLDiscoveredHost?
-    @State private var suppressionWakeAt: Date?
-    private let dismissals = MCLPairingDismissalStore()
+    @State private var hiddenPairingNonce: String?
 
     private var isAuthBlocked: Bool {
         !confirmBridge.pendingItems.isEmpty || askUserBroker.active != nil
@@ -103,7 +103,7 @@ struct MCLGlobalPairingOverlay: View {
         Group {
             if isCardVisible, let host = pairingHost {
                 ZStack(alignment: .bottom) {
-                    Color.black.opacity(0.42)
+                    Color.black.opacity(0.55)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture { /* 点击遮罩不关闭；只有关闭按钮/下拉忽略或广播结束才收起 */ }
@@ -111,12 +111,12 @@ struct MCLGlobalPairingOverlay: View {
                         dismissCurrent()
                     }, onConnected: {
                         pairingHost = nil
-                        refreshSuppressionWake()
                     })
                     .padding(.horizontal, 10)
-                    .padding(.bottom, 6)
+                    .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+                .ignoresSafeArea(edges: .bottom)
                 .transition(.opacity)
             } else {
                 Color.clear
@@ -124,10 +124,9 @@ struct MCLGlobalPairingOverlay: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.easeOut(duration: 0.22), value: isCardVisible)
+        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: isCardVisible)
         .onAppear {
             windowModel.acceptsTouches = isCardVisible
-            refreshSuppressionWake()
         }
         .onDisappear {
             windowModel.acceptsTouches = false
@@ -157,66 +156,43 @@ struct MCLGlobalPairingOverlay: View {
             if mclEnabled { connection.refreshPairedDevices() }
             syncAutoDiscovery()
         }
-        .task(id: suppressionWakeAt) {
-            guard let wakeAt = suppressionWakeAt else { return }
-            let delay = wakeAt.timeIntervalSinceNow
-            if delay > 0 {
-                do {
-                    try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                } catch {
-                    return
-                }
-            }
-            guard !Task.isCancelled else { return }
-            considerAutoPair(now: Date())
-            refreshSuppressionWake(now: Date())
-        }
     }
 
     private func syncAutoDiscovery() {
         let automatic = mclEnabled && connection.pairedDevices.isEmpty
         discovery.setAutoDiscovery(automatic)
-        if !automatic { pairingHost = nil }
+        if !automatic {
+            pairingHost = nil
+            hiddenPairingNonce = nil
+        }
         considerAutoPair()
-        refreshSuppressionWake()
     }
 
-    private func considerAutoPair(now: Date = Date()) {
+    private func considerAutoPair() {
         guard mclEnabled, connection.pairedDevices.isEmpty else {
             pairingHost = nil
-            refreshSuppressionWake(now: now)
             return
         }
         if let current = pairingHost {
             if discovery.hosts.contains(where: { $0.pairingNonce == current.pairingNonce }) {
-                refreshSuppressionWake(now: now)
                 return
             }
             // 电脑配对广播关闭：允许收起卡片（这是唯一不依赖用户关闭的自动收起原因）。
             pairingHost = nil
         }
         guard let candidate = discovery.hosts.first(where: {
-            $0.canOneClickPair && !dismissals.isDismissed(hostID: $0.hostID, now: now)
+            $0.canOneClickPair && $0.pairingNonce != hiddenPairingNonce
         }) else {
-            refreshSuppressionWake(now: now)
             return
         }
         pairingHost = candidate
-        refreshSuppressionWake(now: now)
     }
 
-    /// 右上角关闭与下拉都走这里：忽略该 Host 的配对请求 10 分钟。
+    /// 右上角关闭与下拉都走这里：TEMP 只隐藏当前 pairingNonce，不做 10 分钟持久化忽略。
     private func dismissCurrent() {
         guard let host = pairingHost else { return }
-        let now = Date()
-        dismissals.dismiss(hostID: host.hostID, now: now)
+        hiddenPairingNonce = host.pairingNonce
         pairingHost = nil
-        refreshSuppressionWake(now: now)
-        considerAutoPair(now: now)
-    }
-
-    private func refreshSuppressionWake(now: Date = Date()) {
-        let next = dismissals.nextExpiry(now: now)
-        if next != suppressionWakeAt { suppressionWakeAt = next }
+        considerAutoPair()
     }
 }

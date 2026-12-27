@@ -25,11 +25,11 @@
 - `MCLClientTransport.swift`：M2 LAN 客户端传输（TLS 证书指纹 pin、配对 HTTP、WSS PairKey HMAC 挑战、请求/响应）；未接 UI。
 - `MCLSnapshotSync.swift`：M3 只读同步桥（认证快照 → DTO → `MCLSnapshot` → 独立缓存 → 远程首页 runtime；离线恢复缓存）；未接远程首页 UI。
 - `MCLConnectionController.swift`：M2/M3 UI 控制器（粘贴邀请 → 配对 → Keychain → WSS 认证 → 快照同步；定时心跳/刷新、断线重连、断开/离线缓存恢复），只在开发者选项 MCL 页使用。
-- `MCLDiscovery.swift`：M2 客户端 mDNS 发现（`NWBrowser` 浏览 `_mcl._tcp`，解析 TXT 中的 Host 名/设备型号/Harness/端点/指纹/配对窗口到期时间与窗口期一次性邀请字段；按设备型号映射 SF Symbols 图标；手动 `start()/stop()` 与全局自动发现租约相互独立；含按 Host 的 10 分钟忽略抑制存储）。
+- `MCLDiscovery.swift`：M2 客户端 mDNS 发现（`NWBrowser` 浏览 `_mcl._tcp`，解析 TXT 中的 Host 名/电脑名/设备型号/Harness/端点/指纹/配对窗口到期时间与窗口期一次性邀请字段；弹窗名称拆为 harness 名 + 电脑名两行，旧广播回退从 `- ` 拆分；按设备型号映射 SF Symbols 图标；手动 `start()/stop()` 与全局自动发现租约相互独立；`MCLPairingDismissalStore` 暂时保留但 UI 不调用 10 分钟忽略）。
 - `MCLQRScanner.swift`：M2 扫码入口（`AVCaptureSession` 识别 `mcl://pair?...` 二维码，扫到后填入/发起配对；真机相机未验收）。
 - `MCLDeviceManagementView.swift`：远程首页右上菜单 →「设备管理」：手机端已配对设备列表与忽略配对确认。
-- `MCLEasyPairSheet.swift`：类似 AirPods 的底部浮动配对卡片：右上关闭按钮、设备型号图标、WSS 地址、仅一个「连接」按钮；点击连接直接用 mDNS TXT 中的短期邀请完成配对，无需粘贴 JSON/扫码。右上关闭与下拉都忽略该 Host 的配对请求 10 分钟。
-- `MCLGlobalPairingOverlay.swift`：全局配对浮层与覆盖窗口。挂在根视图的窗口层级高于首页/全屏设置等 App 页面但低于系统弹窗；总开关开启且本机无已配对设备时自动发现并在任意 App 界面弹出卡片；工具确认或 ask_user 授权弹窗出现时让位，结束后恢复；广播关闭才自动收起（用户未关闭时不会因超时自关）。
+- `MCLEasyPairSheet.swift`：仿系统 AirPods 的底部浮动配对卡片：大圆角（44pt）卡片、接近系统比例的宽高与间距、暗色遮罩、右上 36pt 关闭按钮、两行居中标题（第一行 harness 名 26pt 粗体，第二行电脑名 20pt 中等字重，电脑名小 6pt）、大号设备图标、WSS 地址、底部仅一个「连接」按钮；点击连接直接用 mDNS TXT 中的短期邀请完成配对，无需粘贴 JSON/扫码。TEMP(2026-12-27)：关闭/下拉只隐藏当前 pairingNonce，不做 Host 级 10 分钟忽略，下一轮新广播会重新弹出；后期恢复忽略机制。
+- `MCLGlobalPairingOverlay.swift`：全局配对浮层与覆盖窗口。挂在根视图的窗口层级高于首页/全屏设置等 App 页面但低于系统弹窗；总开关开启且本机无已配对设备时自动发现并在任意 App 界面弹出卡片；工具确认或 ask_user 授权弹窗出现时让位，结束后恢复；广播关闭才自动收起（用户未关闭时不会因超时自关）。临时停用 10 分钟忽略：隐藏状态仅按当前 pairingNonce 记忆，不持久化，新广播窗口会再次展示；后续恢复 Host 级忽略。
 - `MCL/README.md`：本文件（移除清单/维护入口）。
 
 ## 现有主工程触点（可移除范围）

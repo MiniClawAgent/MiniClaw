@@ -1052,6 +1052,7 @@ final class MCLDiscoveryTests: XCTestCase {
             "hostId": "host-mdns",
             "protocolVersion": "v1",
             "hostName": "附近 Mac",
+            "computerName": "MacBook-Air",
             "endpoint": "wss://192.168.1.9:42800/mcl/v1/link",
             "hostModel": "MacBook Air",
             "harnessName": "DeepSeek Harness",
@@ -1078,6 +1079,9 @@ final class MCLDiscoveryTests: XCTestCase {
         XCTAssertEqual(host.tlsFingerprint, String(repeating: "a", count: 64))
         XCTAssertEqual(host.hostModel, "MacBook Air")
         XCTAssertEqual(host.harnessName, "DeepSeek Harness")
+        XCTAssertEqual(host.computerName, "MacBook-Air")
+        XCTAssertEqual(host.displayHarnessName, "DeepSeek Harness")
+        XCTAssertEqual(host.displayComputerName, "MacBook-Air")
         XCTAssertEqual(host.iconSymbol, "macbook")
         XCTAssertTrue(host.canOneClickPair)
         let invitation = try XCTUnwrap(host.invitation)
@@ -1155,6 +1159,25 @@ final class MCLDiscoveryTests: XCTestCase {
         XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: "Mac", hostName: "x"), "desktopcomputer")
         XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: "Windows PC", hostName: "x"), "pc")
         XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: nil, hostName: "unknown-host"), "pc")
+    }
+
+    func testDisplayNameFallsBackToSplittingLegacyCombinedHostName() {
+        let combined = MCLDiscoveredHost(
+            hostID: "legacy", hostName: "MacBook-Air- DeepSeek Harness",
+            endpoint: "wss://192.168.1.9/mcl/v1/link", tlsFingerprint: nil,
+            protocolVersion: "v1", pairingNonce: "n1", expiresAt: now.addingTimeInterval(30)
+        )
+        XCTAssertEqual(combined.displayHarnessName, "DeepSeek Harness")
+        XCTAssertEqual(combined.displayComputerName, "MacBook-Air")
+        XCTAssertEqual(combined.iconSymbol, "macbook")
+
+        let plain = MCLDiscoveredHost(
+            hostID: "plain", hostName: "Nearby Mac",
+            endpoint: "wss://192.168.1.10/mcl/v1/link", tlsFingerprint: nil,
+            protocolVersion: "v1", pairingNonce: "n2", expiresAt: now.addingTimeInterval(30)
+        )
+        XCTAssertEqual(plain.displayHarnessName, "Nearby Mac")
+        XCTAssertNil(plain.displayComputerName)
     }
 
     func testPairingDismissalSuppressesHostForTenMinutesAndPersists() {

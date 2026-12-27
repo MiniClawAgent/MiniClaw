@@ -17,11 +17,12 @@ struct MCLDiscoveredHost: Identifiable, Equatable, Sendable {
     let secret: String?
     let hostModel: String?
     let harnessName: String?
+    let computerName: String?
 
     init(hostID: String, hostName: String, endpoint: String, tlsFingerprint: String?,
          protocolVersion: String, pairingNonce: String, expiresAt: Date,
          version: Int = 1, hostPublicKey: String? = nil, secret: String? = nil,
-         hostModel: String? = nil, harnessName: String? = nil) {
+         hostModel: String? = nil, harnessName: String? = nil, computerName: String? = nil) {
         self.hostID = hostID
         self.hostName = hostName
         self.endpoint = endpoint
@@ -34,6 +35,7 @@ struct MCLDiscoveredHost: Identifiable, Equatable, Sendable {
         self.secret = secret
         self.hostModel = hostModel
         self.harnessName = harnessName
+        self.computerName = computerName
     }
 
     var canOneClickPair: Bool {
@@ -54,11 +56,34 @@ struct MCLDiscoveredHost: Identifiable, Equatable, Sendable {
 
     /// Apple SF Symbol for the Mac hardware, derived from the broadcast model/name.
     var iconSymbol: String {
-        Self.deviceIconSymbol(model: hostModel, hostName: hostName)
+        Self.deviceIconSymbol(model: hostModel, hostName: hostName, computerName: computerName)
     }
 
-    nonisolated static func deviceIconSymbol(model: String?, hostName: String) -> String {
-        let source = [model, hostName]
+    /// 弹窗第一行：harness 名（新广播直接带 harnessName；旧广播从 "- " 拆分）。
+    var displayHarnessName: String {
+        if let harnessName, !harnessName.isEmpty { return harnessName }
+        if let parts = Self.splitHostName(hostName) { return parts.harness }
+        return hostName
+    }
+
+    /// 弹窗第二行：电脑名（新广播带 computerName；旧广播从 "- " 或 hostModel 回退）。
+    var displayComputerName: String? {
+        if let computerName, !computerName.isEmpty { return computerName }
+        if let parts = Self.splitHostName(hostName) { return parts.computer }
+        if let hostModel, !hostModel.isEmpty { return hostModel }
+        return nil
+    }
+
+    nonisolated static func splitHostName(_ name: String) -> (computer: String, harness: String)? {
+        guard let range = name.range(of: "- ", options: .backwards) else { return nil }
+        let computer = String(name[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let harness = String(name[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !computer.isEmpty, !harness.isEmpty else { return nil }
+        return (computer, harness)
+    }
+
+    nonisolated static func deviceIconSymbol(model: String?, hostName: String, computerName: String? = nil) -> String {
+        let source = [model, computerName, hostName]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
@@ -79,6 +104,7 @@ struct MCLDiscoveredHost: Identifiable, Equatable, Sendable {
 }
 
 /// [MCL] 手机端关闭/下拉忽略配对请求的 10 分钟抑制记录（按 Host 持久化）。
+/// TEMP(2026-12-27)：全局浮层暂时停用该忽略机制，仅保留存储结构供后期恢复。
 struct MCLPairingDismissalStore {
     static let defaultsKey = "mcl.easyPair.dismissedUntil"
     static let duration: TimeInterval = 10 * 60
@@ -287,7 +313,8 @@ final class MCLDiscovery: ObservableObject {
             hostPublicKey: value("hostPublicKey"),
             secret: value("secret"),
             hostModel: value("hostModel"),
-            harnessName: value("harnessName")
+            harnessName: value("harnessName"),
+            computerName: value("computerName")
         )
     }
 
