@@ -32,6 +32,7 @@ final class MCLRemoteSessionDTOTests: XCTestCase {
         XCTAssertEqual(page.messages[1].reasoning, ["先看看"])
         XCTAssertEqual(page.messages[1].tools.first?.callID, "call-1")
         XCTAssertTrue(page.messages[1].tools.first?.success == true)
+        XCTAssertNil(page.messages[1].tools.first?.pending)
         XCTAssertEqual(page.cursor, 2)
         XCTAssertTrue(page.hasMore)
         XCTAssertEqual(page.state?.pendingInput, ["question"])
@@ -88,7 +89,7 @@ final class MCLRemoteSessionSupportTests: XCTestCase {
             reasoning: ["第一步", "第二步"],
             tools: [MCLHistoryTool(
                 id: "call-1", callID: "call-1", name: "read_file",
-                arguments: "{\"path\":\"README.md\"}", resultText: "ok", success: true
+                arguments: "{\"path\":\"README.md\"}", resultText: "ok", success: true, pending: false
             )],
             createdAt: 1_000
         )
@@ -122,6 +123,21 @@ final class MCLRemoteSessionSupportTests: XCTestCase {
         XCTAssertEqual(chat.content, "手机发来的消息")
         XCTAssertTrue(chat.reasoningSegments.isEmpty)
         XCTAssertTrue(chat.toolCalls.isEmpty)
+    }
+
+    func testPendingToolMapsToRunningToolEvent() {
+        let dto = MCLHistoryMessage(
+            id: "process-1-2", seq: 2, role: "assistant", text: "",
+            reasoning: ["思考"], tools: [MCLHistoryTool(
+                id: "call-running", callID: "call-running", name: "context:runtime-context",
+                arguments: "{\"kind\":\"runtime-context\"}", resultText: "", success: false, pending: true
+            )], createdAt: 2_000
+        )
+        let chat = MCLRemoteSessionSupport.chatMessage(from: dto, hostID: "host-1", sessionID: "s-1")
+        XCTAssertEqual(chat.toolCalls.count, 1)
+        XCTAssertTrue(chat.toolCalls[0].isRunning)
+        XCTAssertFalse(chat.toolCalls[0].success)
+        XCTAssertEqual(chat.reasoningSegments.map(\.text), ["思考"])
     }
 
     func testHostErrorsMapToLocalizedRemoteMessages() {
@@ -184,6 +200,20 @@ final class MCLRemoteConversationModelTests: XCTestCase {
         XCTAssertEqual(first.summary, summary)
         XCTAssertEqual(first.chatSession.messages.count, 0)
         XCTAssertFalse(first.pendingApproval)
+    }
+
+    func testSummaryUpdatesKeepModelIdentityAndSessionTitle() {
+        let model = makeModel()
+        let next = MCLSessionSummary(
+            id: "s-1", title: "新标题", relativeTime: "刚刚", isRunning: true, needsApproval: true
+        )
+        model.updateSummary(next)
+        XCTAssertEqual(model.summary, next)
+        XCTAssertEqual(model.chatSession.title, "新标题")
+        model.updateSummary(MCLSessionSummary(
+            id: "other", title: "别的会话", relativeTime: "刚刚", isRunning: false, needsApproval: false
+        ))
+        XCTAssertEqual(model.summary, next)
     }
 
     func testHistoryPagesMergeDedupeSortAndTrackRunningState() {

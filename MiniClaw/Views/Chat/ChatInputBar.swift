@@ -2,6 +2,13 @@ import SwiftUI
 import UIKit
 import Combine
 
+/// [MCL] 远程会话复用输入栏时的轻量运行态；本机仍由 ChatSessionRuntime 驱动。
+enum ChatInputRunPhase: Equatable {
+    case idle
+    case responding
+    case paused
+}
+
 /// 输入栏：一块玻璃胶囊，形态参考液态玻璃风格；只负责取文字、展示附件缩略图、触发命令面板。
 /// 聚焦（或下方附件面板打开）时变两行：第一行输入内容，第二行附件按钮 + 发送键。
 /// 高度由自身 GeometryReader 实测一次，同时喂给面板偏移与列表 inset（单一事实）。
@@ -43,6 +50,8 @@ struct ChatInputBar: View {
     let onVoiceRelease: () -> Void
     let onVoiceFinish: () -> Void
     let onVoiceCancel: () -> Void
+    /// 远程会话等没有 ChatSessionRuntime 的宿主可传入自己的运行态。
+    var runPhase: ChatInputRunPhase? = nil
 
     /// S173：SwiftUI LongPressGesture 在 simultaneousGesture 下点击就会提前识别（minimumDuration
     /// 0.5 也拦不住）。自己用 DragGesture(minimumDistance:0) 观察按下/移动/抬起，再用 0.35s
@@ -93,6 +102,7 @@ struct ChatInputBar: View {
             voicePressRejected = false
         }
         .onChange(of: runtime?.phase) { _ in refreshInputPlaceholder() }
+        .onChange(of: runPhase) { _ in refreshInputPlaceholder() }
         .onReceive(runtime?.objectWillChange.eraseToAnyPublisher()
                    ?? Empty<Void, Never>().eraseToAnyPublisher()) { _ in
             // ObservableObject.objectWillChange 在 @Published 写入前同步发出，下一轮再读才是新 phase。
@@ -417,15 +427,23 @@ struct ChatInputBar: View {
     /// [S143] 占位文案随对话状态变化（恢复旧版语义）：
     /// 回复中=可继续输入进队列；已暂停=输入并发送以加入队列；空闲=普通提示。
     private var messageFieldPlaceholder: String {
-        if let runtime {
-            if runtime.isPaused {
-                return String(localized: "paused_type_a_message_and_tap_send_to_join_the_queue")
-            }
-            if runtime.isResponding {
-                return String(localized: "the_agent_is_replying_you_can_keep_typing_to_queue_more_messages")
-            }
+        switch activeRunPhase {
+        case .paused:
+            return String(localized: "paused_type_a_message_and_tap_send_to_join_the_queue")
+        case .responding:
+            return String(localized: "the_agent_is_replying_you_can_keep_typing_to_queue_more_messages")
+        case .idle:
+            return String(localized: "type_a_message")
         }
-        return String(localized: "type_a_message")
+    }
+
+    private var activeRunPhase: ChatInputRunPhase {
+        if let runtime {
+            if runtime.isPaused { return .paused }
+            if runtime.isResponding { return .responding }
+            return .idle
+        }
+        return runPhase ?? .idle
     }
 
     private func refreshInputPlaceholder() {
@@ -533,6 +551,9 @@ struct ChatInputBar: View {
         if let runtime {
             ChatRuntimePrimaryButton(runtime: runtime, hasContent: hasSendableContent, action: send,
                                       onPause: onPause, onResume: onResume, onStop: onStop)
+        } else if runPhase != nil {
+            ChatPhasePrimaryButton(phase: runPhase ?? .idle, hasContent: hasSendableContent, action: send,
+                                   onPause: onPause, onResume: onResume, onStop: onStop)
         } else {
             ChatIdlePrimaryButton(hasContent: hasSendableContent, action: send)
         }
@@ -686,12 +707,30 @@ private struct ChatRuntimePrimaryButton: View {
     let onResume: () -> Void
     let onStop: () -> Void
 
+    var body: some View {
+        ChatPhasePrimaryButton(
+            phase: runtime.isPaused ? .paused : (runtime.isResponding ? .responding : .idle),
+            hasContent: hasContent, action: action,
+            onPause: onPause, onResume: onResume, onStop: onStop
+        )
+    }
+}
+
+/// [MCL] 值类型运行态主按钮，供远程会话输入栏复用本机按钮外观与四态语义。
+private struct ChatPhasePrimaryButton: View {
+    let phase: ChatInputRunPhase
+    let hasContent: Bool
+    let action: () -> Void
+    let onPause: () -> Void
+    let onResume: () -> Void
+    let onStop: () -> Void
+
     private var isEmpty: Bool { !hasContent }
-    private var busy: Bool { runtime.isPaused || runtime.isResponding }
+    private var busy: Bool { phase == .paused || phase == .responding }
 
     private var primaryAction: () -> Void {
-        if runtime.isPaused { return isEmpty ? onResume : action }
-        if runtime.isResponding { return isEmpty ? onPause : action }
+        if phase == .paused { return isEmpty ? onResume : action }
+        if phase == .responding { return isEmpty ? onPause : action }
         return action
     }
 
@@ -712,19 +751,19 @@ private struct ChatRuntimePrimaryButton: View {
     }
 
     private var accessibilityLabel: String {
-        if runtime.isPaused { return isEmpty ? String(localized: "resume_generation") : String(localized: "send") }
-        if runtime.isResponding { return isEmpty ? String(localized: "pause_generation") : String(localized: "send") }
+        if phase == .paused { return isEmpty ? String(localized: "resume_generation") : String(localized: "send") }
+        if phase == .responding { return isEmpty ? String(localized: "pause_generation") : String(localized: "send") }
         return String(localized: "send")
     }
 
     @ViewBuilder private var label: some View {
-        if runtime.isPaused && isEmpty {
+        if phase == .paused && isEmpty {
             Image(systemName: "play.fill")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
                 .background(Color(uiColor: ChatLayoutMetrics.accentColor), in: Circle())
-        } else if runtime.isResponding && isEmpty {
+        } else if phase == .responding && isEmpty {
             Image(systemName: "stop.fill")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(.yellow)

@@ -22,6 +22,8 @@ struct MCLHistoryTool: Codable, Equatable, Sendable {
     let arguments: String
     let resultText: String
     let success: Bool
+    /// Host reports a tool-call whose `tool/result` has not arrived yet.
+    let pending: Bool?
 }
 
 struct MCLSessionRunState: Codable, Equatable, Sendable {
@@ -105,6 +107,7 @@ enum MCLRemoteSessionSupport {
                     arguments: tool.arguments,
                     resultText: tool.resultText,
                     success: tool.success,
+                    isRunning: tool.pending == true,
                     timestamp: Date(timeIntervalSince1970: (message.createdAt ?? 0) / 1000),
                     timelineOrder: message.reasoning.count + index
                 )
@@ -151,7 +154,7 @@ extension MCLSessionFollowFrame {
 @MainActor
 final class MCLRemoteConversationModel: ObservableObject {
     let hostID: String
-    let summary: MCLSessionSummary
+    @Published private(set) var summary: MCLSessionSummary
     let chatSession: ChatSession
     private let connection: MCLConnectionController
 
@@ -177,6 +180,7 @@ final class MCLRemoteConversationModel: ObservableObject {
     private var refreshTask: Task<Void, Never>?
     private var refreshPending = false
     private var followAttempt = 0
+    private var didLoadInitial = false
 
     init(hostID: String, summary: MCLSessionSummary,
          connection: MCLConnectionController = .shared) {
@@ -197,11 +201,33 @@ final class MCLRemoteConversationModel: ObservableObject {
         connection.phase == .connected && !isSending && !isLoading
     }
 
+    var hasLoadedInitial: Bool { didLoadInitial }
+
+    func updateSummary(_ newSummary: MCLSessionSummary) {
+        guard newSummary.id == summary.id, newSummary != summary else { return }
+        summary = newSummary
+        chatSession.title = newSummary.title
+    }
+
     func start() async {
         guard !started else { return }
         started = true
-        await loadInitial()
+        if !didLoadInitial {
+            await loadInitial()
+        } else if !isLoading {
+            await reloadLatest()
+        }
         await startFollowingIfPossible()
+    }
+
+    /// [MCL] M4 feedback: background preload/refresh of a prefetched model.
+    /// Uses the dedicated background socket so interactive sends stay fast.
+    func preload(usingBackground: Bool = true) async {
+        if !didLoadInitial {
+            await loadInitial(usingBackground: usingBackground)
+        } else if !isLoading && !isLoadingOlder {
+            await reloadLatest(usingBackground: usingBackground)
+        }
     }
 
     func connectionBecameConnected() async {
@@ -222,6 +248,7 @@ final class MCLRemoteConversationModel: ObservableObject {
     }
 
     func leave() {
+        started = false
         followAttempt += 1
         refreshTask?.cancel()
         refreshTask = nil
@@ -230,13 +257,14 @@ final class MCLRemoteConversationModel: ObservableObject {
         isFollowing = false
     }
 
-    func loadInitial() async {
+    func loadInitial(usingBackground: Bool = false) async {
         guard !isLoading else { return }
         isLoading = true
         errorText = nil
         do {
-            let page = try await connection.fetchRemoteHistory(sessionID: summary.id)
+            let page = try await fetchHistory(usingBackground: usingBackground)
             isLoading = false
+            didLoadInitial = true
             applyHistoryPage(page, replacing: true)
         } catch {
             isLoading = false
@@ -260,6 +288,18 @@ final class MCLRemoteConversationModel: ObservableObject {
             isLoadingOlder = false
             errorText = String(localized: "mcl_remote_history_error")
         }
+    }
+
+    private func fetchHistory(beforeSeq: Int? = nil, maxMessages: Int = 30,
+                              usingBackground: Bool = false) async throws -> MCLHistoryPage {
+        if usingBackground {
+            return try await connection.fetchRemoteHistoryInBackground(
+                sessionID: summary.id, beforeSeq: beforeSeq, maxMessages: maxMessages
+            )
+        }
+        return try await connection.fetchRemoteHistory(
+            sessionID: summary.id, beforeSeq: beforeSeq, maxMessages: maxMessages
+        )
     }
 
     @discardableResult
@@ -443,9 +483,9 @@ final class MCLRemoteConversationModel: ObservableObject {
         }
     }
 
-    private func reloadLatest() async {
+    private func reloadLatest(usingBackground: Bool = false) async {
         do {
-            let page = try await connection.fetchRemoteHistory(sessionID: summary.id)
+            let page = try await fetchHistory(usingBackground: usingBackground)
             errorText = nil
             applyHistoryPage(page)
             clearLiveIfFinalized()

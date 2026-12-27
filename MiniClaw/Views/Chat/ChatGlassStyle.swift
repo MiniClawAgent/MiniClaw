@@ -69,17 +69,19 @@ struct AppHeaderTitlePills: View {
     /// [S221] 转场所需的源胶囊 global frame；首页不传（nil）则不参与测量。
     var onTitleFrame: ((CGRect) -> Void)? = nil
     var onModelFrame: ((CGRect) -> Void)? = nil
+    /// [MCL] 远程会话只有状态摘要，不打开本机设置；隐藏可点击提示并改为静态胶囊。
+    var isInteractive: Bool = true
 
     var body: some View {
         VStack(spacing: 2) {
             pill(title: title,
                  font: .system(size: 13, weight: .semibold),
                  horizontalPadding: 10, verticalPadding: 4,
-                 action: onTitleTap, onFrame: onTitleFrame)
+                 action: onTitleTap, onFrame: onTitleFrame, showsChevron: isInteractive)
             pill(title: model,
                  font: .system(size: 10, weight: .medium),
                  horizontalPadding: 8, verticalPadding: 2.5,
-                 action: onModelTap, onFrame: onModelFrame)
+                 action: onModelTap, onFrame: onModelFrame, showsChevron: isInteractive)
         }
         .transaction { $0.animation = nil }
     }
@@ -87,26 +89,36 @@ struct AppHeaderTitlePills: View {
     private func pill(title: String, font: Font,
                       horizontalPadding: CGFloat, verticalPadding: CGFloat,
                       action: @escaping () -> Void,
-                      onFrame: ((CGRect) -> Void)?) -> some View {
-        Button(action: action) {
-            ChatGlass.apply(
-                HStack(spacing: 3) {
-                    Text(title)
-                        .font(font)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
+                      onFrame: ((CGRect) -> Void)?,
+                      showsChevron: Bool) -> some View {
+        let label = ChatGlass.apply(
+            HStack(spacing: 3) {
+                Text(title)
+                    .font(font)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if showsChevron {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 7, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, verticalPadding)
-                .contentShape(Capsule()),
-                cornerRadius: 14)
+            }
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, verticalPadding)
+            .contentShape(Capsule()),
+            cornerRadius: 14)
+        return Group {
+            if isInteractive {
+                Button(action: action) { label }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(title)
+                    .accessibilityAddTraits(.isButton)
+            } else {
+                label
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(title)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(.isButton)
         .background(GeometryReader { proxy in
             Color.clear
                 .onAppear { onFrame?(proxy.frame(in: .global)) }

@@ -166,6 +166,7 @@ struct MCLRemoteHomeView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { MCLRemoteSessionStore.shared.activate() }
     }
 
     private var workspaceList: some View {
@@ -274,6 +275,7 @@ struct MCLRemoteSearchResultsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { MCLRemoteSessionStore.shared.activate() }
     }
 }
 
@@ -295,6 +297,8 @@ private struct MCLRemoteSessionList: View {
                             openedSession = session
                         } label: {
                             MCLRemoteSessionRow(session: session)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                             .mclRemoteSessionCardListRow()
@@ -310,6 +314,8 @@ private struct MCLRemoteSessionList: View {
                             openedSession = session
                         } label: {
                             MCLRemoteSessionRow(session: session)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                             .mclRemoteSessionCardListRow()
@@ -332,8 +338,20 @@ private struct MCLRemoteSessionList: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .hideTopScrollEdgeEffect()
-        .fullScreenCover(item: $openedSession) { session in
-            MCLRemoteConversationView(hostID: hostID, summary: session)
+        .navigationDestination(isPresented: Binding(
+            get: { openedSession != nil },
+            set: { presented in
+                if !presented {
+                    if let session = openedSession {
+                        MCLRemoteSessionStore.shared.sessionClosed(hostID: hostID, sessionID: session.id)
+                    }
+                    openedSession = nil
+                }
+            }
+        )) {
+            if let session = openedSession {
+                MCLRemoteConversationView(hostID: hostID, summary: session)
+            }
         }
     }
 }

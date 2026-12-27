@@ -1,34 +1,144 @@
 import SwiftUI
 import UIKit
 
-/// [MCL] M4 远程会话页：历史分页、发送、实时流式内容、停止当前回合。
-/// 消息渲染复用本机的 RowProjection → HeightAuthority → ChatListController → ChatRowCell，
-/// 但数据来自 DSH Host 会话桥，不写入本机会话库。
+/// [MCL] M4 feedback: remote conversation presented as a real NavigationStack
+/// push (right-to-left, system back/swipe). It reuses the local chat page's
+/// primitives: ChatListRepresentable/ChatListController, ChatHeaderBackdrop,
+/// AppHeaderTitlePills, ChatInputBar, SlashCommandOverlay and the attachment
+/// panel/picker. Local-only features (runtime, queue, subagent, TTS, local
+/// drafts/settings) stay out of the remote page.
 struct MCLRemoteConversationView: View {
-    @Environment(\.dismiss) private var dismiss
     @StateObject private var model: MCLRemoteConversationModel
     @StateObject private var viewport = ChatViewportMetrics()
+    @StateObject private var voiceInput = VoiceDictationController()
     @ObservedObject private var connection = MCLConnectionController.shared
-    @State private var input = ""
-    @FocusState private var inputFocused: Bool
+    @AppStorage("dev.attachmentPanelInput") private var usesAttachmentPanelInput = false
+
+    @State private var inputText = ""
+    @State private var pendingAttachments: [InputAttachment] = []
+    @State private var attachmentSource: ChatAttachmentSource?
+    @State private var attachmentNotice: String?
+    @State private var showAttachmentPanel = false
+    @State private var keyboardHeight: CGFloat = 0
+    @State private var lastKeyboardHeight: CGFloat = 0
+    @State private var keyboardAnimationDuration: Double = 0.25
+    @FocusState private var isInputFocused: Bool
 
     init(hostID: String, summary: MCLSessionSummary) {
-        _model = StateObject(wrappedValue: MCLRemoteConversationModel(hostID: hostID, summary: summary))
+        _model = StateObject(wrappedValue: MCLRemoteSessionStore.shared.model(hostID: hostID, summary: summary))
     }
 
     var body: some View {
         ZStack {
-            ThemeBackground(slot: .chat).ignoresSafeArea()
-            VStack(spacing: 0) {
-                header
-                if let error = model.errorText {
-                    errorBanner(error)
+            ThemeBackground(slot: .chat)
+            ChatListRepresentable(
+                session: model.chatSession,
+                revision: model.revision,
+                bandHeight: bandHeight,
+                viewport: viewport,
+                experimentalInput: usesAttachmentPanelInput,
+                scrollToMessageID: nil,
+                searchQuery: nil,
+                onScrollTargetConsumed: {},
+                preserveScrollOnRevision: true,
+                bindStream: false
+            )
+            .ignoresSafeArea(.container, edges: [.top, .bottom])
+            .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
+            .id(model.chatSession.id)
+
+            if model.chatSession.messages.isEmpty {
+                emptyState
+            }
+            ChatHeaderBackdrop(tint: Color(uiColor: ChatLayoutMetrics.accentColor))
+        }
+        .overlay(alignment: .top) {
+            remoteTopOverlays
+        }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: ChatLayoutMetrics.queueRowSpacing) {
+                if let attachmentNotice {
+                    ChatAttachmentNotice(text: attachmentNotice) { self.attachmentNotice = nil }
                 }
-                if model.hasMore || model.isLoadingOlder {
-                    loadOlderBar
+                ChatInputBar(
+                    text: $inputText,
+                    attachments: $pendingAttachments,
+                    focus: $isInputFocused,
+                    onDismissKeyboard: dismissKeyboard,
+                    commands: remoteSlashCommands,
+                    onSlashCommand: handleSlashCommand,
+                    usesExperimentalInput: usesAttachmentPanelInput,
+                    onPickAttachments: { attachmentSource = $0 },
+                    isExpanded: isInputBarExpanded,
+                    isAttachmentPanelShown: isAttachmentControlActive,
+                    onToggleAttachmentPanel: toggleAttachmentPanel,
+                    onSend: submitRemote,
+                    runtime: nil,
+                    onPause: { Task { await model.stop() } },
+                    onResume: {},
+                    onStop: { Task { await model.stop() } },
+                    viewport: viewport,
+                    voiceInput: voiceInput,
+                    voiceInputEnabled: false,
+                    onVoicePress: {},
+                    onVoiceRelease: {},
+                    onVoiceFinish: {},
+                    onVoiceCancel: {},
+                    runPhase: inputRunPhase
+                )
+                .overlay(alignment: .bottom) {
+                    if !isInputBarExpanded {
+                        Text(String(localized: "ai_generated_disclaimer"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .offset(y: 21)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
-                chatContent
-                inputBar
+            }
+            .padding(.horizontal, ChatLayoutMetrics.horizontalInset)
+            .padding(.bottom, 8 + bottomReserveHeight)
+        }
+        .overlay(alignment: .bottom) {
+            if usesAttachmentPanelInput && showAttachmentPanel {
+                ChatAttachmentPanel(
+                    selectedPhotoAssetIDs: Set(pendingAttachments.compactMap(\.sourcePhotoAssetID)),
+                    onSelectSource: selectAttachmentSource,
+                    onPickURLs: addSelectedPhotoURLs,
+                    onDeselectAsset: deselectPhotoAsset
+                )
+                .frame(height: attachmentPanelTotalHeight)
+                .offset(y: windowBottomSafeArea)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .modifier(IgnoreKeyboardSafeAreaForAttachmentPanel(enabled: usesAttachmentPanelInput))
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                AppHeaderTitlePills(
+                    title: model.summary.title,
+                    model: statusText,
+                    onTitleTap: {},
+                    onModelTap: {},
+                    isInteractive: false
+                )
+            }
+            ToolbarItem(placement: .navigationBarTrailing) { remoteMenu }
+        }
+        .fullScreenCover(item: $attachmentSource, onDismiss: {
+            if usesAttachmentPanelInput { isInputFocused = true }
+        }) { source in
+            ChatAttachmentPicker(source: source) { urls in
+                guard !urls.isEmpty else { return }
+                pendingAttachments.append(contentsOf:
+                    ChatAttachmentStore.importFiles(urls, sessionID: model.chatSession.id))
+                attachmentNotice = String(localized: "mcl_remote_attachments_unavailable")
             }
         }
         .task { await model.start() }
@@ -39,34 +149,36 @@ struct MCLRemoteConversationView: View {
                 model.connectionBecameDisconnected()
             }
         }
-        .onDisappear { model.leave() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let value = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue else { return }
+            guard usesAttachmentPanelInput, isInputFocused, attachmentSource == nil,
+                  !showAttachmentPanel else { return }
+            let height = UIScreen.main.bounds.height - value.cgRectValue.minY
+            if height > 80 && height <= 480 {
+                let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+                let effectiveDuration = max(0.18, duration * 0.65)
+                keyboardAnimationDuration = effectiveDuration
+                lastKeyboardHeight = height
+                if abs(height - keyboardHeight) > 0.5 {
+                    withAnimation(.easeOut(duration: effectiveDuration)) { keyboardHeight = height }
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            guard usesAttachmentPanelInput else { return }
+            if keyboardHeight != 0 {
+                withAnimation(.easeOut(duration: keyboardAnimationDuration)) { keyboardHeight = 0 }
+            }
+            if isInputFocused && !showAttachmentPanel { isInputFocused = false }
+        }
+        .onChange(of: bottomReserveHeight) { _ in
+            guard usesAttachmentPanelInput else { return }
+            DispatchQueue.main.async { viewport.renotifyAfterLayout() }
+            viewport.followLayoutAnimation(duration: keyboardAnimationDuration)
+        }
     }
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            Button(String(localized: "done")) { dismiss() }
-                .fontWeight(.medium)
-            Spacer(minLength: 8)
-            VStack(spacing: 2) {
-                Text(model.summary.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                Text(statusText)
-                    .font(.caption)
-                    .foregroundStyle(model.pendingApproval ? Color.orange : Color.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            // 与左侧“完成”等宽，保持标题真正居中；不额外加没有被要求的按钮。
-            Text(String(localized: "done"))
-                .fontWeight(.medium)
-                .opacity(0)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.bar)
-    }
+    // MARK: - Header and top overlays
 
     private var statusText: String {
         if model.pendingApproval { return String(localized: "mcl_remote_waiting_computer") }
@@ -74,159 +186,248 @@ struct MCLRemoteConversationView: View {
         return String(localized: "mcl_remote_status_idle")
     }
 
-    private func errorBanner(_ error: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-            Text(error)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-            Spacer(minLength: 8)
-            Button(String(localized: "mcl_remote_retry")) {
-                Task { await model.retry() }
-            }
-            .font(.footnote.weight(.medium))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color.orange.opacity(0.10))
+    private var inputRunPhase: ChatInputRunPhase {
+        (model.isRunning || model.isSending) ? .responding : .idle
     }
 
-    private var loadOlderBar: some View {
-        HStack(spacing: 6) {
-            if model.isLoadingOlder {
-                ProgressView().controlSize(.small)
-            } else {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 11, weight: .semibold))
+    private var remoteMenu: some View {
+        Menu {
+            if model.isRunning {
+                Button(role: .destructive) {
+                    Task { await model.stop() }
+                } label: {
+                    Label(String(localized: "stop_generation"), systemImage: "stop.circle")
+                }
+                Divider()
             }
-            Text(String(localized: "mcl_remote_load_older"))
-                .font(.footnote)
+            Button {
+                Task { await model.retry() }
+            } label: {
+                Label(String(localized: "mcl_remote_retry"), systemImage: "arrow.clockwise")
+            }
+            if model.hasMore {
+                Button {
+                    Task { await model.loadOlder() }
+                } label: {
+                    Label(String(localized: "mcl_remote_load_older"), systemImage: "arrow.up")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
         }
-        .foregroundStyle(.secondary)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard !model.isLoadingOlder else { return }
-            Task { await model.loadOlder() }
-        }
-        .accessibilityAddTraits(.isButton)
+        .transaction { $0.animation = nil }
     }
 
     @ViewBuilder
-    private var chatContent: some View {
-        if model.isLoading && model.chatSession.messages.isEmpty {
+    private var remoteTopOverlays: some View {
+        VStack(spacing: 8) {
+            if let error = model.errorText {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    Button(String(localized: "mcl_remote_retry")) {
+                        Task { await model.retry() }
+                    }
+                    .font(.footnote.weight(.medium))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 12)
+            }
+            if model.hasMore || model.isLoadingOlder {
+                Button {
+                    guard !model.isLoadingOlder else { return }
+                    Task { await model.loadOlder() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if model.isLoadingOlder {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        Text(String(localized: "mcl_remote_load_older"))
+                            .font(.footnote)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isLoadingOlder)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if model.isLoading {
             VStack(spacing: 10) {
-                Spacer()
                 ProgressView()
                 Text(String(localized: "loading"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Spacer()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if model.chatSession.messages.isEmpty {
+            .allowsHitTesting(false)
+        } else {
             VStack(spacing: 8) {
-                Spacer()
                 Image(systemName: "bubble.left.and.bubble.right")
                     .font(.system(size: 34))
                     .foregroundStyle(.secondary)
                 Text(String(localized: "mcl_remote_empty_history"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Spacer()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+        }
+    }
+
+    // MARK: - Remote slash commands
+
+    private var remoteSlashCommands: [SlashCommandItem] {
+        [
+            SlashCommandItem(
+                id: "remote-stop", icon: "stop.circle", title: "/stop",
+                subtitle: String(localized: "mcl_remote_command_stop_subtitle"), kind: .action
+            ),
+            SlashCommandItem(
+                id: "remote-refresh", icon: "arrow.clockwise", title: "/refresh",
+                subtitle: String(localized: "mcl_remote_command_refresh_subtitle"), kind: .action
+            ),
+            SlashCommandItem(
+                id: "remote-older", icon: "arrow.up", title: "/loadolder",
+                subtitle: String(localized: "mcl_remote_command_older_subtitle"), kind: .action
+            ),
+        ]
+    }
+
+    private func handleSlashCommand(_ cmd: SlashCommandItem) {
+        if let index = inputText.lastIndex(of: "/"),
+           !inputText[inputText.index(after: index)...].contains(" ") {
+            inputText = String(inputText[..<index])
+        }
+        switch cmd.id {
+        case "remote-stop":
+            Task { await model.stop() }
+        case "remote-refresh":
+            Task { await model.retry() }
+        case "remote-older":
+            Task { await model.loadOlder() }
+        default:
+            break
+        }
+    }
+
+    // MARK: - Sending
+
+    private func submitRemote(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if let command = remoteSlashCommands.first(where: { $0.title == trimmed }) {
+            handleSlashCommand(command)
+            return true
+        }
+        guard pendingAttachments.isEmpty else {
+            attachmentNotice = String(localized: "mcl_remote_attachments_unavailable")
+            return false
+        }
+        // Optimistically clear through ChatInputBar's Bool contract, then restore
+        // the draft if the Host rejects the prompt.
+        Task { @MainActor in
+            let accepted = await model.send(raw)
+            if accepted {
+                inputText = ""
+                attachmentNotice = nil
+                dismissKeyboard()
+            } else if inputText.isEmpty {
+                inputText = raw
+            }
+        }
+        return true
+    }
+
+    // MARK: - Composer geometry (same rules as ChatView)
+
+    private var bandHeight: CGFloat {
+        let accessoryCount = attachmentNotice == nil ? 0 : 1
+        return CGFloat(accessoryCount)
+            * (ChatLayoutMetrics.queueRowHeight + ChatLayoutMetrics.queueRowSpacing)
+    }
+
+    private var isInputBarExpanded: Bool {
+        guard usesAttachmentPanelInput else { return isInputFocused }
+        return isInputFocused || showAttachmentPanel || keyboardHeight > 0
+    }
+
+    private var isAttachmentControlActive: Bool { showAttachmentPanel }
+
+    private var bottomReserveHeight: CGFloat {
+        guard usesAttachmentPanelInput else { return 0 }
+        if showAttachmentPanel { return max(0, lastKeyboardHeight - windowBottomSafeArea) }
+        if keyboardHeight > 0 { return max(0, keyboardHeight - windowBottomSafeArea) }
+        return 0
+    }
+
+    private var attachmentPanelTotalHeight: CGFloat {
+        max(200, lastKeyboardHeight > 80 ? lastKeyboardHeight : (340 + windowBottomSafeArea))
+    }
+
+    private var windowBottomSafeArea: CGFloat {
+        let raw = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first(where: { $0.isKeyWindow })?
+            .safeAreaInsets.bottom ?? 0
+        return (raw >= 0 && raw <= 80) ? raw : 34
+    }
+
+    private func toggleAttachmentPanel() {
+        if showAttachmentPanel {
+            keyboardHeight = lastKeyboardHeight
+            withAnimation(.easeOut(duration: keyboardAnimationDuration)) {
+                showAttachmentPanel = false
+                isInputFocused = true
+            }
         } else {
-            MCLRemoteChatListRepresentable(
-                session: model.chatSession,
-                revision: model.revision,
-                viewport: viewport
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            isInputFocused = false
+            withAnimation(.easeOut(duration: 0.18)) { showAttachmentPanel = true }
         }
     }
 
-    private var inputBar: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField(String(localized: "mcl_remote_input_placeholder"), text: $input, axis: .vertical)
-                .lineLimit(1...5)
-                .focused($inputFocused)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.primary.opacity(0.06))
-                )
-                .disabled(model.isSending)
-                .onSubmit {
-                    submit()
-                }
-
-            if model.isRunning {
-                Button {
-                    Task { await model.stop() }
-                } label: {
-                    if model.isStopping {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 14, weight: .bold))
-                    }
-                }
-                .frame(width: 38, height: 38)
-                .background(Circle().fill(Color.red.opacity(0.14)))
-                .foregroundStyle(.red)
-                .disabled(model.isStopping)
-                .accessibilityLabel(Text(String(localized: "stop_generation")))
-            }
-
-            Button(action: submit) {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 32))
-            }
-            .disabled(!model.canSend || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel(Text(String(localized: "send")))
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.bar)
+    private func selectAttachmentSource(_ source: ChatAttachmentSource) {
+        showAttachmentPanel = false
+        attachmentSource = source
     }
 
-    private func submit() {
-        let text = input
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        Task {
-            if await model.send(text) {
-                input = ""
-                inputFocused = true
+    private func addSelectedPhotoURLs(_ assetID: String, _ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        var imported = ChatAttachmentStore.importFiles(urls, sessionID: model.chatSession.id)
+        for i in imported.indices { imported[i].sourcePhotoAssetID = assetID }
+        pendingAttachments.append(contentsOf: imported)
+        attachmentNotice = String(localized: "mcl_remote_attachments_unavailable")
+    }
+
+    private func deselectPhotoAsset(_ assetID: String) {
+        let matched = pendingAttachments.filter { $0.sourcePhotoAssetID == assetID }
+        for item in matched { ChatAttachmentStore.remove(item) }
+        pendingAttachments.removeAll { $0.sourcePhotoAssetID == assetID }
+    }
+
+    private func dismissKeyboard() {
+        if isInputFocused || showAttachmentPanel {
+            withAnimation(.easeOut(duration: keyboardAnimationDuration)) {
+                showAttachmentPanel = false
+                isInputFocused = false
             }
         }
-    }
-}
-
-/// [MCL] M4 远程会话列表宿主：复用 ChatListController（RowProjection → HeightAuthority →
-/// ChatRowCell），关闭主会话 runtime 流绑定，只由远程模型 revision 驱动重建。
-private struct MCLRemoteChatListRepresentable: UIViewControllerRepresentable {
-    let session: ChatSession
-    let revision: Int
-    let viewport: ChatViewportMetrics
-
-    func makeUIViewController(context: Context) -> ChatListController {
-        let controller = ChatListController(
-            session: session, style: .current(),
-            experimentalInput: false, bindStream: false
-        )
-        controller.lastRevision = revision
-        controller.attach(viewport)
-        return controller
-    }
-
-    func updateUIViewController(_ controller: ChatListController, context: Context) {
-        guard revision != controller.lastRevision else { return }
-        controller.lastRevision = revision
-        controller.refreshPreservingReading()
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }

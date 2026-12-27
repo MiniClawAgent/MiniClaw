@@ -1349,7 +1349,7 @@ struct SubagentChatView: View {
 }
 
 /// SwiftUI 只做宿主，列表与滚动全部由 UIKit 侧按单一权威消费 RowTable。
-private struct ChatListRepresentable: UIViewControllerRepresentable {
+struct ChatListRepresentable: UIViewControllerRepresentable {
     let session: ChatSession
     let revision: Int
     /// [S232] 摘要生成中的预压缩锚点；nil 时列表不显示预压缩行。
@@ -1439,7 +1439,7 @@ private struct ChatListRepresentable: UIViewControllerRepresentable {
 /// [S103] 只有实验输入形态（双行输入 + 键盘等高附件面板）才忽略系统 keyboard safe area，
 /// 由手动的 bottomReserveHeight 顶起输入栏。默认旧形态（单行 + 外置 + 菜单）继续使用
 /// 系统 keyboard safe area（S93 的已验证行为），不能整体忽略。
-private struct IgnoreKeyboardSafeAreaForAttachmentPanel: ViewModifier {
+struct IgnoreKeyboardSafeAreaForAttachmentPanel: ViewModifier {
     let enabled: Bool
 
     @ViewBuilder

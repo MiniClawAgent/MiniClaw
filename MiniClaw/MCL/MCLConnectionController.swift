@@ -50,6 +50,10 @@ final class MCLConnectionController: ObservableObject {
     private var followTask: Task<Void, Never>?
     private var followGeneration = 0
     private var followFrameHandler: ((MCLSessionFollowFrame) -> Void)?
+    /// [MCL] M4 feedback: dedicated authenticated socket for background history
+    /// prefetch/sync so it never queues behind (or blocks) user prompt sends.
+    private var prefetchTransport: MCLClientTransport?
+    private var backgroundGeneration = 0
 
     init(cacheStore: MCLCacheStore = MCLCacheStore(),
          recordStore: MCLPairRecordStore = MCLPairRecordStore(),
@@ -232,6 +236,40 @@ final class MCLConnectionController: ObservableObject {
         )
     }
 
+    /// Read history on a separate socket for preload/background sync. The main
+    /// request socket stays free for interactive prompt/cancel/history.
+    func fetchRemoteHistoryInBackground(sessionID: String, beforeSeq: Int? = nil,
+                                        maxMessages: Int = 30) async throws -> MCLHistoryPage {
+        guard phase == .connected, let record = activeRecord,
+              let endpoint = record.transportHints.lanEndpoints.first else {
+            throw MCLClientTransportError.notConnected
+        }
+        if prefetchTransport == nil {
+            let generation = backgroundGeneration
+            let next = MCLClientTransport()
+            try await next.openLink(
+                endpoint: endpoint,
+                tlsFingerprint: record.transportHints.tlsFingerprint,
+                deviceID: record.deviceID,
+                pairKey: record.pairKey
+            )
+            guard phase == .connected, backgroundGeneration == generation else {
+                next.close()
+                throw MCLClientTransportError.notConnected
+            }
+            prefetchTransport = next
+        }
+        do {
+            return try await prefetchTransport!.fetchSessionHistory(
+                sessionID: sessionID, beforeSeq: beforeSeq, maxMessages: maxMessages
+            )
+        } catch {
+            prefetchTransport?.close()
+            prefetchTransport = nil
+            throw error
+        }
+    }
+
     /// [MCL] M4: send a queued text prompt through the authenticated main socket.
     func sendRemotePrompt(sessionID: String, text: String) async throws -> Bool {
         guard phase == .connected, let transport else {
@@ -365,6 +403,9 @@ final class MCLConnectionController: ObservableObject {
 
     private func closeTransport() {
         stopFollowing()
+        backgroundGeneration += 1
+        prefetchTransport?.close()
+        prefetchTransport = nil
         transport?.onEvent = nil
         transport?.close()
         transport = nil
