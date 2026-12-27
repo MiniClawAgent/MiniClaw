@@ -87,6 +87,21 @@ final class MCLConnectionController: ObservableObject {
             if activeRecord == nil { phase = .failed }
             return false
         }
+        return await pair(invitation: invitation, now: now)
+    }
+
+    /// 一键连接：直接使用 mDNS 配对窗口广播中的邀请发起配对（不经过 JSON/扫码）。
+    @discardableResult
+    func pair(invitation: MCLPairingInvitation, now: Date = Date()) async -> Bool {
+        guard !isBusy else { return false }
+        statusDetail = nil
+        do {
+            try invitation.validate(at: now)
+        } catch {
+            statusDetail = Self.message(for: error)
+            if activeRecord == nil { phase = .failed }
+            return false
+        }
         stopAutoLoop()
         if let previous = activeRecord, previous.hostID != invitation.hostID {
             markOffline(previous.hostID)

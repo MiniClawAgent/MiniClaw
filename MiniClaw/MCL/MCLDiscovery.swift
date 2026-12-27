@@ -12,10 +12,44 @@ struct MCLDiscoveredHost: Identifiable, Equatable, Sendable {
     let protocolVersion: String
     let pairingNonce: String
     let expiresAt: Date
+    let version: Int
+    let hostPublicKey: String?
+    let secret: String?
+
+    init(hostID: String, hostName: String, endpoint: String, tlsFingerprint: String?,
+         protocolVersion: String, pairingNonce: String, expiresAt: Date,
+         version: Int = 1, hostPublicKey: String? = nil, secret: String? = nil) {
+        self.hostID = hostID
+        self.hostName = hostName
+        self.endpoint = endpoint
+        self.tlsFingerprint = tlsFingerprint
+        self.protocolVersion = protocolVersion
+        self.pairingNonce = pairingNonce
+        self.expiresAt = expiresAt
+        self.version = version
+        self.hostPublicKey = hostPublicKey
+        self.secret = secret
+    }
+
+    var canOneClickPair: Bool {
+        version == MCLPairingInvitation.currentVersion
+            && hostPublicKey?.isEmpty == false
+            && secret?.isEmpty == false
+    }
+
+    /// 由 mDNS TXT 构造的同一次配对邀请（仅在 Host 配对窗口开放期间存在）。
+    var invitation: MCLPairingInvitation? {
+        guard canOneClickPair, let hostPublicKey, let secret else { return nil }
+        return MCLPairingInvitation(
+            pairingID: pairingNonce, hostID: hostID, hostName: hostName,
+            hostPublicKey: hostPublicKey, endpoint: endpoint, secret: secret,
+            expiresAt: expiresAt, tlsFingerprint: tlsFingerprint, version: version
+        )
+    }
 }
 
 /// [MCL] M2 客户端发现：浏览 `_mcl._tcp`，只展示 TXT 中仍在有效期内的配对窗口。
-/// 目前仅作发现/提示；真正配对仍需用户从 DSH 插件页复制邀请 JSON（含一次性 secret）。
+/// 配对窗口开放时的 TXT 带短期邀请密钥，手机端可直接一键发起配对；非窗口期间不广播。
 @MainActor
 final class MCLDiscovery: ObservableObject {
     static let shared = MCLDiscovery()
@@ -27,11 +61,37 @@ final class MCLDiscovery: ObservableObject {
     private var browser: NWBrowser?
     private var generation = 0
     private var pruneTimer: Timer?
+    private var manualLease = false
+    private var autoLease = false
 
     init() {}
 
+    /// MCL 开发者页的列表租约。
     func start() {
-        stop()
+        manualLease = true
+        syncBrowser()
+    }
+
+    func stop() {
+        manualLease = false
+        syncBrowser()
+    }
+
+    /// 首页自动配对弹窗的全局租约；与开发者页租约互不取消。
+    func setAutoDiscovery(_ enabled: Bool) {
+        autoLease = enabled
+        syncBrowser()
+    }
+
+    private func syncBrowser() {
+        if manualLease || autoLease {
+            if browser == nil { startBrowser() }
+        } else {
+            stopBrowser()
+        }
+    }
+
+    private func startBrowser() {
         generation += 1
         let currentGeneration = generation
         let browser = NWBrowser(
@@ -74,7 +134,7 @@ final class MCLDiscovery: ObservableObject {
         }
     }
 
-    func stop() {
+    private func stopBrowser() {
         generation += 1
         pruneTimer?.invalidate()
         pruneTimer = nil
@@ -131,6 +191,7 @@ final class MCLDiscovery: ObservableObject {
             return nil
         }
         let hostName = value("hostName") ?? serviceName ?? hostID
+        let invitationVersion = value("invitationVersion").flatMap(Int.init) ?? 1
         return MCLDiscoveredHost(
             hostID: hostID,
             hostName: hostName,
@@ -138,7 +199,10 @@ final class MCLDiscovery: ObservableObject {
             tlsFingerprint: value("tlsFingerprint"),
             protocolVersion: version,
             pairingNonce: value("pairingNonce") ?? "",
-            expiresAt: expiresAt
+            expiresAt: expiresAt,
+            version: invitationVersion,
+            hostPublicKey: value("hostPublicKey"),
+            secret: value("secret")
         )
     }
 

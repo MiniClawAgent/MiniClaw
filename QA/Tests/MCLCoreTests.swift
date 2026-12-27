@@ -1053,9 +1053,11 @@ final class MCLDiscoveryTests: XCTestCase {
             "protocolVersion": "v1",
             "hostName": "附近 Mac",
             "endpoint": "wss://192.168.1.9:42800/mcl/v1/link",
+            "hostPublicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
             "tlsFingerprint": String(repeating: "a", count: 64),
             "pairingNonce": "pair-nonce",
             "pairingExpiresAt": "2027-01-15T08:01:00Z",
+            "secret": "one-time-secret",
         ]
         values.merge(overrides) { _, new in new }
         return NWTXTRecord(values)
@@ -1072,6 +1074,15 @@ final class MCLDiscoveryTests: XCTestCase {
         XCTAssertEqual(host.pairingNonce, "pair-nonce")
         XCTAssertEqual(host.expiresAt, now.addingTimeInterval(60))
         XCTAssertEqual(host.tlsFingerprint, String(repeating: "a", count: 64))
+        XCTAssertTrue(host.canOneClickPair)
+        let invitation = try XCTUnwrap(host.invitation)
+        XCTAssertEqual(invitation.hostID, host.hostID)
+        XCTAssertEqual(invitation.hostName, host.hostName)
+        XCTAssertEqual(invitation.endpoint, host.endpoint)
+        XCTAssertEqual(invitation.secret, "one-time-secret")
+        XCTAssertEqual(invitation.hostPublicKey, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+        XCTAssertEqual(invitation.tlsFingerprint, host.tlsFingerprint)
+        XCTAssertEqual(invitation.pairingID, host.pairingNonce)
     }
 
     func testParseDiscoveryFallsBackToServiceNameWhenHostNameMissing() throws {
@@ -1080,6 +1091,14 @@ final class MCLDiscoveryTests: XCTestCase {
             serviceName: "Fallback Mac (MCL)", txt: record, now: now
         ))
         XCTAssertEqual(host.hostName, "Fallback Mac (MCL)")
+    }
+
+    func testDiscoveryWithoutPairingSecretCannotOneClickPair() throws {
+        let host = try XCTUnwrap(MCLDiscovery.host(
+            serviceName: "No secret", txt: txt(overrides: ["secret": ""]), now: now
+        ))
+        XCTAssertFalse(host.canOneClickPair)
+        XCTAssertNil(host.invitation)
     }
 
     func testParseDiscoveryRejectsExpiredOrMalformedRecords() {
