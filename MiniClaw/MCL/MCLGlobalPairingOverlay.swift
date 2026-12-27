@@ -90,6 +90,9 @@ struct MCLGlobalPairingOverlay: View {
     @ObservedObject private var askUserBroker = AskUserBroker.shared
     @State private var pairingHost: MCLDiscoveredHost?
     @State private var hiddenPairingNonce: String?
+    /// 用于渲染/动画的卡片内容；隐藏后保留到下一次弹出，保证收起动画完整。
+    @State private var displayedHost: MCLDiscoveredHost?
+    @State private var cardPresented = false
 
     private var isAuthBlocked: Bool {
         !confirmBridge.pendingItems.isEmpty || askUserBroker.active != nil
@@ -100,35 +103,35 @@ struct MCLGlobalPairingOverlay: View {
     }
 
     var body: some View {
-        Group {
-            if isCardVisible, let host = pairingHost {
-                ZStack(alignment: .bottom) {
-                    Color.black.opacity(0.55)
-                        .ignoresSafeArea()
-                        .contentShape(Rectangle())
-                        .onTapGesture { /* 点击遮罩不关闭；只有关闭按钮/下拉忽略或广播结束才收起 */ }
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(cardPresented ? 0.55 : 0)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { /* 点击遮罩不关闭；只有关闭按钮/下拉忽略或广播结束才收起 */ }
+                .animation(.easeOut(duration: 0.2), value: cardPresented)
+
+            if let host = displayedHost {
                     MCLEasyPairSheet(host: host, onCancel: {
                         dismissCurrent()
                     }, onConnected: {
-                        pairingHost = nil
+                        setPairingHost(nil)
                     })
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 12)
-                    .transition(.move(edge: .bottom))
-                }
-                .ignoresSafeArea(edges: .bottom)
-            } else {
-                Color.clear
-                    .ignoresSafeArea()
+                    .id(host.pairingNonce)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 14)
+                    .offset(y: cardPresented ? 0 : 460)
+                    .allowsHitTesting(cardPresented)
+                    .accessibilityHidden(!cardPresented)
             }
         }
+        .ignoresSafeArea(edges: .bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.spring(response: 0.42, dampingFraction: 0.84), value: isCardVisible)
         .onAppear {
-            windowModel.acceptsTouches = isCardVisible
+            updateCardPresentation()
         }
         .onDisappear {
             windowModel.acceptsTouches = false
+            cardPresented = false
         }
         .task {
             if mclEnabled { connection.refreshPairedDevices() }
@@ -149,6 +152,10 @@ struct MCLGlobalPairingOverlay: View {
         }
         .onChange(of: isCardVisible) { visible in
             windowModel.acceptsTouches = visible
+            updateCardPresentation()
+        }
+        .onChange(of: pairingHost?.pairingNonce) { _ in
+            updateCardPresentation()
         }
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
@@ -161,7 +168,7 @@ struct MCLGlobalPairingOverlay: View {
         let automatic = mclEnabled && connection.pairedDevices.isEmpty
         discovery.setAutoDiscovery(automatic)
         if !automatic {
-            pairingHost = nil
+            setPairingHost(nil)
             hiddenPairingNonce = nil
         }
         considerAutoPair()
@@ -169,7 +176,7 @@ struct MCLGlobalPairingOverlay: View {
 
     private func considerAutoPair() {
         guard mclEnabled, connection.pairedDevices.isEmpty else {
-            pairingHost = nil
+            setPairingHost(nil)
             return
         }
         if let current = pairingHost {
@@ -177,21 +184,57 @@ struct MCLGlobalPairingOverlay: View {
                 return
             }
             // 电脑配对广播关闭：允许收起卡片（这是唯一不依赖用户关闭的自动收起原因）。
-            pairingHost = nil
+            setPairingHost(nil)
         }
         guard let candidate = discovery.hosts.first(where: {
             $0.canOneClickPair && $0.pairingNonce != hiddenPairingNonce
         }) else {
             return
         }
-        pairingHost = candidate
+        setPairingHost(candidate)
     }
 
     /// 右上角关闭与下拉都走这里：TEMP 只隐藏当前 pairingNonce，不做 10 分钟持久化忽略。
     private func dismissCurrent() {
         guard let host = pairingHost else { return }
         hiddenPairingNonce = host.pairingNonce
-        pairingHost = nil
+        setPairingHost(nil)
         considerAutoPair()
+    }
+
+    /// 显式用动画事务切换卡片，确保从底部弹起/收回的 transition 真正执行。
+    private func setPairingHost(_ next: MCLDiscoveredHost?) {
+        if pairingHost?.pairingNonce == next?.pairingNonce {
+            pairingHost = next
+            return
+        }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
+            pairingHost = next
+        }
+    }
+
+    /// 显式驱动卡片 y 偏移：新广播先从屏幕底部之外出现，再用 spring 升到最终位置。
+    private func updateCardPresentation() {
+        windowModel.acceptsTouches = isCardVisible
+        guard isCardVisible, let host = pairingHost else {
+            if cardPresented {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
+                    cardPresented = false
+                }
+            }
+            return
+        }
+        let changedHost = displayedHost?.pairingNonce != host.pairingNonce
+        if changedHost {
+            displayedHost = host
+            cardPresented = false
+        }
+        guard !cardPresented || changedHost else { return }
+        // 先让新卡片在屏幕外完成一次布局，再在下一帧以动画升到屏幕内。
+        DispatchQueue.main.async {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
+                cardPresented = true
+            }
+        }
     }
 }

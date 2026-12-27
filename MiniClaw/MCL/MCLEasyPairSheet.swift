@@ -36,7 +36,7 @@ struct MCLEasyPairSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.top, 26)
+                .padding(.top, 28)
 
                 Button {
                     onCancel()
@@ -49,8 +49,8 @@ struct MCLEasyPairSheet: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isPairing)
-                .padding(.top, 16)
-                .padding(.trailing, 16)
+                .padding(.top, 20)
+                .padding(.trailing, 18)
                 .accessibilityLabel(Text(String(localized: "mcl_easy_pair_close")))
             }
 
@@ -101,13 +101,13 @@ struct MCLEasyPairSheet: View {
             .padding(.horizontal, 32)
             .padding(.bottom, 20)
         }
-        .frame(height: 392)
+        .frame(height: 370)
         .background(
             Color(uiColor: .secondarySystemBackground),
-            in: RoundedRectangle(cornerRadius: 36, style: .continuous)
+            in: RoundedRectangle(cornerRadius: 40, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 36, style: .continuous)
+            RoundedRectangle(cornerRadius: 40, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
         )
         .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
