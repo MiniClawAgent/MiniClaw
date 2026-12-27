@@ -84,6 +84,10 @@ struct MCLPlanView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
+                    } else if discovery.lastError != nil && discovery.hosts.isEmpty {
+                        Text(String(localized: "mcl_discovery_unavailable"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     } else if discovery.hosts.isEmpty {
                         Text(String(localized: "mcl_discovery_empty"))
                             .font(.footnote)
