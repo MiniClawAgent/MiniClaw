@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import Network
 @testable import MiniClaw
 
 final class MCLFeatureGateTests: XCTestCase {
@@ -843,5 +844,66 @@ final class MCLConnectionControllerTests: XCTestCase {
         XCTAssertEqual(state.selectedComputer?.isOnline, false)
         XCTAssertEqual(state.workspaces, snapshot.workspaces)
         XCTAssertEqual(controller.statusDetail, nil)
+    }
+}
+
+final class MCLDiscoveryTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func txt(overrides: [String: String] = [:]) -> NWTXTRecord {
+        var values: [String: String] = [
+            "hostId": "host-mdns",
+            "protocolVersion": "v1",
+            "hostName": "附近 Mac",
+            "endpoint": "wss://192.168.1.9:42800/mcl/v1/link",
+            "tlsFingerprint": String(repeating: "a", count: 64),
+            "pairingNonce": "pair-nonce",
+            "pairingExpiresAt": "2027-01-15T08:01:00Z",
+        ]
+        values.merge(overrides) { _, new in new }
+        return NWTXTRecord(values)
+    }
+
+    func testParseValidDiscoveryTXT() throws {
+        let host = try XCTUnwrap(MCLDiscovery.host(
+            serviceName: "Fallback (MCL)", txt: txt(), now: now
+        ))
+        XCTAssertEqual(host.id, "host-mdns")
+        XCTAssertEqual(host.hostName, "附近 Mac")
+        XCTAssertEqual(host.endpoint, "wss://192.168.1.9:42800/mcl/v1/link")
+        XCTAssertEqual(host.protocolVersion, "v1")
+        XCTAssertEqual(host.pairingNonce, "pair-nonce")
+        XCTAssertEqual(host.expiresAt, now.addingTimeInterval(60))
+        XCTAssertEqual(host.tlsFingerprint, String(repeating: "a", count: 64))
+    }
+
+    func testParseDiscoveryFallsBackToServiceNameWhenHostNameMissing() throws {
+        let record = txt(overrides: ["hostName": "   "])
+        let host = try XCTUnwrap(MCLDiscovery.host(
+            serviceName: "Fallback Mac (MCL)", txt: record, now: now
+        ))
+        XCTAssertEqual(host.hostName, "Fallback Mac (MCL)")
+    }
+
+    func testParseDiscoveryRejectsExpiredOrMalformedRecords() {
+        XCTAssertNil(MCLDiscovery.host(
+            serviceName: "Expired", txt: txt(overrides: ["pairingExpiresAt": "2027-01-15T07:59:59Z"]), now: now
+        ))
+        XCTAssertNil(MCLDiscovery.host(
+            serviceName: "Bad endpoint", txt: txt(overrides: ["endpoint": "http://192.168.1.9:42800"]), now: now
+        ))
+        XCTAssertNil(MCLDiscovery.host(
+            serviceName: "Wrong version", txt: txt(overrides: ["protocolVersion": "v2"]), now: now
+        ))
+        let missingHostID = NWTXTRecord([
+            "protocolVersion": "v1", "endpoint": "wss://192.168.1.9:42800/mcl/v1/link",
+            "pairingExpiresAt": "2027-01-15T08:01:00Z",
+        ])
+        XCTAssertNil(MCLDiscovery.host(serviceName: "No host id", txt: missingHostID, now: now))
+        let missingExpiry = NWTXTRecord([
+            "hostId": "host", "protocolVersion": "v1",
+            "endpoint": "wss://192.168.1.9:42800/mcl/v1/link",
+        ])
+        XCTAssertNil(MCLDiscovery.host(serviceName: "No expiry", txt: missingExpiry, now: now))
     }
 }

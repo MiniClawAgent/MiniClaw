@@ -5,6 +5,7 @@ import SwiftUI
 struct MCLPlanView: View {
     @AppStorage(MCLFeature.enabledKey) private var enabled = MCLFeature.defaultEnabled
     @ObservedObject private var connection = MCLConnectionController.shared
+    @ObservedObject private var discovery = MCLDiscovery.shared
     @State private var invitationText = ""
 
     var body: some View {
@@ -67,6 +68,42 @@ struct MCLPlanView: View {
                 } footer: {
                     Text(String(localized: "mcl_pairing_hint"))
                 }
+
+                Section {
+                    if discovery.isBrowsing && discovery.hosts.isEmpty {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text(String(localized: "mcl_discovery_searching"))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if discovery.hosts.isEmpty {
+                        Text(String(localized: "mcl_discovery_empty"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(discovery.hosts) { host in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "desktopcomputer")
+                                        .foregroundStyle(.secondary)
+                                    Text(host.hostName)
+                                }
+                                Text(host.endpoint)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                            }
+                            .padding(.vertical, 2)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                } header: {
+                    Text(String(localized: "mcl_discovery_section"))
+                } footer: {
+                    Text(String(localized: "mcl_discovery_hint"))
+                }
             }
         }
         .scrollContentBackground(.hidden)
@@ -75,6 +112,13 @@ struct MCLPlanView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             connection.restoreCachedComputers()
+            if enabled { discovery.start() }
+        }
+        .onChange(of: enabled) { isOn in
+            if isOn { discovery.start() } else { discovery.stop() }
+        }
+        .onDisappear {
+            discovery.stop()
         }
     }
 

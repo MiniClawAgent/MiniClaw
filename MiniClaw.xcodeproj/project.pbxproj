@@ -37,6 +37,7 @@
 		159F2AF1BDD704722418DE0DD33DC1B6 /* ReminderTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5C65D21FD2A436CFA5EE6132565D68A /* ReminderTools.swift */; };
 		16266FB0B73850F3EB944EAFCC3585F3 /* AgentSubagentTaskModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4289EEE11CD1458BDA5EFB58367F99F /* AgentSubagentTaskModels.swift */; };
 		165DC9D0DC6E3E65B49B0ADD0962F77C /* GeminiStreamDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA36B6075599518CBB9F2A5815B2539 /* GeminiStreamDelegate.swift */; };
+		16B72EF711500E4C7D0ED716 /* MCLDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17FE332C4C32A615346E846 /* MCLDiscovery.swift */; };
 		16D603BD32C4629D4A36BD86E168CABA /* ChatSessionRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02E0E1886684000760FCCAFAF75E9CA /* ChatSessionRuntime.swift */; };
 		17799CD1204F24CEF8DB70CEA84A3379 /* TokenUsageTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1CE31225B143867E83A2C77A4D4B93D /* TokenUsageTracker.swift */; };
 		1792556847362B0B57268E549FC4ABDE /* html.c in Sources */ = {isa = PBXBuildFile; fileRef = 67B9C8B8FAC53D6CF87F6D30E71401B3 /* html.c */; };
@@ -851,6 +852,7 @@
 		EFE9292B97226BF8D2B6C74DFBB8F9B1 /* com.miniclaw.builtin.apigateway.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.apigateway.mpk; sourceTree = "<group>"; };
 		F071D17FB9FFF030FC87322C58E9AA47 /* com.miniclaw.builtin.tools.mpk */ = {isa = PBXFileReference; lastKnownFileType = file; path = com.miniclaw.builtin.tools.mpk; sourceTree = "<group>"; };
 		F0DF3CA705906B70F738E5BDA81AEE8D /* ModelGroupEditViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelGroupEditViews.swift; sourceTree = "<group>"; };
+		F17FE332C4C32A615346E846 /* MCLDiscovery.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MCLDiscovery.swift; sourceTree = "<group>"; };
 		F195DE7E59E792F708E8EAA48B502F54 /* AskUserTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskUserTool.swift; sourceTree = "<group>"; };
 		F27512D34E4468020AD04EAF25D9525A /* BackgroundTaskComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundTaskComponents.swift; sourceTree = "<group>"; };
 		F2DBCCFFA5F5317A71E7F5F18F813E02 /* FileTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileTools.swift; sourceTree = "<group>"; };
@@ -1263,6 +1265,7 @@
 				C39598A98192C92C79C111B4 /* MCLClientTransport.swift */,
 				F93271DAEAED7169733D3533 /* MCLSnapshotSync.swift */,
 				12BDFDDFD763987CC33434C9 /* MCLConnectionController.swift */,
+				F17FE332C4C32A615346E846 /* MCLDiscovery.swift */,
 			);
 			path = MCL;
 			sourceTree = "<group>";
@@ -2251,6 +2254,7 @@
 				0BCDAFB3E5CA49183846E9B7 /* MCLClientTransport.swift in Sources */,
 				D7C43E15F635970A21978A19 /* MCLSnapshotSync.swift in Sources */,
 				0895933E6B7FC724BAB31B1C /* MCLConnectionController.swift in Sources */,
+				16B72EF711500E4C7D0ED716 /* MCLDiscovery.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
