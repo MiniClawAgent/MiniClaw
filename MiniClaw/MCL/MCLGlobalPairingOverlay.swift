@@ -114,17 +114,16 @@ struct MCLGlobalPairingOverlay: View {
                     })
                     .padding(.horizontal, 10)
                     .padding(.bottom, 12)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.move(edge: .bottom))
                 }
                 .ignoresSafeArea(edges: .bottom)
-                .transition(.opacity)
             } else {
                 Color.clear
                     .ignoresSafeArea()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: isCardVisible)
+        .animation(.spring(response: 0.42, dampingFraction: 0.84), value: isCardVisible)
         .onAppear {
             windowModel.acceptsTouches = isCardVisible
         }

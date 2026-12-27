@@ -34,33 +34,6 @@ struct MCLEasyPairSheet: View {
                             .padding(.horizontal, 52)
                             .padding(.top, 4)
                     }
-
-                    Image(systemName: host.iconSymbol)
-                        .font(.system(size: 104, weight: .regular))
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.primary)
-                        .frame(height: 110)
-                        .padding(.top, 10)
-                        .accessibilityHidden(true)
-
-                    Text(host.endpoint)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                        .padding(.horizontal, 8)
-                        .padding(.top, 6)
-                        .accessibilityLabel(Text(host.endpoint))
-
-                    if let errorDetail {
-                        Text(errorDetail)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(3)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 6)
-                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 26)
@@ -81,7 +54,34 @@ struct MCLEasyPairSheet: View {
                 .accessibilityLabel(Text(String(localized: "mcl_easy_pair_close")))
             }
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 8)
+
+            Image(systemName: host.iconSymbol)
+                .font(.system(size: 122, weight: .regular))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.primary)
+                .frame(height: 150)
+                .accessibilityHidden(true)
+
+            Spacer(minLength: 8)
+
+            VStack(spacing: 4) {
+                Text(host.endpoint)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .accessibilityLabel(Text(host.endpoint))
+
+                if let errorDetail {
+                    Text(errorDetail)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                }
+            }
+            .padding(.horizontal, 24)
 
             Button {
                 Task { await connect() }
@@ -89,24 +89,25 @@ struct MCLEasyPairSheet: View {
                 HStack(spacing: 6) {
                     if isPairing { ProgressView() }
                     Text(String(localized: "mcl_easy_pair_connect"))
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity)
-                .frame(minHeight: 50)
+                .frame(minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .controlSize(.regular)
             .disabled(isPairing)
-            .padding(.horizontal, 22)
-            .padding(.bottom, 22)
+            .padding(.top, 12)
+            .padding(.horizontal, 32)
+            .padding(.bottom, 20)
         }
-        .frame(height: 380)
+        .frame(height: 392)
         .background(
             Color(uiColor: .secondarySystemBackground),
-            in: RoundedRectangle(cornerRadius: 44, style: .continuous)
+            in: RoundedRectangle(cornerRadius: 36, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 44, style: .continuous)
+            RoundedRectangle(cornerRadius: 36, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
         )
         .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
