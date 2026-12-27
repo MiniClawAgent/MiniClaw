@@ -548,6 +548,15 @@ final class MCLConnectionPolicyTests: XCTestCase {
         XCTAssertEqual(MCLConnectionState.reconnecting(attempt: 3), .reconnecting(attempt: 3))
         XCTAssertNotEqual(MCLConnectionState.connected, .offline)
     }
+
+    func testConnectionPhaseBusyOnlyWhilePairingOrRefreshing() {
+        XCTAssertTrue(MCLConnectionPhase.pairing.isBusy)
+        XCTAssertTrue(MCLConnectionPhase.refreshing.isBusy)
+        XCTAssertFalse(MCLConnectionPhase.connected.isBusy)
+        XCTAssertFalse(MCLConnectionPhase.reconnecting.isBusy)
+        XCTAssertFalse(MCLConnectionPhase.offline.isBusy)
+        XCTAssertFalse(MCLConnectionPhase.failed.isBusy)
+    }
 }
 
 final class MCLDSHSnapshotTests: XCTestCase {
@@ -685,6 +694,16 @@ final class MCLClientTransportTests: XCTestCase {
         )) { error in
             XCTAssertEqual(error as? MCLClientTransportError,
                            .serverError(MCLProtocolErrorPayload(code: "denied", message: "no")))
+        }
+    }
+
+    func testProtocolPingWithoutConnectionThrowsNotConnected() async {
+        let transport = MCLClientTransport()
+        do {
+            try await transport.protocolPing(timeout: 0.1)
+            XCTFail("expected notConnected")
+        } catch {
+            XCTAssertEqual(error as? MCLClientTransportError, .notConnected)
         }
     }
 }

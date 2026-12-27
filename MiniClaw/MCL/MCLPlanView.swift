@@ -103,6 +103,8 @@ struct MCLPlanView: View {
             return String(localized: "mcl_pairing_status_refreshing")
         case .connected:
             return String(localized: "mcl_pairing_status_connected")
+        case .reconnecting:
+            return String(localized: "mcl_pairing_status_reconnecting")
         case .offline:
             return String(localized: "mcl_pairing_status_offline")
         case .failed:

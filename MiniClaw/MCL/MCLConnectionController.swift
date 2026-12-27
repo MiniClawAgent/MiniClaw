@@ -8,6 +8,7 @@ enum MCLConnectionPhase: Equatable {
     case pairing
     case refreshing
     case connected
+    case reconnecting
     case offline
     case failed
 
@@ -15,7 +16,7 @@ enum MCLConnectionPhase: Equatable {
 }
 
 /// [MCL] M2/M3 UI 控制器：邀请 → 配对 → PairRecord(Keychain) → WSS 认证 →
-/// snapshot 同步到独立缓存/runtime；刷新与断开只影响当前连接，不删除配对。
+/// snapshot 同步到独立缓存/runtime；定时心跳/刷新与断线重连；断开只影响当前连接，不删除配对。
 @MainActor
 final class MCLConnectionController: ObservableObject {
     static let shared = MCLConnectionController()
@@ -29,13 +30,23 @@ final class MCLConnectionController: ObservableObject {
     private let cacheStore: MCLCacheStore
     private let recordStore: MCLPairRecordStore
     private let runtime: MCLRuntimeState
+    private let heartbeatPolicy: MCLHeartbeatPolicy
+    private let backoffPolicy: MCLBackoffPolicy
+    private let refreshEveryHeartbeats: Int
+    private var autoTask: Task<Void, Never>?
 
     init(cacheStore: MCLCacheStore = MCLCacheStore(),
          recordStore: MCLPairRecordStore = MCLPairRecordStore(),
-         runtime: MCLRuntimeState = .shared) {
+         runtime: MCLRuntimeState = .shared,
+         heartbeatPolicy: MCLHeartbeatPolicy = MCLHeartbeatPolicy(),
+         backoffPolicy: MCLBackoffPolicy = MCLBackoffPolicy(),
+         refreshEveryHeartbeats: Int = 4) {
         self.cacheStore = cacheStore
         self.recordStore = recordStore
         self.runtime = runtime
+        self.heartbeatPolicy = heartbeatPolicy
+        self.backoffPolicy = backoffPolicy
+        self.refreshEveryHeartbeats = max(1, refreshEveryHeartbeats)
     }
 
     var isBusy: Bool { phase.isBusy }
@@ -60,9 +71,11 @@ final class MCLConnectionController: ObservableObject {
         do {
             invitation = try MCLPairingCodec.decodeInvitationText(invitationText, now: now)
         } catch {
-            fail(error)
+            statusDetail = Self.message(for: error)
+            if activeRecord == nil { phase = .failed }
             return false
         }
+        stopAutoLoop()
         if let previous = activeRecord, previous.hostID != invitation.hostID {
             markOffline(previous.hostID)
         }
@@ -88,6 +101,7 @@ final class MCLConnectionController: ObservableObject {
                 transport: nextTransport, cacheStore: cacheStore, runtime: runtime
             ).refresh(hostID: record.hostID, modelName: modelName, now: now)
             phase = .connected
+            startAutoLoop()
             return true
         } catch {
             fail(error)
@@ -100,29 +114,18 @@ final class MCLConnectionController: ObservableObject {
     func refresh(now: Date = Date()) async -> Bool {
         guard !isBusy else { return false }
         guard let record = activeRecord else {
+            stopAutoLoop()
             phase = .failed
             statusDetail = String(localized: "mcl_pairing_error_not_paired")
             return false
         }
+        stopAutoLoop()
         phase = .refreshing
         statusDetail = nil
-        closeTransport()
-        let nextTransport = MCLClientTransport()
-        transport = nextTransport
         do {
-            guard let endpoint = record.transportHints.lanEndpoints.first else {
-                throw MCLClientTransportError.invalidEndpoint
-            }
-            try await nextTransport.openLink(
-                endpoint: endpoint,
-                tlsFingerprint: record.transportHints.tlsFingerprint,
-                deviceID: record.deviceID,
-                pairKey: record.pairKey
-            )
-            try await MCLSnapshotSync(
-                transport: nextTransport, cacheStore: cacheStore, runtime: runtime
-            ).refresh(hostID: record.hostID, modelName: modelName, now: now)
+            try await connectAndSync(record: record, now: now)
             phase = .connected
+            startAutoLoop()
             return true
         } catch {
             fail(error)
@@ -133,6 +136,7 @@ final class MCLConnectionController: ObservableObject {
     /// 关闭当前 socket，但保留 Keychain 中的 PairRecord 与缓存；远程页转离线态。
     func disconnect() {
         guard !isBusy else { return }
+        stopAutoLoop()
         closeTransport()
         statusDetail = nil
         if let record = activeRecord {
@@ -176,10 +180,148 @@ final class MCLConnectionController: ObservableObject {
     }
 
     private func fail(_ error: Error) {
+        stopAutoLoop()
         closeTransport()
         if let record = activeRecord { markOffline(record.hostID) }
         statusDetail = Self.message(for: error)
         phase = .failed
+    }
+
+    // MARK: - [MCL] M2 心跳 / 定时刷新 / 重连
+
+    private func startAutoLoop() {
+        stopAutoLoop()
+        autoTask = Task { [weak self] in
+            guard let self else { return }
+            await self.autoLoop()
+        }
+    }
+
+    private func stopAutoLoop() {
+        autoTask?.cancel()
+        autoTask = nil
+    }
+
+    private func autoLoop() async {
+        var missedPongs = 0
+        var attempt = 0
+        var beatsSinceRefresh = 0
+        let interval = UInt64(heartbeatPolicy.interval * 1_000_000_000)
+        while !Task.isCancelled {
+            switch phase {
+            case .connected:
+                guard let current = transport, let record = activeRecord else { return }
+                do {
+                    try await Task.sleep(nanoseconds: interval)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                guard phase == .connected, transport === current,
+                      activeRecord?.hostID == record.hostID else { return }
+
+                let alive = await ping(current)
+                guard !Task.isCancelled else { return }
+                guard phase == .connected, transport === current else { return }
+                if alive {
+                    missedPongs = 0
+                    attempt = 0
+                    beatsSinceRefresh += 1
+                    if beatsSinceRefresh >= refreshEveryHeartbeats {
+                        beatsSinceRefresh = 0
+                        let synced = await backgroundSync(current, record: record)
+                        guard !Task.isCancelled else { return }
+                        if !synced, phase == .connected, transport === current {
+                            enterReconnecting(hostID: record.hostID)
+                        }
+                    }
+                } else {
+                    missedPongs += 1
+                    if heartbeatPolicy.isOffline(afterMissedPongs: missedPongs) {
+                        enterReconnecting(hostID: record.hostID)
+                    }
+                }
+
+            case .reconnecting:
+                attempt += 1
+                let delay = backoffPolicy.delay(forAttempt: attempt, randomUnit: 0.5)
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, phase == .reconnecting else { return }
+                if await reconnectOnce() {
+                    guard !Task.isCancelled, phase == .reconnecting else { return }
+                    phase = .connected
+                    statusDetail = nil
+                    missedPongs = 0
+                    attempt = 0
+                    beatsSinceRefresh = 0
+                }
+
+            default:
+                return
+            }
+        }
+    }
+
+    private func ping(_ transport: MCLClientTransport) async -> Bool {
+        let timeout = min(10, max(2, heartbeatPolicy.interval))
+        do {
+            try await transport.protocolPing(timeout: timeout)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func backgroundSync(_ transport: MCLClientTransport,
+                                record: MCLPairRecord) async -> Bool {
+        do {
+            try await MCLSnapshotSync(
+                transport: transport, cacheStore: cacheStore, runtime: runtime
+            ).refresh(hostID: record.hostID, modelName: modelName, now: Date())
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func enterReconnecting(hostID: String) {
+        closeTransport()
+        markOffline(hostID)
+        statusDetail = nil
+        phase = .reconnecting
+    }
+
+    private func reconnectOnce() async -> Bool {
+        guard let record = activeRecord else { return false }
+        do {
+            try await connectAndSync(record: record, now: Date())
+            return true
+        } catch {
+            closeTransport()
+            return false
+        }
+    }
+
+    private func connectAndSync(record: MCLPairRecord, now: Date) async throws {
+        guard let endpoint = record.transportHints.lanEndpoints.first else {
+            throw MCLClientTransportError.invalidEndpoint
+        }
+        closeTransport()
+        let nextTransport = MCLClientTransport()
+        transport = nextTransport
+        try await nextTransport.openLink(
+            endpoint: endpoint,
+            tlsFingerprint: record.transportHints.tlsFingerprint,
+            deviceID: record.deviceID,
+            pairKey: record.pairKey
+        )
+        try await MCLSnapshotSync(
+            transport: nextTransport, cacheStore: cacheStore, runtime: runtime
+        ).refresh(hostID: record.hostID, modelName: modelName, now: now)
     }
 
     private static func message(for error: Error) -> String {

@@ -13,6 +13,7 @@ enum MCLClientTransportError: Error, Equatable {
     case notConnected
     case serverError(MCLProtocolErrorPayload)
     case invalidSnapshotResponse
+    case timedOut
 }
 
 struct MCLPairingCompleteResponse: Codable, Equatable, Sendable {
@@ -238,6 +239,25 @@ final class MCLClientTransport: @unchecked Sendable {
         return try dto.makeSnapshot(hostID: hostID, modelName: modelName, now: now)
     }
 
+    /// WebSocket protocol-level heartbeat with a bounded wait. The LAN Host's
+    /// `ws` server answers protocol pings automatically while the socket lives.
+    func protocolPing(timeout: TimeInterval = 10) async throws {
+        guard let task = webSocketTask else { throw MCLClientTransportError.notConnected }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let gate = MCLPingGate(continuation)
+            let nanoseconds = UInt64(max(0.05, timeout) * 1_000_000_000)
+            let timer = Task {
+                try? await Task.sleep(nanoseconds: nanoseconds)
+                guard !Task.isCancelled else { return }
+                gate.timeout()
+            }
+            task.sendPing { error in
+                timer.cancel()
+                if let error { gate.fail(error) } else { gate.succeed() }
+            }
+        }
+    }
+
     static func challengeMAC(nonce: String, pairKey: Data) -> String {
         let code = HMAC<SHA256>.authenticationCode(
             for: Data(nonce.utf8), using: SymmetricKey(data: pairKey)
@@ -280,4 +300,34 @@ final class MCLClientTransport: @unchecked Sendable {
 private struct MCLFailure: Decodable {
     struct Detail: Decodable { let code: String }
     let error: Detail
+}
+
+private final class MCLPingGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var finished = false
+
+    init(_ continuation: CheckedContinuation<Void, Error>) {
+        self.continuation = continuation
+    }
+
+    func succeed() { finish(nil) }
+    func fail(_ error: Error) { finish(error) }
+    func timeout() { finish(MCLClientTransportError.timedOut) }
+
+    private func finish(_ error: Error?) {
+        lock.lock()
+        guard !finished, let continuation else {
+            lock.unlock()
+            return
+        }
+        finished = true
+        self.continuation = nil
+        lock.unlock()
+        if let error {
+            continuation.resume(throwing: error)
+        } else {
+            continuation.resume()
+        }
+    }
 }

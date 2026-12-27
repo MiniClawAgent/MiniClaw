@@ -1,6 +1,6 @@
 import Foundation
 
-/// [MCL] 远程连接状态（M2 心跳/重连的最小状态语义；真实网络尚未接线）。
+/// [MCL] 远程连接状态（M2 心跳/重连的最小状态语义；由 MCLConnectionController 驱动）。
 enum MCLConnectionState: Equatable, Sendable {
     case disconnected
     case connecting
@@ -37,7 +37,7 @@ struct MCLBackoffPolicy: Equatable, Sendable {
     }
 }
 
-/// [MCL] 心跳策略：定期 ping，连续丢失达到阈值判离线。真实 Timer/网络接线留 M2。
+/// [MCL] 心跳策略：定期 ping，连续丢失达到阈值判离线；由 MCLConnectionController 定时驱动。
 struct MCLHeartbeatPolicy: Equatable, Sendable {
     let interval: TimeInterval
     let missedPongLimit: Int
