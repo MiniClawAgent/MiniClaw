@@ -512,3 +512,57 @@ final class MCLDSHSnapshotTests: XCTestCase {
         }
     }
 }
+
+final class MCLClientTransportTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testPairCompleteURLMapsSecureEndpoint() throws {
+        let invitation = MCLPairingInvitation(
+            hostID: "h", hostName: "Mac", hostPublicKey: "key",
+            endpoint: "wss://192.168.1.2:42800/mcl/v1/link?x=1#frag",
+            secret: "s", expiresAt: now.addingTimeInterval(60), tlsFingerprint: String(repeating: "a", count: 64)
+        )
+        let url = try MCLClientTransport.pairCompleteURL(for: invitation)
+        XCTAssertEqual(url.absoluteString, "https://192.168.1.2:42800/mcl/v1/pair/complete")
+        let bad = MCLPairingInvitation(
+            hostID: "h", hostName: "Mac", hostPublicKey: "key",
+            endpoint: "http://192.168.1.2:42800/mcl/v1/link", secret: "s",
+            expiresAt: now.addingTimeInterval(60)
+        )
+        XCTAssertThrowsError(try MCLClientTransport.pairCompleteURL(for: bad)) { error in
+            XCTAssertEqual(error as? MCLClientTransportError, .invalidEndpoint)
+        }
+    }
+
+    func testChallengeMACMatchesNode() throws {
+        let host = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: Data((1...32).map { UInt8($0) }))
+        let device = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: Data((33...64).map { UInt8($0) }))
+        let key = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: "host-1", deviceID: "device-1", pairingID: "pair-1"
+        )
+        XCTAssertEqual(MCLClientTransport.challengeMAC(nonce: "test-nonce", pairKey: key),
+                       "k2_CylqbjQRu3nnJ-ahUwWXPe6XQqtc10fHmGAvXK98")
+    }
+
+    func testFingerprintNormalization() {
+        let value = "AA:bb:CC:00".lowercased().replacingOccurrences(of: ":", with: "")
+        XCTAssertEqual(MCLTLSPinDelegate.normalize("AA:bb:CC:00"), value)
+    }
+
+    func testCompletePairingRejectsMissingFingerprintBeforeNetwork() async {
+        let invitation = MCLPairingInvitation(
+            hostID: "h", hostName: "Mac", hostPublicKey: "key",
+            endpoint: "wss://127.0.0.1:1/mcl/v1/link", secret: "s",
+            expiresAt: now.addingTimeInterval(60)
+        )
+        let client = MCLPairingClient(deviceID: "d", deviceName: "iPhone")
+        let transport = MCLClientTransport()
+        do {
+            _ = try await transport.completePairing(invitation: invitation, client: client, now: now)
+            XCTFail("expected missing fingerprint")
+        } catch {
+            XCTAssertEqual(error as? MCLClientTransportError, .missingTLSFingerprint)
+        }
+    }
+}
