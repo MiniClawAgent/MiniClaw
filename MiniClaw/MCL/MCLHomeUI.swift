@@ -3,8 +3,8 @@ import SwiftUI
 /// [MCL] 开发者选项总开关打开后的首页底部 Dock：
 /// 四个按钮 = 创建会话｜本机、远程｜搜索。整体复用 `ChatGlass` 单一玻璃源。
 /// 唐唐 2026-12-27 要求：按 1-2-1 摆放（左创建、中本机/远程、右搜索，不要连在一起），
-/// 整体下移到接近系统底栏高度；三岛间距 10pt、两侧圆形 50pt 不变，
-/// 中间岛吃掉剩余宽度，使整行占满可用宽度（iPhone Air 约 260pt）。
+/// 底边距对齐参考系统 tabbar：忽略底部安全区后距屏幕底 20pt；
+/// 三岛间距 10pt、两侧圆形 50pt 不变，中间岛吃掉剩余宽度占满整行。
 struct MCLHomeDock: View {
     let activeTab: MCLHomeTab
     let onNewSession: () -> Void
@@ -25,8 +25,9 @@ struct MCLHomeDock: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 20)
-            .padding(.bottom, 8)
+            .padding(.bottom, 20)
         }
+        .ignoresSafeArea(.container, edges: .bottom)
     }
 
     private func sideButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
