@@ -1042,6 +1042,8 @@ struct HomeView: View {
     private func handleMCLSearch() {
         mclSearchQuery = ""
         mclSearchActive = true
+        // 先置一次（面板挂载时即生效），mclSearchSheet 的 task 会在出现后补一次聚焦。
+        mclSearchFocused = true
     }
 
     // MARK: - [MCL] 底部展开搜索面板（官方式）
