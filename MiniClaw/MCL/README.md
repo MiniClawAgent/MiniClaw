@@ -21,6 +21,7 @@
 - `MCLPairRecord.swift`：传输无关 PairRecord、PairingRequest、一次性配对窗口。
 - `MCLPairingClient.swift`：设备侧配对逻辑（用邀请构造请求；Host/设备产出同一 PairRecord）。
 - `MCLPairRecordStore.swift`：PairRecord 的 Keychain 存储（generic password，按 hostID 清）。
+- `MCLDSHSnapshot.swift`：DSH snapshot JSON → `MCLSnapshot` 解码/映射（工作区、未分组、running、pendingApproval、相对时间）。
 - `MCL/README.md`：本文件（移除清单/维护入口）。
 
 ## 现有主工程触点（可移除范围）
