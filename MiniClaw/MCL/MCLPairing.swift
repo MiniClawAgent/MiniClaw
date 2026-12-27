@@ -13,6 +13,8 @@ struct MCLPairingInvitation: Codable, Equatable, Sendable {
     let endpoint: String
     let secret: String
     let expiresAt: Date
+    /// LAN WSS 自签证书 SHA-256 指纹（小写 hex）；由 Host 邀请带出、写进 PairRecord。
+    let tlsFingerprint: String?
 
     init(pairingID: String = UUID().uuidString,
          hostID: String,
@@ -21,6 +23,7 @@ struct MCLPairingInvitation: Codable, Equatable, Sendable {
          endpoint: String,
          secret: String,
          expiresAt: Date,
+         tlsFingerprint: String? = nil,
          version: Int = MCLPairingInvitation.currentVersion) {
         self.version = version
         self.pairingID = pairingID
@@ -30,6 +33,7 @@ struct MCLPairingInvitation: Codable, Equatable, Sendable {
         self.endpoint = endpoint
         self.secret = secret
         self.expiresAt = expiresAt
+        self.tlsFingerprint = tlsFingerprint
     }
 
     func isExpired(at now: Date = Date()) -> Bool {
@@ -62,13 +66,13 @@ enum MCLPairingCodec {
     static let maximumTTL: TimeInterval = 120
 
     static func makeInvitation(hostID: String, hostName: String, hostPublicKey: String,
-                               endpoint: String, now: Date = Date(),
+                               endpoint: String, tlsFingerprint: String? = nil, now: Date = Date(),
                                ttl: TimeInterval = maximumTTL) throws -> MCLPairingInvitation {
         guard ttl > 0, ttl <= maximumTTL else { throw MCLPairingInvitationError.invalidInvitation }
         let invitation = MCLPairingInvitation(
             hostID: hostID, hostName: hostName, hostPublicKey: hostPublicKey,
             endpoint: endpoint, secret: randomSecret(),
-            expiresAt: now.addingTimeInterval(ttl)
+            expiresAt: now.addingTimeInterval(ttl), tlsFingerprint: tlsFingerprint
         )
         try invitation.validate(at: now)
         return invitation

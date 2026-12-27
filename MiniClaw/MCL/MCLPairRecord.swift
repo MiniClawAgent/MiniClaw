@@ -5,10 +5,13 @@ import CryptoKit
 struct MCLTransportHints: Codable, Equatable, Sendable {
     var lanEndpoints: [String]
     var relayURL: String?
+    /// LAN WSS 自签证书 SHA-256 指纹（小写 hex）。IP 可变，指纹是传输认证锚点。
+    var tlsFingerprint: String?
 
-    init(lanEndpoints: [String] = [], relayURL: String? = nil) {
+    init(lanEndpoints: [String] = [], relayURL: String? = nil, tlsFingerprint: String? = nil) {
         self.lanEndpoints = lanEndpoints
         self.relayURL = relayURL
+        self.tlsFingerprint = tlsFingerprint
     }
 }
 
@@ -129,7 +132,7 @@ struct MCLPairingWindow: Equatable, Sendable {
             deviceID: request.deviceID,
             devicePublicKey: request.devicePublicKey,
             pairKey: pairKey,
-            transportHints: MCLTransportHints(lanEndpoints: [invitation.endpoint]),
+            transportHints: MCLTransportHints(lanEndpoints: [invitation.endpoint], tlsFingerprint: invitation.tlsFingerprint),
             createdAt: now
         )
     }

@@ -50,7 +50,7 @@ struct MCLPairingClient: Sendable {
             deviceID: deviceID,
             devicePublicKey: devicePublicKey,
             pairKey: pairKey,
-            transportHints: MCLTransportHints(lanEndpoints: [invitation.endpoint]),
+            transportHints: MCLTransportHints(lanEndpoints: [invitation.endpoint], tlsFingerprint: invitation.tlsFingerprint),
             createdAt: now
         )
     }

@@ -263,7 +263,7 @@ final class MCLPairingWindowTests: XCTestCase {
             hostID: "host-1", hostName: "Mac",
             hostPublicKey: MCLPairKeyAgreement.base64(host.publicKey),
             endpoint: "wss://192.168.1.2:42800/mcl/v1/link",
-            now: now, ttl: 120
+            tlsFingerprint: "a1b2c3", now: now, ttl: 120
         )
         return (host, device, invitation)
     }
@@ -285,6 +285,7 @@ final class MCLPairingWindowTests: XCTestCase {
         let record = try window.makePairRecord(for: req, hostPrivateKey: host, now: now)
         XCTAssertEqual(record.pairID, invitation.pairingID)
         XCTAssertEqual(record.transportHints.lanEndpoints, [invitation.endpoint])
+        XCTAssertEqual(record.transportHints.tlsFingerprint, "a1b2c3")
         let deviceKey = try MCLPairKeyAgreement.derivePairKey(
             privateKey: device, peerPublicKey: host.publicKey,
             hostID: invitation.hostID, deviceID: "device-1", pairingID: invitation.pairingID
