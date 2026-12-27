@@ -34,6 +34,7 @@
 - `MCLRemoteSessionStore.swift`：M4 反馈新增的共享远程会话仓库。远程首页/搜索激活后创建全部可见会话模型，经控制器独立的背景历史 WSS 预取最新页；运行中/待审批会话每 2 秒刷新，已加载会话每 10 秒后台刷新，重连/切换电脑强制全量刷新。交互发送/取消仍走主 socket，不与应用操作抢队列。
 - `MCLRemoteConversationView.swift`：M4 远程会话页，改为 NavigationStack 从右推入、系统返回/侧滑关闭；复用本机 `ChatHeaderBackdrop`、`AppHeaderTitlePills`、`ChatListRepresentable → ChatListController/RowProjection/ChatRowCell`、`ChatInputBar`（含附件栏/斜杠指令面板/语音位）、附件面板与选择器；顶部胶囊显示远程状态，不接本地设置。远程斜杠指令提供 `/stop`、`/refresh`、`/loadolder`；附件 UI 复用但远程 v1 仍只发送文字，选附件会明确提示暂不可发送。
 - `MCLRemoteSession.swift` 的远程消息语义依赖 Host 新 DTO：真实用户消息只来自 `source.kind == "user"` 的 append 事件；harness 注入（runtime-context/agent-instructions/skill-catalog/time-context 等）映射为 `context:<label>` 过程工具；工具/思考按 turn 过程组合并，避免每 step 重复气泡。
+- `MCLRemoteInteractions.swift`：M5 远程工具审批与 `ask_user` DTO、根视图全局审批/提问浮层。审批只提供「允许一次/拒绝」；提问支持选项（含多选）和自定义回答。连接控制器每 0.9s 轮询 Host 待处理交互；Host 在手机不在线/15 秒未响应时回落电脑端。
 - `MCL/README.md`：本文件（移除清单/维护入口）。
 
 ## 现有主工程触点（可移除范围）

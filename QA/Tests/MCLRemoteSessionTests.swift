@@ -69,6 +69,39 @@ final class MCLRemoteSessionDTOTests: XCTestCase {
         XCTAssertNil(page.state)
         XCTAssertTrue(page.messages.isEmpty)
     }
+
+    func testPendingInteractionsDecodeApprovalAndQuestionPayloads() throws {
+        let json = """
+        {
+          "approvals": [{
+            "id": "approval-1", "sessionId": "s-1", "toolName": "shell_execute",
+            "callId": "tool-1", "reason": "needs permission",
+            "displayReason": {"en": "Run this command?", "zh-Hans": "运行这个命令？"},
+            "expiresAt": 1796400000000
+          }],
+          "questions": [{
+            "id": "question-1", "sessionId": "s-1", "expiresAt": 1796400000000,
+            "questions": [
+              {"id": "q1", "header": "Plan", "question": "Which option?", "detail": "Choose",
+               "options": [{"label": "A", "description": "first"}, {"label": "B"}]},
+              {"id": "q2", "question": "Pick many", "multiSelect": true,
+               "options": [{"label": "X"}, {"label": "Y"}]}
+            ]
+          }]
+        }
+        """
+        let pending = try JSONDecoder().decode(MCLPendingInteractions.self, from: Data(json.utf8))
+        XCTAssertEqual(pending.approvals.count, 1)
+        XCTAssertEqual(pending.approvals[0].toolName, "shell_execute")
+        XCTAssertEqual(pending.approvals[0].callId, "tool-1")
+        XCTAssertEqual(pending.approvals[0].displayReason?["zh-Hans"], "运行这个命令？")
+        XCTAssertEqual(pending.questions.count, 1)
+        XCTAssertEqual(pending.questions[0].questions.map(\.id), ["q1", "q2"])
+        XCTAssertEqual(pending.questions[0].questions[0].options?.map(\.label), ["A", "B"])
+        XCTAssertTrue(pending.questions[0].questions[1].multiSelect == true)
+        XCTAssertEqual(MCLRemoteSessionSupport.localizedDisplayReason(["en": "English", "zh-Hans": "中文"]),
+                       Locale.current.language.languageCode?.identifier == "zh" ? "中文" : "English")
+    }
 }
 
 final class MCLRemoteSessionSupportTests: XCTestCase {
@@ -161,6 +194,12 @@ final class MCLRemoteSessionSupportTests: XCTestCase {
                 MCLProtocolErrorPayload(code: "MCL_SESSION_FORBIDDEN", message: "forbidden")
             )),
             String(localized: "mcl_pairing_error_generic")
+        )
+        XCTAssertEqual(
+            MCLRemoteSessionSupport.localizedMessage(for: MCLClientTransportError.serverError(
+                MCLProtocolErrorPayload(code: "MCL_INTERACTION_EXPIRED", message: "expired")
+            )),
+            String(localized: "mcl_remote_interaction_expired")
         )
     }
 }

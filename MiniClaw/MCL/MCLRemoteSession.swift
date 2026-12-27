@@ -128,6 +128,8 @@ enum MCLRemoteSessionSupport {
                     return String(localized: "mcl_remote_no_active_turn")
                 case "MCL_SESSION_FORBIDDEN":
                     return String(localized: "mcl_pairing_error_generic")
+                case "MCL_INTERACTION_EXPIRED":
+                    return String(localized: "mcl_remote_interaction_expired")
                 default:
                     return payload.message.isEmpty ? String(localized: "mcl_pairing_error_generic") : payload.message
                 }
@@ -138,6 +140,13 @@ enum MCLRemoteSessionSupport {
             }
         }
         return error.localizedDescription.isEmpty ? String(localized: "mcl_pairing_error_generic") : error.localizedDescription
+    }
+
+    static func localizedDisplayReason(_ reasons: [String: String]?) -> String? {
+        guard let reasons, !reasons.isEmpty else { return nil }
+        let code = Locale.current.language.languageCode?.identifier ?? "en"
+        let key = code == "zh" ? "zh-Hans" : code
+        return reasons[key] ?? reasons["en"] ?? reasons.values.first
     }
 }
 

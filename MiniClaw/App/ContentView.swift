@@ -106,6 +106,8 @@ struct ContentView: View {
                 .animation(.easeInOut(duration: 0.15), value: currentConfirmItem?.id)
             }
         }
+        // [MCL] M5: tool approval / ask_user requests bridged from this phone.
+        .overlay { MCLRemoteInteractionOverlay() }
     }
 
     /// [S152] 离开会话的唯一编排入口（导航 pop / 在会话页内切到另一会话）：

@@ -54,6 +54,9 @@ final class MCLConnectionController: ObservableObject {
     /// prefetch/sync so it never queues behind (or blocks) user prompt sends.
     private var prefetchTransport: MCLClientTransport?
     private var backgroundGeneration = 0
+    @Published private(set) var pendingApprovals: [MCLRemoteApprovalRequest] = []
+    @Published private(set) var pendingQuestions: [MCLRemoteQuestionRequest] = []
+    private var interactionTask: Task<Void, Never>?
 
     init(cacheStore: MCLCacheStore = MCLCacheStore(),
          recordStore: MCLPairRecordStore = MCLPairRecordStore(),
@@ -286,6 +289,33 @@ final class MCLConnectionController: ObservableObject {
         return try await transport.cancelSessionTurn(sessionID: sessionID)
     }
 
+    /// [MCL] M5: settle a pending remote tool approval. The phone only ever
+    /// sends an explicit allowed-once / rejected decision; it never auto-approves.
+    func answerRemoteApproval(id: String, decision: String) async throws {
+        guard phase == .connected, let transport else {
+            throw MCLClientTransportError.notConnected
+        }
+        _ = try await transport.answerSessionApproval(id: id, decision: decision)
+        pendingApprovals.removeAll { $0.id == id }
+    }
+
+    /// [MCL] M5: settle a pending remote ask_user question batch.
+    func answerRemoteQuestion(id: String, answers: [MCLRemoteQuestionAnswerItem]) async throws {
+        guard phase == .connected, let transport else {
+            throw MCLClientTransportError.notConnected
+        }
+        _ = try await transport.answerSessionQuestion(id: id, answers: answers)
+        pendingQuestions.removeAll { $0.id == id }
+    }
+
+    func dismissPendingApproval(id: String) {
+        pendingApprovals.removeAll { $0.id == id }
+    }
+
+    func dismissPendingQuestion(id: String) {
+        pendingQuestions.removeAll { $0.id == id }
+    }
+
     /// [MCL] M4: open a dedicated follow socket so token deltas and final
     /// events can arrive without blocking the main request socket.
     @discardableResult
@@ -403,6 +433,7 @@ final class MCLConnectionController: ObservableObject {
 
     private func closeTransport() {
         stopFollowing()
+        stopInteractionLoop()
         backgroundGeneration += 1
         prefetchTransport?.close()
         prefetchTransport = nil
@@ -428,6 +459,7 @@ final class MCLConnectionController: ObservableObject {
 
     private func startAutoLoop() {
         stopAutoLoop()
+        startInteractionLoop()
         autoTask = Task { [weak self] in
             guard let self else { return }
             await self.autoLoop()
@@ -437,6 +469,42 @@ final class MCLConnectionController: ObservableObject {
     private func stopAutoLoop() {
         autoTask?.cancel()
         autoTask = nil
+        stopInteractionLoop()
+    }
+
+    /// [MCL] M5: poll the Host for approvals/ask_user requests while connected.
+    /// The bound is the main socket so the phone can answer through the same
+    /// authenticated, serialized request channel.
+    private func startInteractionLoop() {
+        stopInteractionLoop()
+        interactionTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                if self.phase == .connected, let current = self.transport {
+                    if let list = try? await current.fetchPendingInteractions() {
+                        guard !Task.isCancelled else { return }
+                        if self.pendingApprovals != list.approvals {
+                            self.pendingApprovals = list.approvals
+                        }
+                        if self.pendingQuestions != list.questions {
+                            self.pendingQuestions = list.questions
+                        }
+                    }
+                }
+                do {
+                    try await Task.sleep(nanoseconds: 900_000_000)
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    private func stopInteractionLoop() {
+        interactionTask?.cancel()
+        interactionTask = nil
+        if !pendingApprovals.isEmpty { pendingApprovals = [] }
+        if !pendingQuestions.isEmpty { pendingQuestions = [] }
     }
 
     private func autoLoop() async {
@@ -507,6 +575,7 @@ final class MCLConnectionController: ObservableObject {
                     missedPongs = 0
                     attempt = 0
                     beatsSinceRefresh = 0
+                    startInteractionLoop()
                 }
 
             default:

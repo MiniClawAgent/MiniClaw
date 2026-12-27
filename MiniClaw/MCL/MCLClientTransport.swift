@@ -300,6 +300,49 @@ final class MCLClientTransport: @unchecked Sendable {
         return ack.accepted
     }
 
+    /// [MCL] M5: poll pending tool approvals / ask_user requests on the main socket.
+    func fetchPendingInteractions() async throws -> MCLPendingInteractions {
+        let response = try await request(method: "session.interactions", params: .object([:]))
+        return try Self.decodeSessionResponse(MCLPendingInteractions.self, from: response)
+    }
+
+    /// [MCL] M5: answer one pending tool approval.
+    func answerSessionApproval(id: String, decision: String) async throws -> Bool {
+        let response = try await request(
+            method: "session.approval.answer",
+            params: .object([
+                "id": .string(id),
+                "decision": .string(decision),
+            ])
+        )
+        struct Ack: Decodable { let resolved: Bool }
+        return try Self.decodeSessionResponse(Ack.self, from: response).resolved
+    }
+
+    /// [MCL] M5: answer one pending ask_user question batch.
+    func answerSessionQuestion(id: String,
+                               answers: [MCLRemoteQuestionAnswerItem]) async throws -> Bool {
+        let encoded: [MCLJSONValue] = answers.map { answer in
+            var object: [String: MCLJSONValue] = [
+                "id": .string(answer.id),
+                "selected": .array(answer.selected.map { .string($0) }),
+            ]
+            if let custom = answer.custom, !custom.isEmpty {
+                object["custom"] = .string(custom)
+            }
+            return .object(object)
+        }
+        let response = try await request(
+            method: "session.question.answer",
+            params: .object([
+                "id": .string(id),
+                "answers": .array(encoded),
+            ])
+        )
+        struct Ack: Decodable { let resolved: Bool }
+        return try Self.decodeSessionResponse(Ack.self, from: response).resolved
+    }
+
     private static func decodeSessionResponse<T: Decodable>(
         _ type: T.Type, from response: MCLEnvelope
     ) throws -> T {
