@@ -482,6 +482,32 @@ final class MCLRuntimeStateTests: XCTestCase {
         XCTAssertTrue(state.searchRemote("zzz").isEmpty)
         XCTAssertEqual(state.workspaces.count, 2)
     }
+
+    func testRemoveComputerSelectsRemainingAndClearsLast() {
+        let state = MCLRuntimeState.shared
+        state.reset()
+        let a = MCLSnapshot(
+            hostID: "host-a", hostName: "A", modelName: "M",
+            workspaces: [MCLWorkspaceGroup(id: "wa", name: "WA", sessions: [])],
+            ungroupedSessions: []
+        )
+        let b = MCLSnapshot(
+            hostID: "host-b", hostName: "B", modelName: "M",
+            workspaces: [MCLWorkspaceGroup(id: "wb", name: "WB", sessions: [])],
+            ungroupedSessions: []
+        )
+        state.apply(snapshot: a, isOnline: true)
+        state.apply(snapshot: b, isOnline: true)
+        XCTAssertTrue(state.removeComputer("host-b"))
+        XCTAssertEqual(state.computers.map(\.id), ["host-a"])
+        XCTAssertEqual(state.selectedComputerID, "host-a")
+        XCTAssertEqual(state.workspaces.map(\.id), ["wa"])
+        XCTAssertTrue(state.removeComputer("host-a"))
+        XCTAssertTrue(state.computers.isEmpty)
+        XCTAssertNil(state.selectedComputerID)
+        XCTAssertTrue(state.workspaces.isEmpty)
+        XCTAssertFalse(state.removeComputer("missing"))
+    }
 }
 
 final class MCLPairRecordStoreTests: XCTestCase {
@@ -909,6 +935,58 @@ final class MCLConnectionControllerTests: XCTestCase {
         controller.disconnect()
         XCTAssertEqual(controller.phase, .offline)
         XCTAssertEqual(state.selectedComputer?.isOnline, false)
+    }
+
+    func testIgnorePairingRemovesPhoneRecordCacheAndComputer() throws {
+        let dir = tempDirectory()
+        let store = MCLPairRecordStore(service: "com.neartop.miniclaw.mcl.test." + UUID().uuidString)
+        defer {
+            try? store.removeAll()
+            try? FileManager.default.removeItem(at: dir)
+            MCLRuntimeState.shared.reset()
+        }
+        let state = MCLRuntimeState.shared
+        state.reset()
+        let host = Curve25519.KeyAgreement.PrivateKey()
+        let device = Curve25519.KeyAgreement.PrivateKey()
+        let key = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: "host-ignore", deviceID: "device-ignore", pairingID: "pair-ignore"
+        )
+        let record = MCLPairRecord(
+            pairID: "pair-ignore", hostID: "host-ignore", hostName: "忽略 Mac",
+            hostPublicKey: MCLPairKeyAgreement.base64(host.publicKey),
+            deviceID: "device-ignore",
+            devicePublicKey: MCLPairKeyAgreement.base64(device.publicKey),
+            pairKey: key,
+            transportHints: MCLTransportHints(
+                lanEndpoints: ["wss://127.0.0.1:1/mcl/v1/link"],
+                tlsFingerprint: String(repeating: "c", count: 64)
+            ),
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        try store.save(record)
+        let cache = MCLCacheStore(directory: dir)
+        try cache.save(MCLSnapshot(
+            hostID: "host-ignore", hostName: "忽略 Mac", modelName: "—",
+            syncedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            workspaces: [], ungroupedSessions: []
+        ))
+        let controller = MCLConnectionController(cacheStore: cache, recordStore: store, runtime: state)
+        controller.restoreCachedComputers()
+        controller.refreshPairedDevices()
+        XCTAssertEqual(controller.pairedDevices.map(\.hostID), ["host-ignore"])
+        XCTAssertEqual(controller.pairedDevices.first?.hostName, "忽略 Mac")
+        XCTAssertEqual(controller.pairedDevices.first?.endpoint, "wss://127.0.0.1:1/mcl/v1/link")
+
+        controller.ignorePairing(hostID: "host-ignore")
+        XCTAssertNil(try store.load(hostID: "host-ignore"))
+        XCTAssertNil(cache.load(hostID: "host-ignore"))
+        XCTAssertTrue(state.computers.isEmpty)
+        XCTAssertNil(state.selectedComputerID)
+        XCTAssertTrue(controller.pairedDevices.isEmpty)
+        XCTAssertEqual(controller.phase, .idle)
+        XCTAssertNil(controller.activeHostID)
     }
 }
 

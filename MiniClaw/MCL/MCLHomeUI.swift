@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// [MCL] 开发者选项总开关打开后的首页底部 Dock：
 /// 四个按钮 = 创建会话｜本机、远程｜搜索。整体复用 `ChatGlass` 单一玻璃源。
@@ -129,44 +130,34 @@ struct MCLRemoteHomeView: View {
     }
 
     private var workspaceList: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    Text(String(localized: "mcl_remote_workspaces_title"))
-                        .font(.headline)
-                    Spacer(minLength: 8)
+        Group {
+            if state.workspaces.isEmpty && state.ungroupedSessions.isEmpty {
+                Text(String(localized: "mcl_remote_empty_sessions"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 16)
+            } else {
+                VStack(spacing: 0) {
                     if state.selectedComputer?.isOnline == false {
-                        Label(String(localized: "mcl_remote_offline_cache"), systemImage: "wifi.slash")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        HStack {
+                            Spacer()
+                            Label(String(localized: "mcl_remote_offline_cache"), systemImage: "wifi.slash")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
                     }
-                }
-                    .padding(.top, 8)
-                    .padding(.bottom, 6)
-
-                if state.workspaces.isEmpty && state.ungroupedSessions.isEmpty {
-                    Text(String(localized: "mcl_remote_empty_sessions"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 48)
-                } else {
-                    ForEach(state.workspaces) { workspace in
-                        MCLRemoteWorkspaceSection(workspace: workspace)
-                    }
-                    if !state.ungroupedSessions.isEmpty {
-                        MCLRemoteWorkspaceSection(workspace: MCLWorkspaceGroup(
-                            id: "mcl-ungrouped",
-                            name: String(localized: "mcl_remote_ungrouped"),
-                            sessions: state.ungroupedSessions
-                        ))
-                    }
+                    MCLRemoteSessionList(
+                        workspaces: state.workspaces,
+                        ungroupedSessions: state.ungroupedSessions,
+                        bottomSpacerHeight: 96
+                    )
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 120)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var unconnectedView: some View {
@@ -234,74 +225,170 @@ struct MCLRemoteSearchResultsView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(results.workspaces) { workspace in
-                            MCLRemoteWorkspaceSection(workspace: workspace)
-                        }
-                        if !results.ungroupedSessions.isEmpty {
-                            MCLRemoteWorkspaceSection(workspace: MCLWorkspaceGroup(
-                                id: "mcl-ungrouped",
-                                name: String(localized: "mcl_remote_ungrouped"),
-                                sessions: results.ungroupedSessions
-                            ))
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 120)
-                }
-                .scrollDismissesKeyboard(.interactively)
+                MCLRemoteSessionList(
+                    workspaces: results.workspaces,
+                    ungroupedSessions: results.ungroupedSessions,
+                    bottomSpacerHeight: 0
+                )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-private struct MCLRemoteWorkspaceSection: View {
-    let workspace: MCLWorkspaceGroup
+/// [MCL] 远程列表复用本机首页的 List + Section 头部 + 卡片行布局：
+/// 分组标题用本机“置顶/本周”同款灰色 footnote 样式，但文案为 DSH 工作区名。
+private struct MCLRemoteSessionList: View {
+    let workspaces: [MCLWorkspaceGroup]
+    let ungroupedSessions: [MCLSessionSummary]
+    let bottomSpacerHeight: CGFloat
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "folder")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Text(workspace.name)
-                    .font(.system(size: 16, weight: .semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+        List {
+            ForEach(workspaces) { workspace in
+                Section {
+                    ForEach(workspace.sessions) { session in
+                        MCLRemoteSessionRow(session: session)
+                            .mclRemoteSessionCardListRow()
+                    }
+                } header: {
+                    MCLRemoteSectionHeader(title: workspace.name)
+                }
             }
-            .padding(.top, 18)
-            .padding(.bottom, 6)
-
-            ForEach(workspace.sessions) { session in
-                MCLRemoteSessionRow(session: session)
-                    .padding(.leading, 28)
+            if !ungroupedSessions.isEmpty {
+                Section {
+                    ForEach(ungroupedSessions) { session in
+                        MCLRemoteSessionRow(session: session)
+                            .mclRemoteSessionCardListRow()
+                    }
+                } header: {
+                    MCLRemoteSectionHeader(title: String(localized: "mcl_remote_ungrouped"))
+                }
+            }
+            if bottomSpacerHeight > 0 {
+                Section {
+                    Color.clear
+                        .frame(height: bottomSpacerHeight)
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
             }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .hideTopScrollEdgeEffect()
+    }
+}
+
+private struct MCLRemoteSectionHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.footnote)
+            .fontWeight(.semibold)
+            .foregroundStyle(.secondary)
+            .textCase(nil)
     }
 }
 
 private struct MCLRemoteSessionRow: View {
     let session: MCLSessionSummary
 
-    var body: some View {
-        HStack(spacing: 8) {
-            if session.isRunning || session.needsApproval {
-                Circle()
-                    .fill(session.needsApproval ? Color.orange : Color.green)
-                    .frame(width: 6, height: 6)
-            }
-            Text(session.title)
-                .font(.system(size: 15))
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text(session.relativeTime)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+    private static let iconPalette: [Color] = [
+        Color(hex: "#FA5252")!, Color(hex: "#FD7E14")!, Color(hex: "#FAB005")!,
+        Color(hex: "#94D82D")!, Color(hex: "#51CF66")!, Color(hex: "#20C997")!,
+        Color(hex: "#22B8CF")!, Color(hex: "#339AF0")!, Color(hex: "#5C7CFA")!,
+        Color(hex: "#7950F2")!, Color(hex: "#BE4BDB")!, Color(hex: "#F06595")!,
+    ]
+
+    private var accent: Color {
+        var hash: UInt64 = 1469598103934665603
+        for byte in session.id.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1099511628211
         }
-        .frame(minHeight: 42)
+        return Self.iconPalette[Int(hash % UInt64(Self.iconPalette.count))]
+    }
+
+    private var symbol: String {
+        if session.needsApproval { return "bell.badge.fill" }
+        if session.isRunning { return "waveform" }
+        return "bubble.left.fill"
+    }
+
+    private var statusText: String {
+        if session.needsApproval { return String(localized: "mcl_remote_status_approval") }
+        if session.isRunning { return String(localized: "mcl_remote_status_running") }
+        return String(localized: "mcl_remote_status_idle")
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle()
+                .fill(accent.opacity(0.2))
+                .frame(width: 38, height: 38)
+                .overlay {
+                    Image(systemName: symbol)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(accent)
+                }
+                .overlay {
+                    if session.needsApproval || session.isRunning {
+                        Circle()
+                            .stroke(session.needsApproval ? Color.orange : accent, lineWidth: 2.5)
+                            .frame(width: 44, height: 44)
+                    }
+                }
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(session.title)
+                        .font(.body)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(session.relativeTime)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+
+                HStack(spacing: 8) {
+                    Text(statusText)
+                        .font(.system(size: UIFontMetrics.default.scaledValue(for: 14)))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// [MCL] 与首页 `sessionCardListRow` 同款的材质卡片行（原方法为 HomeView fileprivate）。
+private extension View {
+    func mclRemoteSessionCardListRow() -> some View {
+        self
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(.regularMaterial)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
+            )
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 }

@@ -15,6 +15,15 @@ enum MCLConnectionPhase: Equatable {
     var isBusy: Bool { self == .pairing || self == .refreshing }
 }
 
+/// [MCL] 手机端已配对设备列表的安全展示摘要（不含 pairKey/私钥）。
+struct MCLPairedDeviceSummary: Identifiable, Equatable, Sendable {
+    var id: String { hostID }
+    let hostID: String
+    let hostName: String
+    let endpoint: String?
+    let pairedAt: Date
+}
+
 /// [MCL] M2/M3 UI 控制器：邀请 → 配对 → PairRecord(Keychain) → WSS 认证 →
 /// snapshot 同步到独立缓存/runtime；定时心跳/刷新与断线重连；断开只影响当前连接，不删除配对。
 @MainActor
@@ -24,6 +33,7 @@ final class MCLConnectionController: ObservableObject {
     @Published private(set) var phase: MCLConnectionPhase = .idle
     @Published private(set) var statusDetail: String?
     @Published private(set) var activeHostID: String?
+    @Published private(set) var pairedDevices: [MCLPairedDeviceSummary] = []
 
     private var transport: MCLClientTransport?
     private var activeRecord: MCLPairRecord?
@@ -95,6 +105,7 @@ final class MCLConnectionController: ObservableObject {
                 invitation: invitation, client: client, now: now
             )
             try recordStore.save(record)
+            refreshPairedDevices()
             activeRecord = record
             activeHostID = record.hostID
             try await nextTransport.openLink(
@@ -181,6 +192,40 @@ final class MCLConnectionController: ObservableObject {
         phase = .reconnecting
         statusDetail = nil
         startAutoLoop()
+    }
+
+    /// [MCL] 读取 Keychain 中已配对设备的安全摘要供手机端列表显示。
+    func refreshPairedDevices() {
+        let records = (try? recordStore.loadAll()) ?? []
+        pairedDevices = records.map { record in
+            MCLPairedDeviceSummary(
+                hostID: record.hostID,
+                hostName: record.hostName,
+                endpoint: record.transportHints.lanEndpoints.first,
+                pairedAt: record.createdAt
+            )
+        }
+    }
+
+    /// [MCL] 手机端“忽略配对”：只删除本机 Keychain 记录、缓存与 runtime 电脑；
+    /// 不改 Host 端设备白名单（需要在 DSH 控制面板撤销才会让 Host 拒绝）。
+    func ignorePairing(hostID: String) {
+        let id = hostID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, !isBusy else { return }
+        if activeRecord?.hostID == id {
+            stopAutoLoop()
+            closeTransport()
+            activeRecord = nil
+            activeHostID = nil
+            eventRefreshPending = false
+            eventTracker.reset()
+            phase = .idle
+            statusDetail = nil
+        }
+        try? recordStore.remove(hostID: id)
+        try? cacheStore.remove(hostID: id)
+        runtime.removeComputer(id)
+        refreshPairedDevices()
     }
 
     private func closeTransport() {

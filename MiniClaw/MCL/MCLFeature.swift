@@ -108,6 +108,25 @@ final class MCLRuntimeState: ObservableObject {
         return true
     }
 
+    /// [MCL] 手机端忽略配对后，从 runtime 删除该电脑及其快照；若当前选中则切到剩余电脑。
+    @discardableResult
+    func removeComputer(_ id: String) -> Bool {
+        snapshotsByHost.removeValue(forKey: id)
+        guard let index = computers.firstIndex(where: { $0.id == id }) else { return false }
+        computers.remove(at: index)
+        if selectedComputerID == id {
+            if let next = computers.first {
+                selectedComputerID = next.id
+                showSnapshot(for: next.id)
+            } else {
+                selectedComputerID = nil
+                workspaces = []
+                ungroupedSessions = []
+            }
+        }
+        return true
+    }
+
     /// [MCL] M3：在当前电脑快照内按标题过滤；空查询返回全部。工作区被过滤空则省略。
     func searchRemote(_ query: String) -> MCLRemoteSearchResults {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)

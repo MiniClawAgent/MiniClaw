@@ -8,6 +8,7 @@ struct MCLPlanView: View {
     @ObservedObject private var discovery = MCLDiscovery.shared
     @State private var invitationText = ""
     @State private var showScanner = false
+    @State private var pendingIgnoreHostID: String?
 
     var body: some View {
         List {
@@ -115,6 +116,37 @@ struct MCLPlanView: View {
                 } footer: {
                     Text(String(localized: "mcl_discovery_hint"))
                 }
+
+                Section {
+                    if connection.pairedDevices.isEmpty {
+                        Text(String(localized: "mcl_paired_devices_empty"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(connection.pairedDevices) { device in
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(device.hostName)
+                                    Text(device.hostID)
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                }
+                                Spacer(minLength: 8)
+                                Button(role: .destructive) {
+                                    pendingIgnoreHostID = device.hostID
+                                } label: {
+                                    Text(String(localized: "mcl_pairing_ignore"))
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(connection.isBusy)
+                            }
+                        }
+                    }
+                } header: {
+                    Text(String(localized: "mcl_paired_devices_section"))
+                }
             }
         }
         .scrollContentBackground(.hidden)
@@ -125,6 +157,7 @@ struct MCLPlanView: View {
             if enabled {
                 connection.restoreCachedComputers()
                 connection.reconnectIfOffline()
+                connection.refreshPairedDevices()
                 discovery.start()
             }
         }
@@ -132,6 +165,7 @@ struct MCLPlanView: View {
             if isOn {
                 connection.restoreCachedComputers()
                 connection.reconnectIfOffline()
+                connection.refreshPairedDevices()
                 discovery.start()
             } else {
                 connection.disconnect()
@@ -149,6 +183,21 @@ struct MCLPlanView: View {
                     if paired { invitationText = "" }
                 }
             }
+        }
+        .alert(Text(String(localized: "mcl_pairing_ignore_title")),
+               isPresented: Binding(get: { pendingIgnoreHostID != nil },
+                                    set: { if !$0 { pendingIgnoreHostID = nil } })) {
+            Button(String(localized: "mcl_pairing_ignore"), role: .destructive) {
+                if let hostID = pendingIgnoreHostID {
+                    connection.ignorePairing(hostID: hostID)
+                }
+                pendingIgnoreHostID = nil
+            }
+            Button(String(localized: "cancel"), role: .cancel) {
+                pendingIgnoreHostID = nil
+            }
+        } message: {
+            Text(String(localized: "mcl_pairing_ignore_message"))
         }
     }
 
