@@ -169,6 +169,16 @@ final class MCLConnectionController: ObservableObject {
         }
     }
 
+    /// [MCL] M3：重开 App / 进入 MCL 页后，如果已有配对记录且当前只是离线缓存，
+    /// 自动开始重连循环；不需要用户重新粘贴邀请。用户断开或关闭 MCL 开关即停止。
+    func reconnectIfOffline() {
+        guard !isBusy, activeRecord != nil else { return }
+        guard phase == .offline || phase == .idle else { return }
+        phase = .reconnecting
+        statusDetail = nil
+        startAutoLoop()
+    }
+
     private func closeTransport() {
         transport?.close()
         transport = nil

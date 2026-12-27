@@ -118,11 +118,21 @@ struct MCLPlanView: View {
         .navigationTitle(String(localized: "mcl_plan_title"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            connection.restoreCachedComputers()
-            if enabled { discovery.start() }
+            if enabled {
+                connection.restoreCachedComputers()
+                connection.reconnectIfOffline()
+                discovery.start()
+            }
         }
         .onChange(of: enabled) { isOn in
-            if isOn { discovery.start() } else { discovery.stop() }
+            if isOn {
+                connection.restoreCachedComputers()
+                connection.reconnectIfOffline()
+                discovery.start()
+            } else {
+                connection.disconnect()
+                discovery.stop()
+            }
         }
         .onDisappear {
             discovery.stop()

@@ -860,6 +860,56 @@ final class MCLConnectionControllerTests: XCTestCase {
         XCTAssertEqual(state.workspaces, snapshot.workspaces)
         XCTAssertEqual(controller.statusDetail, nil)
     }
+
+    func testReconnectIfOfflineStartsAutoLoopAndDisconnectStopsIt() throws {
+        let dir = tempDirectory()
+        let store = MCLPairRecordStore(service: "com.neartop.miniclaw.mcl.test." + UUID().uuidString)
+        defer {
+            try? store.removeAll()
+            try? FileManager.default.removeItem(at: dir)
+            MCLRuntimeState.shared.reset()
+        }
+        let state = MCLRuntimeState.shared
+        state.reset()
+
+        let host = Curve25519.KeyAgreement.PrivateKey()
+        let device = Curve25519.KeyAgreement.PrivateKey()
+        let key = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: "host-reconnect", deviceID: "device-reconnect", pairingID: "pair-reconnect"
+        )
+        let record = MCLPairRecord(
+            pairID: "pair-reconnect", hostID: "host-reconnect", hostName: "重连 Mac",
+            hostPublicKey: MCLPairKeyAgreement.base64(host.publicKey),
+            deviceID: "device-reconnect",
+            devicePublicKey: MCLPairKeyAgreement.base64(device.publicKey),
+            pairKey: key,
+            transportHints: MCLTransportHints(
+                lanEndpoints: ["wss://127.0.0.1:1/mcl/v1/link"],
+                tlsFingerprint: String(repeating: "b", count: 64)
+            ),
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        try store.save(record)
+        let cache = MCLCacheStore(directory: dir)
+        try cache.save(MCLSnapshot(
+            hostID: "host-reconnect", hostName: "重连 Mac", modelName: "—",
+            syncedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            workspaces: [], ungroupedSessions: []
+        ))
+        let controller = MCLConnectionController(cacheStore: cache, recordStore: store, runtime: state)
+        controller.restoreCachedComputers()
+        XCTAssertEqual(controller.phase, .offline)
+        XCTAssertFalse(state.selectedComputer?.isOnline ?? true)
+
+        controller.reconnectIfOffline()
+        XCTAssertEqual(controller.phase, .reconnecting)
+        XCTAssertNil(controller.statusDetail)
+
+        controller.disconnect()
+        XCTAssertEqual(controller.phase, .offline)
+        XCTAssertEqual(state.selectedComputer?.isOnline, false)
+    }
 }
 
 final class MCLDiscoveryTests: XCTestCase {
