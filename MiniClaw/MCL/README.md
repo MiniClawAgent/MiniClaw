@@ -1,6 +1,6 @@
 # MCL（MiniClawLink）App 侧模块
 
-本目录是 MiniClawLink 在 MiniClaw App 内的独立模块。当前为 **M1 门控骨架 + 首页壳**，唐唐尚未验收，不能标 done。
+本目录是 MiniClawLink 在 MiniClaw App 内的独立模块。当前已包含 **M1 门控骨架 + 首页壳、M2/M3 配对/发现/连接/远程只读首页，以及 M4 远程会话（历史分页、发送、停止、实时流式复用渲染）**；唐唐尚未验收，不能标 done。
 
 ## 开关
 
@@ -30,6 +30,8 @@
 - `MCLDeviceManagementView.swift`：远程首页右上菜单 →「设备管理」：手机端已配对设备列表与忽略配对确认。
 - `MCLEasyPairSheet.swift`：仿系统 AirPods 的底部浮动配对卡片：55pt 连续四角圆角、400pt 高、6pt 横向边距与 6pt 底边距（按 420×912pt 系统截图实测 1:1：高 1198px/3≈399pt、侧边 19px/3≈6.3pt、底边 20px/3≈6.7pt、圆角拟合 164.8px/3≈55pt）、`secondarySystemBackground` 实底、55% 遮罩、右上 36pt 关闭按钮、顶部两行居中标题（第一行 harness 名 26pt 粗体，第二行电脑名 20pt 中等字重）、中间大号设备图标（122pt，frame 高 150pt）、图标下方靠底部的 WSS 地址、底部仅一个较小「连接」按钮（16pt 字、minHeight 44pt、controlSize regular、左右内缩 32pt）。覆盖层和卡片承载 hosting controller 设置 `safeAreaRegions=[]`，避免底部安全区把卡片抬高。弹出动画不依赖 SwiftUI 每帧重排：`MCLAnimatedCardContainer` 用 `UIViewControllerRepresentable` 承载卡片，通过 UIKit `UIView.animate(withDuration:0.45, usingSpringWithDamping:0.82, options:[.beginFromCurrentState])` 在合成层 transform 上从屏幕底部升入（隐藏时 y+520），收起滑回屏幕外；卡片移除大阴影，MCLDiscovery 每秒 prune 仅在数组变化时发布，避免无谓重刷。遮罩淡入淡出保持独立。点击连接直接用 mDNS TXT 中的短期邀请完成配对，无需粘贴 JSON/扫码。TEMP(2026-12-27)：关闭/下拉只隐藏当前 pairingNonce，不做 Host 级 10 分钟忽略，下一轮新广播会重新弹出；后期恢复忽略机制。
 - `MCLGlobalPairingOverlay.swift`：全局配对浮层与覆盖窗口。挂在根视图的窗口层级高于首页/全屏设置等 App 页面但低于系统弹窗；总开关开启且本机无已配对设备时自动发现并在任意 App 界面弹出卡片；工具确认或 ask_user 授权弹窗出现时让位，结束后恢复；广播关闭才自动收起（用户未关闭时不会因超时自关）。临时停用 10 分钟忽略：隐藏状态仅按当前 pairingNonce 记忆，不持久化，新广播窗口会再次展示；后续恢复 Host 级忽略。
+- `MCLRemoteSession.swift`：M4 远程会话 DTO 与 `MCLRemoteConversationModel`。Host 只返回用户可见文本/思考/已配对工具结果；模型把历史页与 follow 帧合并到内存中的合成 `ChatSession`（确定性 UUID，不写 `SessionManager`），处理分页、实时文本/思考、刷新去重、错误与运行态。
+- `MCLRemoteConversationView.swift`：M4 远程会话页。历史加载/加载更早、输入发送（默认 queue）、停止当前回合、状态/错误提示；消息列表复用本机 `ChatListController → RowProjection → RowTable → ChatRowCell`，不接主会话 runtime 流。
 - `MCL/README.md`：本文件（移除清单/维护入口）。
 
 ## 现有主工程触点（可移除范围）
@@ -39,13 +41,13 @@
 1. `Views/Settings/AboutSettingsView.swift` 的 `DeveloperOptionsView`：一个 NavigationLink → `MCLPlanView`。
 2. `Views/Home/HomeView.swift`：`mclEnabled` / `mclHomeTab` 状态、`isMCLRemote`、mainContent 远程分支、toolbar 远程标题/选项、Dock 替换、MCL 提示 alert 与辅助方法。
 3. `Resources/Localizable.xcstrings`：所有 `mcl_*` keys。
-4. `MiniClaw.xcodeproj`：`MiniClaw/MCL` 组与 3 个 Swift source 文件。
+4. `MiniClaw.xcodeproj`：`MiniClaw/MCL` 组及其中的全部 Swift 文件引用。
 5. `MiniClaw/MCL/` 本目录（全部 MCL App 侧代码）。
 
 ## 完全移除清单
 
 1. 删除 `MiniClaw/MCL/` 整个目录（含本 README）。
-2. 从 `MiniClaw.xcodeproj` 移除 `MCL` group / 3 个 `MCL*.swift` 文件引用。
+2. 从 `MiniClaw.xcodeproj` 移除 `MCL` group 及其中全部 `MCL*.swift` 文件引用。
 3. 删除 `DeveloperOptionsView` 中 `MCLPlanView()` 的 Section。
 4. 在 `HomeView.swift` 搜索 `[MCL]` 与 `mclEnabled` / `mclHomeTab` / `mclState` / `mclNotice`，删除远程分支、Dock 替换、toolbar 条件、alert、onChange 与 `MARK: - [MCL]` 辅助方法；恢复为原始 `agentTitleView` / `optionsMenu` / `floatingButtons`。
 5. 从 `Localizable.xcstrings` 删除所有以 `mcl_` 开头的 key。

@@ -13,6 +13,7 @@ enum MCLClientTransportError: Error, Equatable {
     case notConnected
     case serverError(MCLProtocolErrorPayload)
     case invalidSnapshotResponse
+    case invalidSessionResponse
     case timedOut
 }
 
@@ -91,6 +92,7 @@ final class MCLClientTransport: @unchecked Sendable {
     private let decoder = JSONDecoder()
     /// Interleaved Host events encountered while awaiting a request response.
     var onEvent: (@Sendable (MCLEnvelope) -> Void)?
+    private let requestGate = MCLAsyncRequestGate()
 
     deinit { close() }
 
@@ -199,9 +201,22 @@ final class MCLClientTransport: @unchecked Sendable {
     }
 
     /// Send an MCL request envelope and wait for its matching response.
-    /// Interleaved events are not surfaced yet (M4); they are skipped.
+    /// Requests are serialized on one socket; interleaved events go to `onEvent`.
     func request(method: String, params: MCLJSONValue = .object([:]),
                  id: String = UUID().uuidString) async throws -> MCLEnvelope {
+        await requestGate.acquire()
+        do {
+            let response = try await performRequest(method: method, params: params, id: id)
+            await requestGate.release()
+            return response
+        } catch {
+            await requestGate.release()
+            throw error
+        }
+    }
+
+    private func performRequest(method: String, params: MCLJSONValue,
+                                id: String) async throws -> MCLEnvelope {
         guard webSocketTask != nil else { throw MCLClientTransportError.notConnected }
         let envelope = MCLEnvelope.request(id: id, method: method, params: params)
         let text = String(data: try encoder.encode(envelope), encoding: .utf8) ?? "{}"
@@ -243,6 +258,65 @@ final class MCLClientTransport: @unchecked Sendable {
         let data = try JSONEncoder().encode(result)
         let dto = try JSONDecoder().decode(MCLDSHSnapshotDTO.self, from: data)
         return try dto.makeSnapshot(hostID: hostID, modelName: modelName, now: now)
+    }
+
+    /// [MCL] M4: read one display-safe history page for an authorized session.
+    func fetchSessionHistory(sessionID: String, beforeSeq: Int? = nil,
+                             maxMessages: Int = 30) async throws -> MCLHistoryPage {
+        var params: [String: MCLJSONValue] = [
+            "sessionId": .string(sessionID),
+            "maxMessages": .number(Double(maxMessages)),
+        ]
+        if let beforeSeq { params["beforeSeq"] = .number(Double(beforeSeq)) }
+        let response = try await request(method: "session.history", params: .object(params))
+        return try Self.decodeSessionResponse(MCLHistoryPage.self, from: response)
+    }
+
+    /// [MCL] M4: admit one queued text prompt through the DSH Host bridge.
+    func sendSessionPrompt(sessionID: String, text: String,
+                           requestID: String = UUID().uuidString) async throws -> Bool {
+        let response = try await request(
+            method: "session.prompt",
+            params: .object([
+                "sessionId": .string(sessionID),
+                "requestId": .string(requestID),
+                "mode": .string("queue"),
+                "text": .string(text),
+            ])
+        )
+        struct Ack: Decodable { let accepted: Bool }
+        let ack = try Self.decodeSessionResponse(Ack.self, from: response)
+        return ack.accepted
+    }
+
+    /// [MCL] M4: cancel the active Agent turn without dropping its inbox.
+    func cancelSessionTurn(sessionID: String) async throws -> Bool {
+        let response = try await request(
+            method: "session.cancel",
+            params: .object(["sessionId": .string(sessionID)])
+        )
+        struct Ack: Decodable { let accepted: Bool }
+        let ack = try Self.decodeSessionResponse(Ack.self, from: response)
+        return ack.accepted
+    }
+
+    private static func decodeSessionResponse<T: Decodable>(
+        _ type: T.Type, from response: MCLEnvelope
+    ) throws -> T {
+        guard response.ok == true else {
+            throw MCLClientTransportError.serverError(
+                response.error ?? MCLProtocolErrorPayload(code: "session-failed", message: "Session request failed")
+            )
+        }
+        guard let result = response.result else {
+            throw MCLClientTransportError.invalidSessionResponse
+        }
+        do {
+            let data = try JSONEncoder().encode(result)
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw MCLClientTransportError.invalidSessionResponse
+        }
     }
 
     /// WebSocket protocol-level heartbeat with a bounded wait. The LAN Host's
@@ -334,6 +408,30 @@ private final class MCLPingGate: @unchecked Sendable {
             continuation.resume(throwing: error)
         } else {
             continuation.resume()
+        }
+    }
+}
+
+private actor MCLAsyncRequestGate {
+    private var locked = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func acquire() async {
+        if !locked {
+            locked = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+
+    func release() {
+        if waiters.isEmpty {
+            locked = false
+        } else {
+            let next = waiters.removeFirst()
+            next.resume()
         }
     }
 }

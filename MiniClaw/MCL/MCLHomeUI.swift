@@ -189,6 +189,7 @@ struct MCLRemoteHomeView: View {
                         .padding(.top, 4)
                     }
                     MCLRemoteSessionList(
+                        hostID: state.selectedComputer?.id ?? "",
                         workspaces: state.workspaces,
                         ungroupedSessions: state.ungroupedSessions,
                         bottomSpacerHeight: 96
@@ -265,6 +266,7 @@ struct MCLRemoteSearchResultsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 MCLRemoteSessionList(
+                    hostID: state.selectedComputer?.id ?? "",
                     workspaces: results.workspaces,
                     ungroupedSessions: results.ungroupedSessions,
                     bottomSpacerHeight: 0
@@ -278,16 +280,23 @@ struct MCLRemoteSearchResultsView: View {
 /// [MCL] 远程列表复用本机首页的 List + Section 头部 + 卡片行布局：
 /// 分组标题用本机“置顶/本周”同款灰色 footnote 样式，但文案为 DSH 工作区名。
 private struct MCLRemoteSessionList: View {
+    let hostID: String
     let workspaces: [MCLWorkspaceGroup]
     let ungroupedSessions: [MCLSessionSummary]
     let bottomSpacerHeight: CGFloat
+    @State private var openedSession: MCLSessionSummary?
 
     var body: some View {
         List {
             ForEach(workspaces) { workspace in
                 Section {
                     ForEach(workspace.sessions) { session in
-                        MCLRemoteSessionRow(session: session)
+                        Button {
+                            openedSession = session
+                        } label: {
+                            MCLRemoteSessionRow(session: session)
+                        }
+                        .buttonStyle(.plain)
                             .mclRemoteSessionCardListRow()
                     }
                 } header: {
@@ -297,7 +306,12 @@ private struct MCLRemoteSessionList: View {
             if !ungroupedSessions.isEmpty {
                 Section {
                     ForEach(ungroupedSessions) { session in
-                        MCLRemoteSessionRow(session: session)
+                        Button {
+                            openedSession = session
+                        } label: {
+                            MCLRemoteSessionRow(session: session)
+                        }
+                        .buttonStyle(.plain)
                             .mclRemoteSessionCardListRow()
                     }
                 } header: {
@@ -318,6 +332,9 @@ private struct MCLRemoteSessionList: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .hideTopScrollEdgeEffect()
+        .fullScreenCover(item: $openedSession) { session in
+            MCLRemoteConversationView(hostID: hostID, summary: session)
+        }
     }
 }
 

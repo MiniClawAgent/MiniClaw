@@ -46,6 +46,10 @@ final class MCLConnectionController: ObservableObject {
     private var autoTask: Task<Void, Never>?
     private var eventTracker = MCLSequenceTracker()
     private var eventRefreshPending = false
+    private var followTransport: MCLClientTransport?
+    private var followTask: Task<Void, Never>?
+    private var followGeneration = 0
+    private var followFrameHandler: ((MCLSessionFollowFrame) -> Void)?
 
     init(cacheStore: MCLCacheStore = MCLCacheStore(),
          recordStore: MCLPairRecordStore = MCLPairRecordStore(),
@@ -217,6 +221,114 @@ final class MCLConnectionController: ObservableObject {
         refreshPairedDevices()
     }
 
+    /// [MCL] M4: read one display-safe history page for an ordinary session.
+    func fetchRemoteHistory(sessionID: String, beforeSeq: Int? = nil,
+                            maxMessages: Int = 30) async throws -> MCLHistoryPage {
+        guard phase == .connected, let transport else {
+            throw MCLClientTransportError.notConnected
+        }
+        return try await transport.fetchSessionHistory(
+            sessionID: sessionID, beforeSeq: beforeSeq, maxMessages: maxMessages
+        )
+    }
+
+    /// [MCL] M4: send a queued text prompt through the authenticated main socket.
+    func sendRemotePrompt(sessionID: String, text: String) async throws -> Bool {
+        guard phase == .connected, let transport else {
+            throw MCLClientTransportError.notConnected
+        }
+        return try await transport.sendSessionPrompt(sessionID: sessionID, text: text)
+    }
+
+    /// [MCL] M4: stop the active turn in an authorized session.
+    func cancelRemoteTurn(sessionID: String) async throws -> Bool {
+        guard phase == .connected, let transport else {
+            throw MCLClientTransportError.notConnected
+        }
+        return try await transport.cancelSessionTurn(sessionID: sessionID)
+    }
+
+    /// [MCL] M4: open a dedicated follow socket so token deltas and final
+    /// events can arrive without blocking the main request socket.
+    @discardableResult
+    func beginFollowing(sessionID: String,
+                        onFrame: @escaping (MCLSessionFollowFrame) -> Void) async throws -> Bool {
+        guard let record = activeRecord,
+              let endpoint = record.transportHints.lanEndpoints.first else {
+            throw MCLClientTransportError.notConnected
+        }
+        stopFollowing()
+        followGeneration += 1
+        let generation = followGeneration
+        let next = MCLClientTransport()
+        next.onEvent = { [weak self] envelope in
+            guard envelope.type == "event",
+                  envelope.event == "session.follow",
+                  let data = envelope.data,
+                  let frame = try? MCLSessionFollowFrame.decode(from: data) else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.followGeneration == generation else { return }
+                self.followFrameHandler?(frame)
+            }
+        }
+        followFrameHandler = onFrame
+        do {
+            try await next.openLink(
+                endpoint: endpoint,
+                tlsFingerprint: record.transportHints.tlsFingerprint,
+                deviceID: record.deviceID,
+                pairKey: record.pairKey
+            )
+        } catch {
+            stopFollowing()
+            throw error
+        }
+        guard followGeneration == generation else {
+            // A newer follow (or leave()) superseded this attempt while the
+            // socket was opening; close it without touching the newer state.
+            next.onEvent = nil
+            next.close()
+            return false
+        }
+        followTransport = next
+        followTask = Task { [weak self, weak next] in
+            do {
+                let response = try await next?.request(
+                    method: "session.follow",
+                    params: .object(["sessionId": .string(sessionID)])
+                )
+                if let response, response.ok == false {
+                    let message = response.error?.message ?? String(localized: "mcl_remote_history_error")
+                    await MainActor.run { [weak self] in
+                        guard let self, self.followGeneration == generation else { return }
+                        self.followFrameHandler?(MCLSessionFollowFrame(type: "error", message: message))
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                await MainActor.run { [weak self] in
+                    guard let self, self.followGeneration == generation else { return }
+                    self.followFrameHandler?(MCLSessionFollowFrame(
+                        type: "error",
+                        message: MCLRemoteSessionSupport.localizedMessage(for: error)
+                    ))
+                }
+            }
+        }
+        return true
+    }
+
+    /// Close only the dedicated follow socket; the main connection is unchanged.
+    func stopFollowing() {
+        followGeneration += 1
+        followTask?.cancel()
+        followTask = nil
+        followTransport?.onEvent = nil
+        followTransport?.close()
+        followTransport = nil
+        followFrameHandler = nil
+    }
+
     /// [MCL] 读取 Keychain 中已配对设备的安全摘要供手机端列表显示。
     func refreshPairedDevices() {
         let records = (try? recordStore.loadAll()) ?? []
@@ -252,6 +364,7 @@ final class MCLConnectionController: ObservableObject {
     }
 
     private func closeTransport() {
+        stopFollowing()
         transport?.onEvent = nil
         transport?.close()
         transport = nil
