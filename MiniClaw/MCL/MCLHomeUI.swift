@@ -3,8 +3,8 @@ import SwiftUI
 /// [MCL] 开发者选项总开关打开后的首页底部 Dock：
 /// 四个按钮 = 创建会话｜本机、远程｜搜索。整体复用 `ChatGlass` 单一玻璃源。
 /// 唐唐 2026-12-27 要求：按 1-2-1 摆放（左创建、中本机/远程、右搜索，不要连在一起），
-/// 整体下移到接近系统底栏高度；三岛间距保持 10pt，总宽仍 276pt：
-/// 两侧圆形缩到 50pt、中间岛加宽到 156pt（每键 74pt）。50+10+156+10+50=276。
+/// 整体下移到接近系统底栏高度；三岛间距 10pt、两侧圆形 50pt 不变，
+/// 中间岛吃掉剩余宽度，使整行占满可用宽度（iPhone Air 约 260pt）。
 struct MCLHomeDock: View {
     let activeTab: MCLHomeTab
     let onNewSession: () -> Void
@@ -23,6 +23,7 @@ struct MCLHomeDock: View {
                            label: String(localized: "mcl_search_button"),
                            action: onSearch)
             }
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 20)
             .padding(.bottom, 8)
         }
@@ -50,7 +51,8 @@ struct MCLHomeDock: View {
                 tabButton(.local, title: String(localized: "mcl_home_tab_local"))
                 tabButton(.remote, title: String(localized: "mcl_home_tab_remote"))
             }
-            .padding(4),
+            .padding(4)
+            .frame(maxWidth: .infinity),
             cornerRadius: 28
         )
         .frame(height: 56)
@@ -64,7 +66,7 @@ struct MCLHomeDock: View {
             Text(title)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(selected ? .primary : .secondary)
-                .frame(width: 74, height: 48)
+                .frame(maxWidth: .infinity, minHeight: 48)
                 .background {
                     if selected {
                         Capsule().fill(Color.primary.opacity(0.12))
