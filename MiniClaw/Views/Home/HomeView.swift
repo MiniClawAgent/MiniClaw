@@ -178,8 +178,14 @@ struct HomeView: View {
             ThemeBackground(slot: .home)
 
             if isMCLRemote {
-                MCLRemoteHomeView()
-                    .frame(maxHeight: .infinity)
+                if mclEnabled && mclSearchActive {
+                    mclRemoteSearchInline
+                } else {
+                    MCLRemoteHomeView()
+                        .frame(maxHeight: .infinity)
+                }
+            } else if mclEnabled && mclSearchActive {
+                mclLocalSearchInline
             } else {
                 VStack(spacing: 0) {
                     // 搜索栏直接嵌在当前列表顶部：保持同一列表格式，仅就地过滤，不切到独立界面。
@@ -212,7 +218,9 @@ struct HomeView: View {
                 HomeHeaderBackdrop(seed: homeHeaderSeed)
             }
 
-            if mclEnabled {
+            if mclEnabled && mclSearchActive {
+                mclSearchBottomBar
+            } else if mclEnabled {
                 MCLHomeDock(activeTab: isMCLRemote ? .remote : .local,
                             onNewSession: handleMCLNewSession,
                             onSelectTab: selectMCLHomeTab,
@@ -230,6 +238,7 @@ struct HomeView: View {
                 mclHomeTab = .local
                 isSearching = false
                 mclNotice = nil
+                mclSearchActive = false
             }
         }
         .alert(Text(String(localized: "mcl_plan_title")),
@@ -299,9 +308,6 @@ struct HomeView: View {
                 mclSearchFocused = false
                 mclSearchQuery = ""
             }
-        }
-        .fullScreenCover(isPresented: $mclSearchActive) {
-            mclSearchSheet
         }
         .fullScreenCover(isPresented: $showTerminal) {
             #if ISH_ENABLED
@@ -536,9 +542,10 @@ struct HomeView: View {
 
     @ViewBuilder
     private func sessionRow(_ session: ChatSession, searchHighlight: String? = nil) -> some View {
+        let activeQuery = searchHighlight ?? (mclSearchActive ? mclSearchQuery : (isSearching ? searchText : ""))
         let base = SessionRowView(
             session: session,
-            highlight: searchHighlight ?? (isSearching ? searchText : ""),
+            highlight: activeQuery,
             selectionMode: isSelectionMode,
             isSelected: selectedSessionIDs.contains(session.id),
             isIncomplete: incompleteSessionIDs.contains(session.id),
@@ -551,9 +558,10 @@ struct HomeView: View {
             } else {
                 // 搜索结果点击：记录首个命中关键字的消息 + 搜索词，供 ChatView 打开后
                 // 定位到该消息里**包含搜索词的正文行**（不是只滚到 assistant header）。
-                let matchedID = firstMatchedMessageID(in: session)
+                let matchedID = firstMatchedMessageID(in: session, query: activeQuery)
                 appState.scrollToMessageID = matchedID
-                appState.scrollToSearchText = matchedID == nil ? nil : searchText
+                appState.scrollToSearchText = matchedID == nil ? nil : activeQuery
+                if mclSearchActive { closeMCLSearch() }
                 appState.selectedSession = session
             }
         }
@@ -604,9 +612,10 @@ struct HomeView: View {
     }
 
     /// 返回会话中首个命中关键字的消息 ID（标题命中但内容未命中时返回 nil，由 ChatView 回退到底部）。
-    private func firstMatchedMessageID(in session: ChatSession) -> UUID? {
-        guard !searchText.isEmpty else { return nil }
-        return session.messages.first(where: { $0.content.localizedCaseInsensitiveContains(searchText) })?.id
+    private func firstMatchedMessageID(in session: ChatSession, query: String? = nil) -> UUID? {
+        let value = query ?? searchText
+        guard !value.isEmpty else { return nil }
+        return session.messages.first(where: { $0.content.localizedCaseInsensitiveContains(value) })?.id
     }
 
     // MARK: - Floating Buttons
@@ -1041,52 +1050,18 @@ struct HomeView: View {
 
     private func handleMCLSearch() {
         mclSearchQuery = ""
-        mclSearchActive = true
-        // 先置一次（面板挂载时即生效），mclSearchSheet 的 task 会在出现后补一次聚焦。
+        withAnimation(.easeInOut(duration: 0.2)) {
+            mclSearchActive = true
+        }
+        // 先置一次，底部搜索栏出现后 .task 再补一次聚焦。
         mclSearchFocused = true
     }
 
-    // MARK: - [MCL] 底部展开搜索面板（官方式）
-
-    private var mclSearchSheet: some View {
-        ZStack {
-            ThemeBackground(slot: .home).ignoresSafeArea()
-            VStack(spacing: 0) {
-                mclSearchBody
-                mclSearchInputBar
-            }
-        }
-        .task {
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            guard !Task.isCancelled else { return }
-            mclSearchFocused = true
-        }
-    }
+    // MARK: - [MCL] 当前页内联搜索（底部搜索栏，不跳二级页）
 
     @ViewBuilder
-    private var mclSearchBody: some View {
-        if isMCLRemote {
-            VStack(spacing: 12) {
-                Spacer()
-                Image(systemName: "desktopcomputer")
-                    .font(.system(size: 40))
-                    .foregroundStyle(.secondary)
-                if mclState.selectedComputer == nil {
-                    Text(String(localized: "mcl_remote_unconnected_title")).font(.headline)
-                    Text(String(localized: "mcl_remote_unconnected_desc"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
-                } else {
-                    Text(String(localized: "mcl_remote_search_pending"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if mclSearchResultSessions.isEmpty {
+    private var mclLocalSearchInline: some View {
+        if mclSearchResultSessions.isEmpty {
             VStack(spacing: 12) {
                 Spacer()
                 Image(systemName: "magnifyingglass")
@@ -1119,6 +1094,41 @@ struct HomeView: View {
         }
     }
 
+    private var mclRemoteSearchInline: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            Image(systemName: "desktopcomputer")
+                .font(.system(size: 40))
+                .foregroundStyle(.secondary)
+            if mclState.selectedComputer == nil {
+                Text(String(localized: "mcl_remote_unconnected_title")).font(.headline)
+                Text(String(localized: "mcl_remote_unconnected_desc"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            } else {
+                Text(String(localized: "mcl_remote_search_pending"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var mclSearchBottomBar: some View {
+        VStack {
+            Spacer()
+            mclSearchInputBar
+        }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .task {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled else { return }
+            mclSearchFocused = true
+        }
+    }
     private var mclSearchInputBar: some View {
         HStack(spacing: 10) {
             ChatGlass.apply(
@@ -1168,7 +1178,9 @@ struct HomeView: View {
 
     private func closeMCLSearch() {
         mclSearchFocused = false
-        mclSearchActive = false
+        withAnimation(.easeInOut(duration: 0.2)) {
+            mclSearchActive = false
+        }
         mclSearchQuery = ""
     }
 
