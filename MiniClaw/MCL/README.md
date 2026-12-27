@@ -46,6 +46,11 @@
 3. `Resources/Localizable.xcstrings`：所有 `mcl_*` keys。
 4. `MiniClaw.xcodeproj`：`MiniClaw/MCL` 组及其中的全部 Swift 文件引用。
 5. `MiniClaw/MCL/` 本目录（全部 MCL App 侧代码）。
+6. `App/ContentView.swift`：`.background(MCLPairingOverlayWindowAnchor())`（全局配对卡片窗口锚点）与 `.overlay { MCLRemoteInteractionOverlay() }`（M5 远程审批/提问浮层）。
+7. `App/MiniClawApp.swift`：启动时按 MCL 总开关调用 `MCLConnectionController.shared.activateFromStorage()`（冷启动恢复缓存/自动重连）。
+8. `Views/Chat/ChatInputBar.swift`：为本机输入栏增加的可选远程运行态（`ChatInputRunPhase` / `runPhase` / `ChatPhasePrimaryButton`）；默认值保持本机原有行为。
+9. `Views/Chat/ChatGlassStyle.swift`：`AppHeaderTitlePills.isInteractive` 可选参数（远程会话隐藏本机设置胶囊的点击提示）；默认 `true` 与本机原行为一致。
+10. `Views/Chat/ChatView.swift`：`ChatListRepresentable` 与 `IgnoreKeyboardSafeAreaForAttachmentPanel` 从 `private` 放宽为模块内可见，供远程会话页复用；无行为变化，移除时可恢复 `private`。
 
 ## 完全移除清单
 
@@ -55,6 +60,8 @@
 4. 在 `HomeView.swift` 搜索 `[MCL]` 与 `mclEnabled` / `mclHomeTab` / `mclState` / `mclNotice`，删除远程分支、Dock 替换、toolbar 条件、alert、onChange 与 `MARK: - [MCL]` 辅助方法；恢复为原始 `agentTitleView` / `optionsMenu` / `floatingButtons`。
 5. 从 `Localizable.xcstrings` 删除所有以 `mcl_` 开头的 key。
 6. 清掉 `UserDefaults` key `dev.mcl.enabled` 及后续 MCL 专属缓存/Keychain 项（届时在 `MCLStore` 统一清理）。
-7. 运行既有编译、QA 与门禁，确认首页/本地会话/模型 API 与移除前一致。
+7. 删除 `App/ContentView.swift` 中的 `MCLPairingOverlayWindowAnchor` 背景与 `.overlay { MCLRemoteInteractionOverlay() }`，并移除 `MiniClawApp.swift` 中 `activateFromStorage()` 的 MCL 启动调用。
+8. 可选：将 `ChatInputBar.swift` 的 `runPhase`/`ChatPhasePrimaryButton` 与 `ChatGlassStyle.swift` 的 `isInteractive` 收回为通用能力或移除；保留时默认路径与本机原行为一致，不含 MCL 网络/设置。
+9. 运行既有编译、QA 与门禁，确认首页/本地会话/模型 API 与移除前一致。
 
 移除后不得留下 MCL 的 UI、设置、缓存或网络行为；无 MCL 数据不得影响 `SessionManager`、`ChatSession` 或本地模型配置。
