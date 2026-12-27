@@ -75,6 +75,55 @@ struct MCLPairingOverlayWindowAnchor: UIViewControllerRepresentable {
     }
 }
 
+/// [MCL] 用 UIKit 核心动画驱动卡片 transform：SwiftUI 只负责内容绘制，
+/// 位移在合成层完成，避免每帧重新布局/重绘卡片导致掉帧。
+struct MCLAnimatedCardContainer: UIViewControllerRepresentable {
+    let content: MCLEasyPairSheet
+    let presented: Bool
+
+    final class Coordinator {
+        var hosting: UIHostingController<MCLEasyPairSheet>?
+        var lastPresented: Bool?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let parent = UIViewController()
+        parent.view.backgroundColor = .clear
+        let hosting = UIHostingController(rootView: content)
+        hosting.view.backgroundColor = .clear
+        parent.addChild(hosting)
+        hosting.view.translatesAutoresizingMaskIntoConstraints = false
+        parent.view.addSubview(hosting.view)
+        NSLayoutConstraint.activate([
+            hosting.view.leadingAnchor.constraint(equalTo: parent.view.leadingAnchor),
+            hosting.view.trailingAnchor.constraint(equalTo: parent.view.trailingAnchor),
+            hosting.view.topAnchor.constraint(equalTo: parent.view.topAnchor),
+            hosting.view.bottomAnchor.constraint(equalTo: parent.view.bottomAnchor),
+        ])
+        hosting.didMove(toParent: parent)
+        context.coordinator.hosting = hosting
+        context.coordinator.lastPresented = presented
+        hosting.view.transform = presented ? .identity : CGAffineTransform(translationX: 0, y: 520)
+        return parent
+    }
+
+    func updateUIViewController(_ parent: UIViewController, context: Context) {
+        guard let hosting = context.coordinator.hosting else { return }
+        hosting.rootView = content
+        guard context.coordinator.lastPresented != presented else { return }
+        context.coordinator.lastPresented = presented
+        let target: CGAffineTransform = presented ? .identity : CGAffineTransform(translationX: 0, y: 520)
+        // .beginFromCurrentState：若动画中途被关闭/重开，从当前位移平滑接续。
+        UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.82,
+                       initialSpringVelocity: 0,
+                       options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseOut]) {
+            hosting.view.transform = target
+        }
+    }
+}
+
 /// [MCL] 全局自动配对：任意 App 界面收到附近电脑广播时，从底部弹出配对卡片。
 /// 授权弹窗（工具确认 / ask_user）出现时让位；广播关闭时自动收起。
 /// TEMP(2026-12-27)：10 分钟忽略暂时停用，关闭/下拉只隐藏当前 pairingNonce，
@@ -111,15 +160,18 @@ struct MCLGlobalPairingOverlay: View {
                 .animation(.easeOut(duration: 0.2), value: cardPresented)
 
             if let host = displayedHost {
-                    MCLEasyPairSheet(host: host, onCancel: {
+                MCLAnimatedCardContainer(
+                    content: MCLEasyPairSheet(host: host, onCancel: {
                         dismissCurrent()
                     }, onConnected: {
                         setPairingHost(nil)
-                    })
+                    }),
+                    presented: cardPresented
+                )
                     .id(host.pairingNonce)
+                    .frame(height: 370)
                     .padding(.horizontal, 8)
                     .padding(.bottom, 14)
-                    .offset(y: cardPresented ? 0 : 460)
                     .allowsHitTesting(cardPresented)
                     .accessibilityHidden(!cardPresented)
             }
@@ -204,13 +256,7 @@ struct MCLGlobalPairingOverlay: View {
 
     /// 显式用动画事务切换卡片，确保从底部弹起/收回的 transition 真正执行。
     private func setPairingHost(_ next: MCLDiscoveredHost?) {
-        if pairingHost?.pairingNonce == next?.pairingNonce {
-            pairingHost = next
-            return
-        }
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
-            pairingHost = next
-        }
+        pairingHost = next
     }
 
     /// 显式驱动卡片 y 偏移：新广播先从屏幕底部之外出现，再用 spring 升到最终位置。
@@ -218,9 +264,7 @@ struct MCLGlobalPairingOverlay: View {
         windowModel.acceptsTouches = isCardVisible
         guard isCardVisible, let host = pairingHost else {
             if cardPresented {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
-                    cardPresented = false
-                }
+                cardPresented = false
             }
             return
         }
@@ -232,9 +276,7 @@ struct MCLGlobalPairingOverlay: View {
         guard !cardPresented || changedHost else { return }
         // 先让新卡片在屏幕外完成一次布局，再在下一帧以动画升到屏幕内。
         DispatchQueue.main.async {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
-                cardPresented = true
-            }
+            cardPresented = true
         }
     }
 }

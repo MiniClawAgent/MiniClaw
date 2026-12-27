@@ -110,7 +110,6 @@ struct MCLEasyPairSheet: View {
             RoundedRectangle(cornerRadius: 40, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
         )
-        .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
         .offset(y: max(0, dragOffset))
         .gesture(dragToDismiss)
         .accessibilityAddTraits(.isModal)

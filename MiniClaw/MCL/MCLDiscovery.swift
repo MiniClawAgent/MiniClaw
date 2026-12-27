@@ -254,7 +254,9 @@ final class MCLDiscovery: ObservableObject {
     }
 
     func pruneExpired(now: Date = Date()) {
-        hosts = Self.activeHosts(from: hosts, now: now)
+        let active = Self.activeHosts(from: hosts, now: now)
+        // 每秒清理定时器在没有过期项时不要重复发布，避免无谓刷新顶层卡片与 SwiftUI 树。
+        if active != hosts { hosts = active }
     }
 
     nonisolated static func activeHosts(from hosts: [MCLDiscoveredHost],
