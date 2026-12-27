@@ -47,7 +47,7 @@ QA/
 ├─ Tests/ToolIndicatorStateTests.swift # 工具溢出只 +N / 失败工具 isRunning=false（S220）
 ├─ Tests/HeaderZoomTimingTests.swift # 缩放转场时长倍率（S223）
 ├─ Tests/VoiceInputEntryPolicyTests.swift # 长按语音入口：折叠态才可，展开态不行（S175 新增 4 例）
-├─ Tests/MCLCoreTests.swift # MCL 门控/配对邀请/二维码 URI 向量/缓存/协议/密钥/PairRecord/RuntimeState/多电脑切换/远程搜索/删除电脑/远程任务状态/快照同步/连接控制器（含重开自动重连/忽略配对）/心跳阶段/顶栏状态圆点/mDNS 发现解析/过期清理与一键邀请 58 例
+├─ Tests/MCLCoreTests.swift # MCL 门控/配对邀请/二维码 URI 向量/缓存/协议/密钥/PairRecord/RuntimeState/多电脑切换/远程搜索/删除电脑/远程任务状态/快照同步/连接控制器（含重开自动重连/忽略配对）/心跳阶段/顶栏状态圆点/mDNS 发现解析/过期清理与一键邀请/设备型号图标/10 分钟忽略抑制 60 例
 ├─ Gates/height_gate.sh             # 只允许 HeightAuthority/TextKitLayout 单一入口
 ├─ Gates/render_gate.sh             # 滚动写点/usedRect/行投影入口的门禁
 ├─ Gates/selftest.sh                # 门禁自检（干净 PASS、注入违规 FAIL）
