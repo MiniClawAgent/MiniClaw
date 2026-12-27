@@ -90,7 +90,7 @@ xcodebuild -project MiniClaw.xcodeproj -scheme MiniClawQA -configuration Debug \
   `@testable import MiniClaw` 可访问内部类型（仅测试构建）。
 - 测试的数据全部是代码内固定样本：`RowSource`（手写 content/reasoning/tools/position/order/status）、
   `Row`（手写用户/助手行），固定宽 343、固定字体，不读会话数据库、不联网、不调模型。
-- 当前 158 个：`HeightAuthorityTests` 6（建表确定性/offset 间距、增量 patch 复用、压缩/预压缩标记高、
+- 当前 161 个：`HeightAuthorityTests` 6（建表确定性/offset 间距、增量 patch 复用、压缩/预压缩标记高、
   `index(atY:)`、宽度口径、空表）；`RowProjectionTests` 7（轮次分组、隐藏思考、纯空白片、
   压缩标记位置、预压缩标记位置/优先级、`snapToRoundBoundary`）；`VoiceTranscriptComposerTests` 5（听写文字并入草稿）；
   `ModelSlotFilterTests` 9（含 S233 显式语音识别能力开关/旧 ASR 推导兼容，语音识别=纯 audio→text、语音输出=TTS、实时语音=audio in+out 的能力门槛；主模型可带 audio input，不再有语音输入槽）；`BrowserPopupHandlerTests` 1（window.open 复用 opener configuration 时同名 script message handler 不再重复注册崩溃）；`ThinkingIndicatorDurationTests` 2（思考胶囊耗时 1s/1m30s 与 RowProjection 传递 reasoning 起止时间）；`SpeechAPIEndpointTests` 3（DeepSeek 走 /v1/tools/{asr,tts}，OpenAI 兼容走 /v1/audio/{transcriptions,speech}；transcribe 模型名启发式为纯 ASR）；`SystemSpeechCatalogTests` 4（系统语音是一个虚拟模型，同时具备语音识别/语音合成两能力，默认两槽都选它，旧 system-asr/tts 可解析；S237 增加 system-voice/旧 key/.none→系统 Apple 路由判定）；`ModelCapabilitySummaryTests` 4（文字/图片/音频/视频双向绿、单向黄、不支持隐藏，以及语音识别/合成专属能力）；`VideoNativeInputTests` 3（mp4→video_url data URI、Responses input_video、Qwen input_audio data URI）；`ModelRefreshTimestampTests` 2（yyyy-MM-dd HH:mm 格式与未刷新文案、LLMProvider.lastModelRefreshAt Codable 往返）；`VoiceAudioTimeFormatTests` 2（未播放显示 0:00 / 总时长、clamp 到总时长）；`ToolMetadataTests` 4（40 个内置工具全量 purpose/rules 校验、rules 注入 schema、ToolRouter.unregister、原生音频判定、plugin-creator 规范含强制字段）；
@@ -110,7 +110,7 @@ xcodebuild -project MiniClaw.xcodeproj -scheme MiniClawQA -configuration Debug \
   `ToolIndicatorStateTests` 2（溢出徽标据显示 +N 不画 symbol；ToolExecution 失败落定后 isRunning=false）；
   `HeaderZoomTimingTests` 3（缩放转场基准 0.48/0.38s、0.5–1.75 倍率/标签、旧 2.0 存储值回退 1.0）；
   `VoiceAudioMessageRowTests` 5（纯音频用户消息投影为 audioMessage 行、带文字/混合附件仍走附件 chip 行、语音行高=单行用户文字气泡高）。
-  `MCLCoreTests` 47（MCL 默认关门控、配对邀请 codec/JSON 解析、独立缓存快照、协议 envelope/序号门、X25519 PairKey/Node 固定向量、PairRecord/一次性配对窗口/设备侧客户端、Keychain 存储、RuntimeState 装入/多电脑切换/远程搜索、DSH snapshot 解码、客户端传输、快照缓存同步、配对连接控制器与离线缓存恢复、心跳超时/连接阶段门控）。
+  `MCLCoreTests` 50（MCL 默认关门控、配对邀请 codec/JSON 解析、独立缓存快照、协议 envelope/序号门、X25519 PairKey/Node 固定向量、PairRecord/一次性配对窗口/设备侧客户端、Keychain 存储、RuntimeState 装入/多电脑切换/远程搜索、DSH snapshot 解码、客户端传输、快照缓存同步、配对连接控制器与离线缓存恢复、心跳超时/连接阶段门控、mDNS TXT 发现解析）。
 - 2026-12-24 16:08 iPhone Air 真机 11 tests 0 failures；S166 语音听写 +5 个 composer 用例后 16 tests；S170 语音模型槽位过滤 +5 个用例后 21 tests；S175 长按入口门控 +4 个用例后共 25 个；S180 原生音频消息行投影 +4 个用例后共 29 个；S181 语音行高规范 +1 个用例后共 30 个；S185 三种语音模型概念拆分 +3 个用例后共 33 个；S186 按唐唐纠正删掉语音输入槽、保留 7 条过滤用例后共 32 个；S187 内置浏览器弹窗 handler 回归 +1 后共 33 个；S188 思考胶囊字数改时间 +2 后共 35 个；S190 语音 API 端点分流 +2 后共 37 个；S191 ASR 模型名启发式 +1 后共 38 个；S193 系统语音虚拟模型 +3 后共 41 个；S195 模型能力图标 +3 后共 44 个；S197 原生视频输入与 Qwen 音频数据 URI +3 后共 47 个；S198 模型刷新快照时间 +2 后共 49 个；S199 语音时间始终当前/总时长 +2 后共 51 个；S200 工具元数据/原生音频抑制 +3 后共 54 个；S201 plugin-creator 规范 +1 后共 55 个；S202 OpenRouter 汇总层精确匹配 +3 后共 58 个；S203 状态快照卡 +3 后共 61 个；S207 模型测试 SSE 输出判定 +3 后共 64 个；S208 易变段增量快照 +5 后共 69 个；S209 速度样本过滤 +2 后共 71 个；S210 附件右对齐布局 +2 后共 73 个；S214 首页时间格式 +2 后共 75 个；S215 首页顶色随机缓慢漂移 +2 后共 77 个；S216 用户图片/视频缩略图 +2 后共 79 个；S217 HEIC 转码/方向修复 +2 后共 81 个；S219 思考指示器状态色 +2 后共 83 个；S220 工具溢出/失败态 +2 后共 85 个；S223 转场时长倍率 +2 后共 87 个；S224 预设改六档并兼容旧值 +1 后共 88 个。
   Mac 的 iOS 兼容目标（Designed for iPad，不是模拟器）也跑通过。
 
