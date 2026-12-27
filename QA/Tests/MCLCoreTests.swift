@@ -971,4 +971,19 @@ final class MCLDiscoveryTests: XCTestCase {
         ])
         XCTAssertNil(MCLDiscovery.host(serviceName: "No expiry", txt: missingExpiry, now: now))
     }
+
+    func testDiscoveryPrunesExpiredHostsWithoutGoodbye() {
+        let active = MCLDiscoveredHost(
+            hostID: "active", hostName: "活跃 Mac", endpoint: "wss://192.168.1.9/link",
+            tlsFingerprint: nil, protocolVersion: "v1", pairingNonce: "n1",
+            expiresAt: now.addingTimeInterval(30)
+        )
+        let expired = MCLDiscoveredHost(
+            hostID: "expired", hostName: "过期 Mac", endpoint: "wss://192.168.1.10/link",
+            tlsFingerprint: nil, protocolVersion: "v1", pairingNonce: "n2",
+            expiresAt: now.addingTimeInterval(-1)
+        )
+        let alive = MCLDiscovery.activeHosts(from: [active, expired], now: now)
+        XCTAssertEqual(alive.map(\.hostID), ["active"])
+    }
 }

@@ -26,6 +26,7 @@ final class MCLDiscovery: ObservableObject {
 
     private var browser: NWBrowser?
     private var generation = 0
+    private var pruneTimer: Timer?
 
     init() {}
 
@@ -65,14 +66,31 @@ final class MCLDiscovery: ObservableObject {
             }
         }
         browser.start(queue: .main)
+        pruneTimer?.invalidate()
+        pruneTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.pruneExpired()
+            }
+        }
     }
 
     func stop() {
         generation += 1
+        pruneTimer?.invalidate()
+        pruneTimer = nil
         browser?.cancel()
         browser = nil
         isBrowsing = false
         hosts = []
+    }
+
+    func pruneExpired(now: Date = Date()) {
+        hosts = Self.activeHosts(from: hosts, now: now)
+    }
+
+    nonisolated static func activeHosts(from hosts: [MCLDiscoveredHost],
+                                        now: Date = Date()) -> [MCLDiscoveredHost] {
+        hosts.filter { $0.expiresAt > now }
     }
 
     nonisolated static func parse(results: Set<NWBrowser.Result>, now: Date = Date()) -> [MCLDiscoveredHost] {
