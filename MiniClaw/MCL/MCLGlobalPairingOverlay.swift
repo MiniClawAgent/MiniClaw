@@ -28,6 +28,10 @@ final class MCLPairingOverlayWindowManager {
         if let window, window.windowScene === scene { return }
         let root = MCLGlobalPairingOverlay(windowModel: model)
         let hosting = UIHostingController(rootView: root)
+        if #available(iOS 16.4, *) {
+            // 覆盖窗口自己控制安全区：卡片距屏幕底部 6pt，而不是叠加底部安全区。
+            hosting.safeAreaRegions = []
+        }
         hosting.view.backgroundColor = .clear
         let overlay = MCLPassThroughOverlayWindow(windowScene: scene)
         overlay.windowLevel = UIWindow.Level.alert - 1
@@ -92,6 +96,9 @@ struct MCLAnimatedCardContainer: UIViewControllerRepresentable {
         let parent = UIViewController()
         parent.view.backgroundColor = .clear
         let hosting = UIHostingController(rootView: content)
+        if #available(iOS 16.4, *) {
+            hosting.safeAreaRegions = []
+        }
         hosting.view.backgroundColor = .clear
         parent.addChild(hosting)
         hosting.view.translatesAutoresizingMaskIntoConstraints = false
@@ -169,9 +176,9 @@ struct MCLGlobalPairingOverlay: View {
                     presented: cardPresented
                 )
                     .id(host.pairingNonce)
-                    .frame(height: 370)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 14)
+                    .frame(height: 400)
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 6)
                     .allowsHitTesting(cardPresented)
                     .accessibilityHidden(!cardPresented)
             }

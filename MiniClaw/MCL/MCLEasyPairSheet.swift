@@ -101,13 +101,13 @@ struct MCLEasyPairSheet: View {
             .padding(.horizontal, 32)
             .padding(.bottom, 20)
         }
-        .frame(height: 370)
+        .frame(height: 400)
         .background(
             Color(uiColor: .secondarySystemBackground),
-            in: RoundedRectangle(cornerRadius: 40, style: .continuous)
+            in: RoundedRectangle(cornerRadius: 55, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 40, style: .continuous)
+            RoundedRectangle(cornerRadius: 55, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
         )
         .offset(y: max(0, dragOffset))
