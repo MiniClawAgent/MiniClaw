@@ -451,3 +451,64 @@ final class MCLConnectionPolicyTests: XCTestCase {
         XCTAssertNotEqual(MCLConnectionState.connected, .offline)
     }
 }
+
+final class MCLDSHSnapshotTests: XCTestCase {
+    private let json = #"""
+    {
+      "schemaVersion": 1,
+      "generatedAt": "2026-12-27T18:00:00.000Z",
+      "localName": "Test Mac",
+      "protocolVersion": "v1",
+      "workspaces": [{
+        "workspaceId": "ws-1",
+        "name": "Alpha",
+        "sessions": [{
+          "sessionId": "s1", "title": "Alpha work", "displayTitle": "Alpha work",
+          "updatedAt": 1798370000000, "running": true,
+          "pendingApproval": true, "pendingInput": ["approval"]
+        }]
+      }],
+      "sessions": [],
+      "ungroupedSessions": [{
+        "sessionId": "s2", "title": null, "displayTitle": "loose-cwd",
+        "updatedAt": 1798370000000, "running": false,
+        "pendingApproval": null, "pendingInput": null
+      }],
+      "counts": { "workspaces": 1, "sessions": 2, "ungroupedSessions": 1 },
+      "diagnostics": { "excluded": {}, "pendingStateUnavailable": 1 }
+    }
+    """#
+
+    func testDecodeDSHSnapshotIntoMCLSnapshot() throws {
+        let dto = try JSONDecoder().decode(MCLDSHSnapshotDTO.self, from: Data(json.utf8))
+        let now = Date(timeIntervalSince1970: 1798377200) // 2 hours after updatedAt
+        let snapshot = try dto.makeSnapshot(hostID: "host-1", modelName: "DeepSeek-V4", now: now)
+        XCTAssertEqual(dto.schemaVersion, 1)
+        XCTAssertEqual(snapshot.hostID, "host-1")
+        XCTAssertEqual(snapshot.hostName, "Test Mac")
+        XCTAssertEqual(snapshot.modelName, "DeepSeek-V4")
+        XCTAssertEqual(snapshot.workspaces.count, 1)
+        XCTAssertEqual(snapshot.workspaces[0].id, "ws-1")
+        XCTAssertEqual(snapshot.workspaces[0].name, "Alpha")
+        XCTAssertEqual(snapshot.workspaces[0].sessions[0].id, "s1")
+        XCTAssertEqual(snapshot.workspaces[0].sessions[0].title, "Alpha work")
+        XCTAssertTrue(snapshot.workspaces[0].sessions[0].isRunning)
+        XCTAssertTrue(snapshot.workspaces[0].sessions[0].needsApproval)
+        XCTAssertFalse(snapshot.workspaces[0].sessions[0].relativeTime.isEmpty)
+        XCTAssertEqual(snapshot.ungroupedSessions[0].id, "s2")
+        XCTAssertEqual(snapshot.ungroupedSessions[0].title, "loose-cwd")
+        XCTAssertFalse(snapshot.ungroupedSessions[0].needsApproval)
+    }
+
+    func testUnsupportedSnapshotSchemaRejected() throws {
+        var value = try JSONDecoder().decode(MCLDSHSnapshotDTO.self, from: Data(json.utf8))
+        value = MCLDSHSnapshotDTO(
+            schemaVersion: 99, generatedAt: value.generatedAt, localName: value.localName,
+            protocolVersion: value.protocolVersion, workspaces: value.workspaces,
+            ungroupedSessions: value.ungroupedSessions, sessions: value.sessions
+        )
+        XCTAssertThrowsError(try value.makeSnapshot(hostID: "h", modelName: "m")) { error in
+            XCTAssertEqual(error as? MCLDSHSnapshotError, .unsupportedSchemaVersion)
+        }
+    }
+}
