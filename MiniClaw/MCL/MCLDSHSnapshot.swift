@@ -22,6 +22,10 @@ struct MCLDSHSnapshotDTO: Codable, Equatable, Sendable {
     let schemaVersion: Int
     let generatedAt: String?
     let localName: String?
+    let harnessName: String?
+    let agentName: String?
+    let computerName: String?
+    let deviceName: String?
     let protocolVersion: String?
     let workspaces: [MCLDSHWorkspaceDTO]
     let ungroupedSessions: [MCLDSHSessionDTO]
@@ -47,7 +51,10 @@ struct MCLDSHSnapshotDTO: Codable, Equatable, Sendable {
             modelName: modelName,
             syncedAt: generated ?? now,
             workspaces: mappedWorkspaces,
-            ungroupedSessions: ungroupedSessions.map { Self.sessionSummary($0, now: now) }
+            ungroupedSessions: ungroupedSessions.map { Self.sessionSummary($0, now: now) },
+            harnessName: harnessName,
+            agentName: agentName,
+            deviceName: deviceName ?? computerName
         )
     }
 

@@ -9,17 +9,25 @@ struct MCLSnapshot: Codable, Equatable, Sendable {
     let hostID: String
     let hostName: String
     let modelName: String
+    /// [MCL] Display identity from the Host snapshot (agent/harness + computer).
+    let harnessName: String?
+    let agentName: String?
+    let deviceName: String?
     let syncedAt: Date
     let workspaces: [MCLWorkspaceGroup]
     let ungroupedSessions: [MCLSessionSummary]
 
     init(hostID: String, hostName: String = "", modelName: String = "", syncedAt: Date = Date(),
          workspaces: [MCLWorkspaceGroup], ungroupedSessions: [MCLSessionSummary],
+         harnessName: String? = nil, agentName: String? = nil, deviceName: String? = nil,
          schemaVersion: Int = MCLSnapshot.currentSchemaVersion) {
         self.schemaVersion = schemaVersion
         self.hostID = hostID
         self.hostName = hostName
         self.modelName = modelName
+        self.harnessName = harnessName
+        self.agentName = agentName
+        self.deviceName = deviceName
         self.syncedAt = syncedAt
         self.workspaces = workspaces
         self.ungroupedSessions = ungroupedSessions

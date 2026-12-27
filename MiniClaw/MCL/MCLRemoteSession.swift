@@ -13,6 +13,40 @@ struct MCLHistoryMessage: Codable, Equatable, Sendable {
     let reasoning: [String]
     let tools: [MCLHistoryTool]
     let createdAt: Double?
+    /// [MCL] Completed-turn usage/model/finish snapshot attached to the closing reply.
+    let usage: MCLTurnUsage?
+    let modelName: String?
+    let finishedAt: Double?
+
+    init(id: String, seq: Int?, role: String, text: String,
+         reasoning: [String], tools: [MCLHistoryTool], createdAt: Double?,
+         usage: MCLTurnUsage? = nil, modelName: String? = nil, finishedAt: Double? = nil) {
+        self.id = id
+        self.seq = seq
+        self.role = role
+        self.text = text
+        self.reasoning = reasoning
+        self.tools = tools
+        self.createdAt = createdAt
+        self.usage = usage
+        self.modelName = modelName
+        self.finishedAt = finishedAt
+    }
+}
+
+struct MCLTurnUsageRoute: Codable, Equatable, Sendable {
+    let provider: String
+    let model: String
+}
+
+struct MCLTurnUsage: Codable, Equatable, Sendable {
+    let uncachedInputTokens: Int
+    let outputTokens: Int
+    let totalTokens: Int
+    let cacheReadTokens: Int?
+    let cacheWriteTokens: Int?
+    let reasoningTokens: Int?
+    let routes: [MCLTurnUsageRoute]?
 }
 
 struct MCLHistoryTool: Codable, Equatable, Sendable {
@@ -84,7 +118,8 @@ enum MCLRemoteSessionSupport {
                            bytes[12], bytes[13], bytes[14], bytes[15]))
     }
 
-    static func chatMessage(from message: MCLHistoryMessage, hostID: String, sessionID: String) -> ChatMessage {
+    static func chatMessage(from message: MCLHistoryMessage, hostID: String, sessionID: String,
+                            agentName: String = "Agent") -> ChatMessage {
         let key = "\(hostID)|\(sessionID)|\(message.seq.map(String.init) ?? message.id)|\(message.role)"
         let role: MessageRole = message.role == "user" ? .user : .assistant
         let chatMessage = ChatMessage(
@@ -111,6 +146,33 @@ enum MCLRemoteSessionSupport {
                     timestamp: Date(timeIntervalSince1970: (message.createdAt ?? 0) / 1000),
                     timelineOrder: message.reasoning.count + index
                 )
+            }
+        }
+        let normalizedAgentName = agentName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayAgent = normalizedAgentName.isEmpty ? "Agent" : normalizedAgentName
+        chatMessage.headerNameOverride = displayAgent
+        chatMessage.headerAvatarOverride = MCLRuntimeState.agentAvatar(forName: displayAgent)
+        chatMessage.suppressesStatusIndicator =
+            message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (!message.reasoning.isEmpty || !message.tools.isEmpty)
+        if let usage = message.usage {
+            let cachedRead = max(0, usage.cacheReadTokens ?? 0)
+            let cachedWrite = max(0, usage.cacheWriteTokens ?? 0)
+            let uncached = max(0, usage.uncachedInputTokens)
+            let output = max(0, usage.outputTokens)
+            let knownPrompt = uncached + cachedRead + cachedWrite
+            let exactPrompt = max(0, usage.totalTokens - output)
+            chatMessage.replyUsage = ReplyTokenUsage(
+                input: max(knownPrompt, exactPrompt),
+                output: output,
+                cachedRead: cachedRead,
+                cachedWrite: cachedWrite
+            )
+            let routes = usage.routes?.map { "\($0.provider)/\($0.model)" }.joined(separator: ", ")
+            chatMessage.replyModelName = message.modelName
+                ?? (routes?.isEmpty == false ? routes : nil)
+            chatMessage.replyFinishedAt = message.finishedAt.map {
+                Date(timeIntervalSince1970: $0 / 1000)
             }
         }
         chatMessage.setPhase(.finished)
@@ -168,6 +230,7 @@ final class MCLRemoteConversationModel: ObservableObject {
     private let connection: MCLConnectionController
 
     @Published private(set) var revision = 0
+    @Published private(set) var agentName: String
     @Published private(set) var messages: [MCLHistoryMessage] = []
     @Published private(set) var hasMore = false
     @Published private(set) var isLoading = false
@@ -195,6 +258,7 @@ final class MCLRemoteConversationModel: ObservableObject {
          connection: MCLConnectionController = .shared) {
         self.hostID = hostID
         self.summary = summary
+        self.agentName = MCLRuntimeState.shared.agentName(for: hostID) ?? "Agent"
         self.connection = connection
         self.chatSession = ChatSession(
             id: MCLRemoteSessionSupport.stableUUID("remote-session|\(hostID)|\(summary.id)"),
@@ -212,10 +276,22 @@ final class MCLRemoteConversationModel: ObservableObject {
 
     var hasLoadedInitial: Bool { didLoadInitial }
 
+    var isBusy: Bool {
+        isRunning || isSending || liveStreamActive
+    }
+
     func updateSummary(_ newSummary: MCLSessionSummary) {
         guard newSummary.id == summary.id, newSummary != summary else { return }
         summary = newSummary
         chatSession.title = newSummary.title
+    }
+
+    func updateAgentIdentity(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let next = trimmed.isEmpty ? "Agent" : trimmed
+        guard next != agentName else { return }
+        agentName = next
+        syncChatSession()
     }
 
     func start() async {
@@ -434,13 +510,18 @@ final class MCLRemoteConversationModel: ObservableObject {
             }
             syncChatSession()
         case "stream_end":
-            liveStreamActive = false
             if frame.committed == false {
                 // An abandoned attempt is not part of the durable history.
+                liveStreamActive = false
                 clearLive()
+                syncChatSession()
+            } else {
+                // Keep the provisional bubble in the responding state until the
+                // committed final history (with usage) replaces it. Flipping to
+                // `finished` here showed a premature "已完成" before the reply
+                // was actually complete.
+                scheduleRefresh()
             }
-            syncChatSession()
-            if frame.committed != false { scheduleRefresh() }
         case "refresh":
             scheduleRefresh()
         case "error":
@@ -507,7 +588,6 @@ final class MCLRemoteConversationModel: ObservableObject {
     /// Internal for QA: once the durable assistant message arrives, remove the
     /// temporary live bubble that duplicated it.
     func clearLiveIfFinalized() {
-        guard !liveStreamActive else { return }
         guard let afterSeq = liveAfterSeq else {
             return
         }
@@ -528,7 +608,9 @@ final class MCLRemoteConversationModel: ObservableObject {
 
     private func syncChatSession() {
         var built = messages.map {
-            MCLRemoteSessionSupport.chatMessage(from: $0, hostID: hostID, sessionID: summary.id)
+            MCLRemoteSessionSupport.chatMessage(
+                from: $0, hostID: hostID, sessionID: summary.id, agentName: agentName
+            )
         }
         if !liveText.isEmpty || !liveReasoning.isEmpty {
             let id = liveUUID ?? MCLRemoteSessionSupport.stableUUID(

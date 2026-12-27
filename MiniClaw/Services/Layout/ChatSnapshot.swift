@@ -31,7 +31,9 @@ enum ChatSnapshot {
                 },
                 status: base.status,
                 headerName: base.headerName,
-                attachments: base.attachments
+                attachments: base.attachments,
+                headerAvatar: base.headerAvatar,
+                suppressesStatus: base.suppressesStatus
             )
         }
     }

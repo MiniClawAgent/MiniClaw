@@ -171,6 +171,59 @@ final class MCLRemoteSessionSupportTests: XCTestCase {
         XCTAssertTrue(chat.toolCalls[0].isRunning)
         XCTAssertFalse(chat.toolCalls[0].success)
         XCTAssertEqual(chat.reasoningSegments.map(\.text), ["思考"])
+        XCTAssertTrue(chat.suppressesStatusIndicator)
+        XCTAssertEqual(chat.headerNameOverride, "Agent")
+    }
+
+    func testTurnUsageModelAndFinishTimeMapToReplyDetailsAndAgentIdentity() {
+        let dto = MCLHistoryMessage(
+            id: "assistant-7", seq: 7, role: "assistant", text: "最终答复",
+            reasoning: [], tools: [], createdAt: 1_009,
+            usage: MCLTurnUsage(
+                uncachedInputTokens: 2_296, outputTokens: 795, totalTokens: 558_611,
+                cacheReadTokens: 555_520, cacheWriteTokens: 0, reasoningTokens: nil,
+                routes: [MCLTurnUsageRoute(provider: "tokenrhythm", model: "deepseek-v4.1-flash-1017")]
+            ),
+            modelName: "tokenrhythm/deepseek-v4.1-flash-1017",
+            finishedAt: 1_000
+        )
+        let chat = MCLRemoteSessionSupport.chatMessage(
+            from: dto, hostID: "host-1", sessionID: "s-1", agentName: "DeepSeek"
+        )
+        XCTAssertEqual(chat.headerNameOverride, "DeepSeek")
+        XCTAssertEqual(chat.headerAvatarOverride, "🐋")
+        XCTAssertFalse(chat.suppressesStatusIndicator)
+        XCTAssertEqual(chat.replyModelName, "tokenrhythm/deepseek-v4.1-flash-1017")
+        XCTAssertEqual(chat.replyFinishedAt?.timeIntervalSince1970 ?? -1, 1, accuracy: 0.001)
+        XCTAssertEqual(chat.replyUsage?.input, 557_816)
+        XCTAssertEqual(chat.replyUsage?.cachedRead, 555_520)
+        XCTAssertEqual(chat.replyUsage?.uncachedInput, 2_296)
+        XCTAssertEqual(chat.replyUsage?.output, 795)
+        XCTAssertEqual(chat.replyUsage?.total, 558_611)
+        let rows = RowProjection.rows(from: [RowSource.make(from: chat)])
+        XCTAssertTrue(rows.contains { if case .remoteHeader(let name, let avatar) = $0.kind { return name == "DeepSeek" && avatar == "🐋" }; return false })
+        XCTAssertTrue(rows.contains { if case .status = $0.kind { return true }; return false })
+    }
+
+    func testProcessGroupHidesStatusRowUntilClosingReply() {
+        let dto = MCLHistoryMessage(
+            id: "assistant-4", seq: 4, role: "assistant", text: "",
+            reasoning: ["先读取文件"], tools: [], createdAt: 1_004
+        )
+        let chat = MCLRemoteSessionSupport.chatMessage(
+            from: dto, hostID: "host-1", sessionID: "s-1", agentName: "DeepSeek"
+        )
+        XCTAssertTrue(chat.suppressesStatusIndicator)
+        let rows = RowProjection.rows(from: [RowSource.make(from: chat)])
+        XCTAssertTrue(rows.contains { if case .remoteHeader(let name, _) = $0.kind { return name == "DeepSeek" }; return false })
+        XCTAssertFalse(rows.contains { if case .status = $0.kind { return true }; return false })
+    }
+
+    func testAgentDisplayNameAndAvatarDerivation() {
+        XCTAssertEqual(MCLRuntimeState.displayAgentName("DeepSeek Harness"), "DeepSeek")
+        XCTAssertEqual(MCLRuntimeState.displayAgentName("DeepSeek"), "DeepSeek")
+        XCTAssertEqual(MCLRuntimeState.agentAvatar(forName: "DeepSeek"), "🐋")
+        XCTAssertEqual(MCLRuntimeState.agentAvatar(forName: "Claude"), "✳️")
     }
 
     func testHostErrorsMapToLocalizedRemoteMessages() {
@@ -322,7 +375,8 @@ final class MCLRemoteConversationModelTests: XCTestCase {
         let liveID = live.id
 
         model.applyFollowFrame(MCLSessionFollowFrame(type: "stream_end", committed: true))
-        XCTAssertFalse(model.chatSession.messages[0].isStreaming)
+        // Still responding until the committed history replaces the live bubble.
+        XCTAssertTrue(model.chatSession.messages[0].isStreaming)
 
         // The durable assistant message arrives above startedAfterSeq.
         model.applyHistoryPage(page([
@@ -353,7 +407,7 @@ final class MCLRemoteConversationModelTests: XCTestCase {
         model.applyFollowFrame(MCLSessionFollowFrame(type: "delta", kind: "text", text: "答复"))
         model.applyFollowFrame(MCLSessionFollowFrame(type: "stream_end", committed: true))
         XCTAssertEqual(model.chatSession.messages.count, 2)
-        XCTAssertTrue(model.chatSession.messages.last?.isStreaming == false)
+        XCTAssertTrue(model.chatSession.messages.last?.isStreaming == true)
 
         // A refresh with no new assistant message must keep the live text
         // visible instead of flashing it away.

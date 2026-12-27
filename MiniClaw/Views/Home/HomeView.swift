@@ -1000,8 +1000,8 @@ struct HomeView: View {
     private var homePrincipalView: some View {
         if isMCLRemote {
             MCLRemoteHeaderPills(
-                deviceName: mclState.headerDeviceName ?? String(localized: "mcl_remote_unconnected_title"),
-                modelName: mclState.headerModelName ?? "—"
+                agentName: mclState.headerAgentName ?? String(localized: "mcl_remote_unconnected_title"),
+                deviceName: mclState.headerDeviceName ?? "—"
             )
         } else {
             agentTitleView

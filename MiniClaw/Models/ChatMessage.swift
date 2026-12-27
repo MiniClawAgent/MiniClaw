@@ -77,6 +77,11 @@ final class ChatMessage: Identifiable, Codable {
     /// 口径与设置里的会话速度一致：ΣdecodeTokens ÷ ΣdecodeMs（只累计同时带解码窗口与输出的步）。
     /// 终态一次性写入、之后不再变动；旧数据、已停止/已中断路径为 nil。
     var outputSpeedTPS: Double? = nil
+    /// [MCL] 远程会话专用展示覆盖（不落盘、不影响本机消息）：agent 名称/头像，
+    /// 以及纯过程组不显示「已完成」状态行。
+    var headerNameOverride: String?
+    var headerAvatarOverride: String?
+    var suppressesStatusIndicator: Bool = false
     var toolCallName: String?
     var toolCallResult: String?
     var toolCallsData: Data?
@@ -423,4 +428,3 @@ enum APIContextSuffix {
         return "\n\n" + String(format: String(localized: "env_snapshot_delta_note"), trimmed)
     }
 }
-

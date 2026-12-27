@@ -88,7 +88,10 @@ final class MCLRemoteSessionStore: ObservableObject {
         let hostID = runtime.selectedComputer?.id ?? ""
         let sessions = visibleSessions()
         for summary in sessions {
-            _ = model(hostID: hostID, summary: summary)
+            let conversation = model(hostID: hostID, summary: summary)
+            if let agentName = runtime.agentName(for: hostID) {
+                conversation.updateAgentIdentity(agentName)
+            }
         }
 
         if connection.phase != lastPhase || hostID != lastHostID {

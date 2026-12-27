@@ -118,7 +118,7 @@ enum HeightAuthority {
     private static func isTextKind(_ kind: RowKind) -> Bool {
         switch kind {
         case .userText, .assistantText: return true
-        case .attachments, .audioMessage, .header, .indicators, .status,
+        case .attachments, .audioMessage, .header, .remoteHeader, .indicators, .status,
              .compactedContext, .preCompactingContext: return false
         }
     }
@@ -139,7 +139,7 @@ enum HeightAuthority {
             let count = CGFloat(max(1, paths.count))
             return count * ChatLayoutMetrics.voiceAudioRowHeight
                 + CGFloat(max(0, paths.count - 1)) * ChatLayoutMetrics.queueRowSpacing
-        case .header:
+        case .header, .remoteHeader:
             return ChatLayoutMetrics.headerRowHeight
         case .status:
             return ChatLayoutMetrics.statusRowHeight
@@ -155,7 +155,7 @@ enum HeightAuthority {
             return TextKitLayout(markdown: row.markdown,
                                  width: textContainerWidth(for: row, tableWidth: textWidth),
                                  style: style, role: row.role, sessionID: sessionID)
-        case .indicators, .header, .status, .attachments, .audioMessage,
+        case .indicators, .header, .remoteHeader, .status, .attachments, .audioMessage,
              .compactedContext, .preCompactingContext:
             return nil
         }

@@ -383,11 +383,12 @@ final class MCLRuntimeStateTests: XCTestCase {
         let snapshot = MCLSnapshot(
             hostID: "host-1", hostName: "我的 Mac", modelName: "DSH Model",
             workspaces: [MCLWorkspaceGroup(id: "w1", name: "项目", sessions: [session])],
-            ungroupedSessions: []
+            ungroupedSessions: [],
+            harnessName: "DeepSeek Harness", agentName: "DeepSeek", deviceName: "MacBook Air"
         )
         state.apply(snapshot: snapshot, isOnline: false)
-        XCTAssertEqual(state.headerDeviceName, "我的 Mac")
-        XCTAssertEqual(state.headerModelName, "DSH Model")
+        XCTAssertEqual(state.headerAgentName, "DeepSeek")
+        XCTAssertEqual(state.headerDeviceName, "MacBook Air")
         XCTAssertEqual(state.workspaces, snapshot.workspaces)
         XCTAssertEqual(state.selectedComputer?.isOnline, false)
         state.reset()
@@ -707,6 +708,8 @@ final class MCLDSHSnapshotTests: XCTestCase {
         var value = try JSONDecoder().decode(MCLDSHSnapshotDTO.self, from: Data(json.utf8))
         value = MCLDSHSnapshotDTO(
             schemaVersion: 99, generatedAt: value.generatedAt, localName: value.localName,
+            harnessName: value.harnessName, agentName: value.agentName,
+            computerName: value.computerName, deviceName: value.deviceName,
             protocolVersion: value.protocolVersion, workspaces: value.workspaces,
             ungroupedSessions: value.ungroupedSessions, sessions: value.sessions
         )
@@ -820,18 +823,20 @@ final class MCLSnapshotCacheApplyTests: XCTestCase {
             hostID: "host-1", hostName: "Remote Mac", modelName: "DeepSeek-V4",
             syncedAt: Date(timeIntervalSince1970: 1_800_000_000),
             workspaces: [MCLWorkspaceGroup(id: "w1", name: "项目", sessions: [session])],
-            ungroupedSessions: []
+            ungroupedSessions: [],
+            harnessName: "DeepSeek Harness", agentName: "DeepSeek", deviceName: "MacBook Air"
         )
         try state.apply(snapshot: snapshot, cacheStore: cache, isOnline: true)
-        XCTAssertEqual(state.headerDeviceName, "Remote Mac")
-        XCTAssertEqual(state.headerModelName, "DeepSeek-V4")
+        XCTAssertEqual(state.headerAgentName, "DeepSeek")
+        XCTAssertEqual(state.headerDeviceName, "MacBook Air")
         XCTAssertEqual(cache.load(hostID: "host-1"), snapshot)
         XCTAssertEqual(state.selectedComputer?.isOnline, true)
 
         state.reset()
         let sync = MCLSnapshotSync(transport: MCLClientTransport(), cacheStore: cache)
         XCTAssertTrue(sync.restoreCached(hostID: "host-1"))
-        XCTAssertEqual(state.headerDeviceName, "Remote Mac")
+        XCTAssertEqual(state.headerDeviceName, "MacBook Air")
+        XCTAssertEqual(state.headerAgentName, "DeepSeek")
         XCTAssertEqual(state.workspaces, snapshot.workspaces)
         XCTAssertEqual(state.selectedComputer?.isOnline, false)
         XCTAssertFalse(sync.restoreCached(hostID: "other-host"))

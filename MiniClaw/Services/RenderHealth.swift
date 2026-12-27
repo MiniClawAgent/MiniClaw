@@ -166,6 +166,7 @@ final class RenderHealth {
         case .attachments: return "attachments"
         case .audioMessage: return "audioMessage"
         case .header: return "header"
+        case .remoteHeader: return "remoteHeader"
         case .indicators: return "indicators"
         case .status: return "status"
         case .compactedContext: return "compactedContext"

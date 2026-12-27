@@ -79,13 +79,61 @@ final class MCLRuntimeState: ObservableObject {
 
     private init() {}
 
-    /// 当前远程首页顶部显示：上标题 = 设备名；下标题 = 拉取到的模型名。
-    var headerDeviceName: String? {
-        selectedComputer?.name
+    private var selectedSnapshot: MCLSnapshot? {
+        if let id = selectedComputerID, let snapshot = snapshotsByHost[id] { return snapshot }
+        if let id = selectedComputer?.id { return snapshotsByHost[id] }
+        return nil
     }
 
-    var headerModelName: String? {
-        selectedComputer?.modelName
+    /// [MCL] 远程首页顶部：上标题 = 状态灯 + harness/agent 名；下标题 = 设备名。
+    var headerAgentName: String? {
+        guard let id = selectedComputer?.id else { return nil }
+        return agentName(for: id) ?? selectedComputer?.name
+    }
+
+    var headerDeviceName: String? {
+        guard let snapshot = selectedSnapshot else { return selectedComputer?.name }
+        let device = snapshot.deviceName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return device.isEmpty ? snapshot.hostName : device
+    }
+
+    /// [MCL] Agent 展示名（例如 DeepSeek Harness → DeepSeek）；旧缓存从
+    /// localName（"MacBook-Air- DeepSeek Harness"）回退解析。
+    func agentName(for hostID: String) -> String? {
+        guard let snapshot = snapshotsByHost[hostID] else { return nil }
+        if let agent = snapshot.agentName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !agent.isEmpty {
+            return Self.displayAgentName(agent)
+        }
+        if let harness = snapshot.harnessName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !harness.isEmpty {
+            return Self.displayAgentName(harness)
+        }
+        if let range = snapshot.hostName.range(of: "- ", options: .backwards) {
+            let tail = String(snapshot.hostName[range.upperBound...])
+            let name = Self.displayAgentName(tail)
+            if !name.isEmpty { return name }
+        }
+        return nil
+    }
+
+    nonisolated static func displayAgentName(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let stripped = trimmed.replacingOccurrences(
+            of: #"\s+harness$"#, with: "", options: [.regularExpression, .caseInsensitive]
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        return stripped.isEmpty ? trimmed : stripped
+    }
+
+    nonisolated static func agentAvatar(forName name: String) -> String {
+        let lower = name.lowercased()
+        if lower.contains("deepseek") { return "🐋" }
+        if lower.contains("claude") { return "✳️" }
+        if lower.contains("gemini") { return "✨" }
+        if lower.contains("openai") || lower.contains("chatgpt") || lower.contains("codex") { return "✦" }
+        if lower.contains("kimi") { return "🌙" }
+        return "🤖"
     }
 
     /// [MCL] 当前电脑快照里是否有正在执行或等待审批的远程任务（顶栏黄点依据）。

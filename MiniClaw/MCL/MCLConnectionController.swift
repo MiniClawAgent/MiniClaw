@@ -57,6 +57,8 @@ final class MCLConnectionController: ObservableObject {
     @Published private(set) var pendingApprovals: [MCLRemoteApprovalRequest] = []
     @Published private(set) var pendingQuestions: [MCLRemoteQuestionRequest] = []
     private var interactionTask: Task<Void, Never>?
+    private var immediateSyncTask: Task<Void, Never>?
+    private var immediateSyncGeneration = 0
 
     init(cacheStore: MCLCacheStore = MCLCacheStore(),
          recordStore: MCLPairRecordStore = MCLPairRecordStore(),
@@ -434,6 +436,9 @@ final class MCLConnectionController: ObservableObject {
     private func closeTransport() {
         stopFollowing()
         stopInteractionLoop()
+        immediateSyncTask?.cancel()
+        immediateSyncTask = nil
+        immediateSyncGeneration &+= 1
         backgroundGeneration += 1
         prefetchTransport?.close()
         prefetchTransport = nil
@@ -469,6 +474,9 @@ final class MCLConnectionController: ObservableObject {
     private func stopAutoLoop() {
         autoTask?.cancel()
         autoTask = nil
+        immediateSyncTask?.cancel()
+        immediateSyncTask = nil
+        immediateSyncGeneration &+= 1
         stopInteractionLoop()
     }
 
@@ -619,6 +627,36 @@ final class MCLConnectionController: ObservableObject {
             eventRefreshPending = true
         case .duplicate:
             break
+        }
+        if phase == .connected { scheduleImmediateSync() }
+    }
+
+    /// [MCL] `sessions.changed` means a session's running/approval state may have
+    /// flipped. Refresh the snapshot promptly (coalesced) so the remote-home
+    /// status dot turns busy while any session is working, not after the 15s
+    /// heartbeat sleep.
+    private func scheduleImmediateSync() {
+        guard immediateSyncTask == nil, phase == .connected else { return }
+        immediateSyncGeneration &+= 1
+        let generation = immediateSyncGeneration
+        immediateSyncTask = Task { [weak self] in
+            defer {
+                if let self, self.immediateSyncGeneration == generation {
+                    self.immediateSyncTask = nil
+                }
+            }
+            do {
+                try await Task.sleep(nanoseconds: 150_000_000)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled, self.phase == .connected,
+                  let current = self.transport, let record = self.activeRecord else { return }
+            self.eventRefreshPending = false
+            let synced = await self.backgroundSync(current, record: record)
+            if !synced, self.phase == .connected, self.transport === current {
+                self.enterReconnecting(hostID: record.hostID)
+            }
         }
     }
 

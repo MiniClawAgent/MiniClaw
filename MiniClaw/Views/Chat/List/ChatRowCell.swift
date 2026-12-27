@@ -281,6 +281,8 @@ private final class ChatRowCanvas: UIView {
             break // [S180/S182] 由 cell 的 audioControl（UIKit）画可播放卡片
         case .header(let name):
             drawHeader(name, in: rect)
+        case .remoteHeader(let name, let avatar):
+            drawHeader(name, avatar: avatar, in: rect)
         case .assistantText:
             textLayout?.draw(in: rect)
         case .indicators(let indicators):
@@ -392,8 +394,8 @@ private final class ChatRowCanvas: UIView {
         }
     }
 
-    private func drawHeader(_ name: String, in rect: CGRect) {
-        ("✨" as NSString).draw(in: CGRect(x: 0, y: 2, width: 22, height: 22),
+    private func drawHeader(_ name: String, avatar: String = "✨", in rect: CGRect) {
+        (avatar as NSString).draw(in: CGRect(x: 0, y: 2, width: 22, height: 22),
                                withAttributes: [.font: UIFont.systemFont(ofSize: 18)])
         (name as NSString).draw(in: CGRect(x: 26, y: 3, width: rect.width - 26, height: 21),
                                 withAttributes: [.font: UIFont.systemFont(ofSize: 17, weight: .semibold),

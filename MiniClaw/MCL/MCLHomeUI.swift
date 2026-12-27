@@ -81,11 +81,11 @@ struct MCLHomeDock: View {
     }
 }
 
-/// [MCL] 远程首页顶部中轴：上标题 = 设备名称，下标题 = 从 DSH 拉取到的模型名称。
+/// [MCL] 远程首页顶部中轴：上标题 = 状态灯 + harness/agent 名，下标题 = 设备名称。
 /// 无双击/展开动作，不画 chevron；视觉沿用 AppHeaderTitlePills 的两层 ChatGlass 胶囊。
 struct MCLRemoteHeaderPills: View {
+    let agentName: String
     let deviceName: String
-    let modelName: String
     @ObservedObject private var connection = MCLConnectionController.shared
     @ObservedObject private var state = MCLRuntimeState.shared
 
@@ -94,6 +94,8 @@ struct MCLRemoteHeaderPills: View {
             phase: connection.phase,
             hasError: connection.statusDetail != nil,
             hasActiveTask: state.hasActiveRemoteTask
+                || !connection.pendingApprovals.isEmpty
+                || !connection.pendingQuestions.isEmpty
         )
     }
 
@@ -117,11 +119,11 @@ struct MCLRemoteHeaderPills: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            pill(deviceName,
+            pill(agentName,
                  font: .system(size: 13, weight: .semibold),
                  horizontalPadding: 10, verticalPadding: 4,
                  statusColor: dotColor, statusAccessibility: dotAccessibility)
-            pill(modelName,
+            pill(deviceName,
                  font: .system(size: 10, weight: .medium),
                  horizontalPadding: 8, verticalPadding: 2.5)
         }

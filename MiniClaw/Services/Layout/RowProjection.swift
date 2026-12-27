@@ -101,6 +101,8 @@ enum RowKind: Equatable {
     case audioMessage([String])
     /// 每条助手消息一行的身份头（✨ + 名字）。
     case header(name: String)
+    /// [MCL] 远程会话身份头：使用连接电脑的 agent 头像与名字。
+    case remoteHeader(name: String, avatar: String)
     case assistantText
     /// 同一轮的思考 + 工具指示器，合并成一行。
     case indicators([Indicator])
@@ -166,6 +168,10 @@ struct RowSource: Equatable {
     let headerName: String
     /// 用户消息的附件相对路径（"attachments/<name>"）。
     let attachments: [String]
+    /// [MCL] 远程会话的 agent 头像；nil 时用本机 ✨。
+    var headerAvatar: String? = nil
+    /// [MCL] 纯过程组（只含思考/工具）不显示状态行，避免回复未完成时出现「已完成」。
+    var suppressesStatus: Bool = false
 
     /// `ChatMessage` → 值类型快照的**唯一转换点**。
     static func make(from message: ChatMessage) -> RowSource {
@@ -189,8 +195,10 @@ struct RowSource: Equatable {
                                         isRunning: message.isStreaming && $0.isRunning))
             },
             status: message.role == .assistant ? status(of: message) : nil,
-            headerName: SoulStore.cachedMetadata.name,
-            attachments: message.attachments
+            headerName: message.headerNameOverride ?? SoulStore.cachedMetadata.name,
+            attachments: message.attachments,
+            headerAvatar: message.headerAvatarOverride,
+            suppressesStatus: message.suppressesStatusIndicator
         )
     }
 
@@ -257,8 +265,14 @@ enum RowProjection {
                                     markdown: ""))
                 }
             case .assistant:
+                let headerKind: RowKind
+                if let avatar = source.headerAvatar, !avatar.isEmpty {
+                    headerKind = .remoteHeader(name: source.headerName, avatar: avatar)
+                } else {
+                    headerKind = .header(name: source.headerName)
+                }
                 rows.append(Row(id: "\(source.id.uuidString):header", messageID: source.id,
-                                role: .assistant, kind: .header(name: source.headerName),
+                                role: .assistant, kind: headerKind,
                                 markdown: ""))
                 rows.append(contentsOf: assistantRows(source, showThinking: showThinking))
             case .other:
@@ -372,7 +386,7 @@ enum RowProjection {
                                     kind: .assistantText))
             }
         }
-        if let status = source.status {
+        if let status = source.status, !source.suppressesStatus {
             rows.append(Row(id: "\(source.id.uuidString):status", messageID: source.id,
                             role: .assistant, kind: .status(status), markdown: ""))
         }

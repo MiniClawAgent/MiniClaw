@@ -182,12 +182,12 @@ struct MCLRemoteConversationView: View {
 
     private var statusText: String {
         if model.pendingApproval { return String(localized: "mcl_remote_waiting_computer") }
-        if model.isRunning { return String(localized: "mcl_remote_status_running") }
+        if model.isBusy { return String(localized: "mcl_remote_status_running") }
         return String(localized: "mcl_remote_status_idle")
     }
 
     private var inputRunPhase: ChatInputRunPhase {
-        (model.isRunning || model.isSending) ? .responding : .idle
+        model.isBusy ? .responding : .idle
     }
 
     private var remoteMenu: some View {
