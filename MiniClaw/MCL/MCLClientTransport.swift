@@ -159,10 +159,21 @@ final class MCLClientTransport: @unchecked Sendable {
     func openLink(invitation: MCLPairingInvitation,
                   deviceID: String,
                   pairKey: Data) async throws {
-        guard let fingerprint = invitation.tlsFingerprint else {
+        try await openLink(endpoint: invitation.endpoint,
+                           tlsFingerprint: invitation.tlsFingerprint,
+                           deviceID: deviceID, pairKey: pairKey)
+    }
+
+    /// Reconnect from a saved PairRecord without a pairing invitation/window.
+    /// Identity is the long-term PairKey; the TLS fingerprint pins the Host cert.
+    func openLink(endpoint: String,
+                  tlsFingerprint: String?,
+                  deviceID: String,
+                  pairKey: Data) async throws {
+        guard let fingerprint = tlsFingerprint else {
             throw MCLClientTransportError.missingTLSFingerprint
         }
-        guard let url = URL(string: invitation.endpoint),
+        guard let url = URL(string: endpoint),
               url.scheme?.lowercased() == "wss" else {
             throw MCLClientTransportError.invalidEndpoint
         }

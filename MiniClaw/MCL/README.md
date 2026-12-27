@@ -24,6 +24,7 @@
 - `MCLDSHSnapshot.swift`：DSH snapshot JSON → `MCLSnapshot` 解码/映射（工作区、未分组、running、pendingApproval、相对时间）。
 - `MCLClientTransport.swift`：M2 LAN 客户端传输（TLS 证书指纹 pin、配对 HTTP、WSS PairKey HMAC 挑战、请求/响应）；未接 UI。
 - `MCLSnapshotSync.swift`：M3 只读同步桥（认证快照 → DTO → `MCLSnapshot` → 独立缓存 → 远程首页 runtime；离线恢复缓存）；未接远程首页 UI。
+- `MCLConnectionController.swift`：M2/M3 UI 控制器（粘贴邀请 → 配对 → Keychain → WSS 认证 → 快照同步；刷新/断开/离线缓存恢复），只在开发者选项 MCL 页使用。
 - `MCL/README.md`：本文件（移除清单/维护入口）。
 
 ## 现有主工程触点（可移除范围）

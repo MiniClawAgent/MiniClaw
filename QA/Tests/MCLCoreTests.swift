@@ -74,6 +74,29 @@ final class MCLPairingCodecTests: XCTestCase {
         XCTAssertNotEqual(MCLPairingCodec.randomSecret(), MCLPairingCodec.randomSecret())
         XCTAssertEqual(MCLPairingCodec.randomSecret(byteCount: 16).count, 22)
     }
+
+    func testDecodeInvitationTextAcceptsHostJSONAndURI() throws {
+        let value = invitation()
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let json = String(decoding: try encoder.encode(value), as: UTF8.self)
+        XCTAssertEqual(try MCLPairingCodec.decodeInvitationText(json, now: now), value)
+        let uri = try MCLPairingCodec.encode(value)
+        XCTAssertEqual(try MCLPairingCodec.decodeInvitationText(uri, now: now), value)
+    }
+
+    func testDecodeInvitationTextRejectsMalformedAndExpiredJSON() throws {
+        XCTAssertThrowsError(try MCLPairingCodec.decodeInvitationText("not-json", now: now)) { error in
+            XCTAssertEqual(error as? MCLPairingInvitationError, .invalidPayload)
+        }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let expired = invitation(expiresAt: now.addingTimeInterval(-1))
+        let json = String(decoding: try encoder.encode(expired), as: UTF8.self)
+        XCTAssertThrowsError(try MCLPairingCodec.decodeInvitationText(json, now: now)) { error in
+            XCTAssertEqual(error as? MCLPairingInvitationError, .expired)
+        }
+    }
 }
 
 final class MCLCacheStoreTests: XCTestCase {
@@ -697,5 +720,109 @@ final class MCLSnapshotCacheApplyTests: XCTestCase {
         XCTAssertEqual(state.workspaces, snapshot.workspaces)
         XCTAssertEqual(state.selectedComputer?.isOnline, false)
         XCTAssertFalse(sync.restoreCached(hostID: "other-host"))
+    }
+}
+
+@MainActor
+final class MCLConnectionControllerTests: XCTestCase {
+    private func tempDirectory() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("MCLConnectionControllerTests-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    func testPairRejectsMalformedInvitationWithoutRecord() async throws {
+        let dir = tempDirectory()
+        let store = MCLPairRecordStore(service: "com.neartop.miniclaw.mcl.test." + UUID().uuidString)
+        defer {
+            try? store.removeAll()
+            try? FileManager.default.removeItem(at: dir)
+            MCLRuntimeState.shared.reset()
+        }
+        let controller = MCLConnectionController(
+            cacheStore: MCLCacheStore(directory: dir), recordStore: store,
+            runtime: .shared
+        )
+        let ok = await controller.pair(
+            invitationText: "not a pairing invitation",
+            now: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        XCTAssertFalse(ok)
+        XCTAssertEqual(controller.phase, .failed)
+        XCTAssertNotNil(controller.statusDetail)
+        XCTAssertFalse(controller.hasActiveRecord)
+        XCTAssertTrue(try store.loadAll().isEmpty)
+    }
+
+    func testRefreshWithoutRecordFailsSafely() async {
+        let dir = tempDirectory()
+        let store = MCLPairRecordStore(service: "com.neartop.miniclaw.mcl.test." + UUID().uuidString)
+        defer {
+            try? store.removeAll()
+            try? FileManager.default.removeItem(at: dir)
+            MCLRuntimeState.shared.reset()
+        }
+        let controller = MCLConnectionController(
+            cacheStore: MCLCacheStore(directory: dir), recordStore: store,
+            runtime: .shared
+        )
+        let ok = await controller.refresh()
+        XCTAssertFalse(ok)
+        XCTAssertEqual(controller.phase, .failed)
+        XCTAssertFalse(controller.hasActiveRecord)
+        XCTAssertTrue(controller.statusDetail?.isEmpty == false)
+    }
+
+    func testRestoreCachedComputersLoadsKeychainRecordAndOfflineSnapshot() throws {
+        let dir = tempDirectory()
+        let store = MCLPairRecordStore(service: "com.neartop.miniclaw.mcl.test." + UUID().uuidString)
+        defer {
+            try? store.removeAll()
+            try? FileManager.default.removeItem(at: dir)
+            MCLRuntimeState.shared.reset()
+        }
+        let state = MCLRuntimeState.shared
+        state.reset()
+
+        let host = Curve25519.KeyAgreement.PrivateKey()
+        let device = Curve25519.KeyAgreement.PrivateKey()
+        let key = try MCLPairKeyAgreement.derivePairKey(
+            privateKey: host, peerPublicKey: device.publicKey,
+            hostID: "host-restore", deviceID: "device-restore", pairingID: "pair-restore"
+        )
+        let record = MCLPairRecord(
+            pairID: "pair-restore", hostID: "host-restore", hostName: "离线 Mac",
+            hostPublicKey: MCLPairKeyAgreement.base64(host.publicKey),
+            deviceID: "device-restore",
+            devicePublicKey: MCLPairKeyAgreement.base64(device.publicKey),
+            pairKey: key,
+            transportHints: MCLTransportHints(
+                lanEndpoints: ["wss://127.0.0.1:1/mcl/v1/link"],
+                tlsFingerprint: String(repeating: "a", count: 64)
+            ),
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        try store.save(record)
+
+        let snapshot = MCLSnapshot(
+            hostID: "host-restore", hostName: "离线 Mac", modelName: "—",
+            syncedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            workspaces: [MCLWorkspaceGroup(id: "w-cache", name: "缓存项目", sessions: [
+                MCLSessionSummary(id: "s-cache", title: "离线任务", relativeTime: "1小时",
+                                  isRunning: false, needsApproval: false),
+            ])],
+            ungroupedSessions: []
+        )
+        let cache = MCLCacheStore(directory: dir)
+        try cache.save(snapshot)
+
+        let controller = MCLConnectionController(cacheStore: cache, recordStore: store, runtime: state)
+        controller.restoreCachedComputers()
+
+        XCTAssertEqual(controller.phase, .offline)
+        XCTAssertEqual(controller.activeHostID, "host-restore")
+        XCTAssertEqual(state.selectedComputerID, "host-restore")
+        XCTAssertEqual(state.selectedComputer?.isOnline, false)
+        XCTAssertEqual(state.workspaces, snapshot.workspaces)
+        XCTAssertEqual(controller.statusDetail, nil)
     }
 }

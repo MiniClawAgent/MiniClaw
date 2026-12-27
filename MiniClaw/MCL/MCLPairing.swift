@@ -105,6 +105,28 @@ enum MCLPairingCodec {
         return invitation
     }
 
+    /// Accept either the Host panel's invitation JSON or its `mcl://pair?...`
+    /// URI form. Both validate expiry before any network request is attempted.
+    static func decodeInvitationText(_ text: String, now: Date = Date()) throws -> MCLPairingInvitation {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("\(uriScheme)://") {
+            return try decode(trimmed, now: now)
+        }
+        guard let data = trimmed.data(using: .utf8), !trimmed.isEmpty else {
+            throw MCLPairingInvitationError.invalidPayload
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let invitation: MCLPairingInvitation
+        do {
+            invitation = try decoder.decode(MCLPairingInvitation.self, from: data)
+        } catch {
+            throw MCLPairingInvitationError.invalidPayload
+        }
+        try invitation.validate(at: now)
+        return invitation
+    }
+
     static func randomSecret(byteCount: Int = 32) -> String {
         var generator = SystemRandomNumberGenerator()
         var bytes = [UInt8](repeating: 0, count: byteCount)

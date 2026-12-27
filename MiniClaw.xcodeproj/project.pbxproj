@@ -17,6 +17,7 @@
 		05321CF894735E0BE6A8F34ECEF68BB5 /* AppleFrameworkTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B6BE2B494055ECB6493BA7D13ECAA57 /* AppleFrameworkTools.swift */; };
 		06CE8483642A0B1D471B319650905D1B /* MemoryIndexer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EF5022303A10F1BB1DB87610632D6F4 /* MemoryIndexer.swift */; };
 		07298CA9F7A9CA378E6D1F32EC8F56CA /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CD45210156CF62942ACA6991669536A2 /* ActivityKit.framework */; };
+		0895933E6B7FC724BAB31B1C /* MCLConnectionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12BDFDDFD763987CC33434C9 /* MCLConnectionController.swift */; };
 		09C854A2C8C4F57371BDFE31 /* MCLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575A164A652B536EDBBB9388 /* MCLProtocol.swift */; };
 		0AFBFABFE1458EC868049C31070FD8A1 /* LLMProviderFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31DD8E59F84C1F51D8A74AB891F9466 /* LLMProviderFactory.swift */; };
 		0B08716A17DB6DBCB0EADAC9BF9614BE /* ToolExecution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E5398A96799E6595716F968F8859AC3 /* ToolExecution.swift */; };
@@ -481,6 +482,7 @@
 		1087A1CADF3EF5ACF39F8B8999E45AA7 /* SyncTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncTransport.swift; sourceTree = "<group>"; };
 		117628F90FD692DA8E78629996734C04 /* JSONSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONSchema.swift; sourceTree = "<group>"; };
 		11895BB97D05B33A89F0D2D096BD3F41 /* BackgroundTaskController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundTaskController.swift; sourceTree = "<group>"; };
+		12BDFDDFD763987CC33434C9 /* MCLConnectionController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MCLConnectionController.swift; sourceTree = "<group>"; };
 		12F15BAFA1409B9C2BBD66360F1DC888 /* MemoryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryManager.swift; sourceTree = "<group>"; };
 		130418F916D4087FA1A9721B517811F6 /* ProviderStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderStore.swift; sourceTree = "<group>"; };
 		131451AE5A983985E9D449BB899707BC /* MountPathBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MountPathBridge.swift; sourceTree = "<group>"; };
@@ -863,39 +865,9 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		EB8E0DFF30DCED0200545243 /* QA/Tests */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
-			explicitFileTypes = {
-			};
-			explicitFolders = (
-			);
-			path = QA/Tests;
-			sourceTree = "<group>";
-		};
-		EB9E47F230B1AE73008B453F /* Domain */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
-			explicitFileTypes = {
-			};
-			explicitFolders = (
-			);
-			path = Domain;
-			sourceTree = "<group>";
-		};
-		EB9E47F530B1B494008B453F /* Layout */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
-			explicitFileTypes = {
-			};
-			explicitFolders = (
-			);
-			path = Layout;
-			sourceTree = "<group>";
-		};
+		EB8E0DFF30DCED0200545243 /* QA/Tests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = QA/Tests; sourceTree = "<group>"; };
+		EB9E47F230B1AE73008B453F /* Domain */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Domain; sourceTree = "<group>"; };
+		EB9E47F530B1B494008B453F /* Layout */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Layout; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1290,6 +1262,7 @@
 				70AF2E8CE1E4E3A1C0322423 /* MCLDSHSnapshot.swift */,
 				C39598A98192C92C79C111B4 /* MCLClientTransport.swift */,
 				F93271DAEAED7169733D3533 /* MCLSnapshotSync.swift */,
+				12BDFDDFD763987CC33434C9 /* MCLConnectionController.swift */,
 			);
 			path = MCL;
 			sourceTree = "<group>";
@@ -2277,6 +2250,7 @@
 				D8C6F530F34DF42A2ABB4C9E /* MCLDSHSnapshot.swift in Sources */,
 				0BCDAFB3E5CA49183846E9B7 /* MCLClientTransport.swift in Sources */,
 				D7C43E15F635970A21978A19 /* MCLSnapshotSync.swift in Sources */,
+				0895933E6B7FC724BAB31B1C /* MCLConnectionController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

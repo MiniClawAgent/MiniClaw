@@ -4,6 +4,8 @@ import SwiftUI
 /// 唯一开启入口；所有 MCL 控制/设置都在这里。v1 默认关闭，关闭时界面保持原样。
 struct MCLPlanView: View {
     @AppStorage(MCLFeature.enabledKey) private var enabled = MCLFeature.defaultEnabled
+    @ObservedObject private var connection = MCLConnectionController.shared
+    @State private var invitationText = ""
 
     var body: some View {
         List {
@@ -14,17 +16,97 @@ struct MCLPlanView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section {
-                Text(String(localized: "mcl_dev_pairing_pending"))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } header: {
-                Text(String(localized: "mcl_status_title"))
+            if enabled {
+                Section {
+                    TextField(String(localized: "mcl_pairing_invite_placeholder"),
+                              text: $invitationText, axis: .vertical)
+                        .lineLimit(2...6)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .privacySensitive()
+
+                    Button {
+                        Task {
+                            let paired = await connection.pair(invitationText: invitationText)
+                            if paired { invitationText = "" }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if connection.phase == .pairing { ProgressView() }
+                            Text(String(localized: "mcl_pairing_connect"))
+                        }
+                    }
+                    .disabled(invitationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || connection.isBusy)
+
+                    connectionStatus
+
+                    if connection.hasActiveRecord {
+                        HStack(spacing: 16) {
+                            Button {
+                                Task { await connection.refresh() }
+                            } label: {
+                                Label(String(localized: "mcl_pairing_refresh"),
+                                      systemImage: "arrow.clockwise")
+                            }
+                            .disabled(connection.isBusy)
+
+                            Button(role: .destructive) {
+                                connection.disconnect()
+                            } label: {
+                                Label(String(localized: "mcl_pairing_disconnect"),
+                                      systemImage: "wifi.slash")
+                            }
+                            .disabled(connection.isBusy)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                } header: {
+                    Text(String(localized: "mcl_pairing_section"))
+                } footer: {
+                    Text(String(localized: "mcl_pairing_hint"))
+                }
             }
         }
         .scrollContentBackground(.hidden)
         .background(ThemeBackground(slot: .settings))
         .navigationTitle(String(localized: "mcl_plan_title"))
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            connection.restoreCachedComputers()
+        }
+    }
+
+    @ViewBuilder
+    private var connectionStatus: some View {
+        HStack(spacing: 8) {
+            if connection.isBusy { ProgressView() }
+            Text(statusText)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        if let detail = connection.statusDetail {
+            Text(detail)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var statusText: String {
+        switch connection.phase {
+        case .idle:
+            return String(localized: "mcl_pairing_status_idle")
+        case .pairing:
+            return String(localized: "mcl_pairing_status_pairing")
+        case .refreshing:
+            return String(localized: "mcl_pairing_status_refreshing")
+        case .connected:
+            return String(localized: "mcl_pairing_status_connected")
+        case .offline:
+            return String(localized: "mcl_pairing_status_offline")
+        case .failed:
+            return String(localized: "mcl_pairing_status_failed")
+        }
     }
 }
