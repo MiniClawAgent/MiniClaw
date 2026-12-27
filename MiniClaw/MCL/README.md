@@ -27,6 +27,7 @@
 - `MCLConnectionController.swift`：M2/M3 UI 控制器（粘贴邀请 → 配对 → Keychain → WSS 认证 → 快照同步；定时心跳/刷新、断线重连、断开/离线缓存恢复），只在开发者选项 MCL 页使用。
 - `MCLDiscovery.swift`：M2 客户端 mDNS 发现（`NWBrowser` 浏览 `_mcl._tcp`，解析 TXT 中的 Host 名/端点/指纹/配对窗口到期时间；只读提示，仍需粘贴邀请 JSON 完成配对）。
 - `MCLQRScanner.swift`：M2 扫码入口（`AVCaptureSession` 识别 `mcl://pair?...` 二维码，扫到后填入/发起配对；真机相机未验收）。
+- `MCLDeviceManagementView.swift`：远程首页右上菜单 →「设备管理」：手机端已配对设备列表与忽略配对确认。
 - `MCL/README.md`：本文件（移除清单/维护入口）。
 
 ## 现有主工程触点（可移除范围）

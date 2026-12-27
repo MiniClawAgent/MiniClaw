@@ -47,6 +47,7 @@ struct HomeView: View {
 
     @State private var searchText: String = ""
     @State private var showBrowserSheet: Bool = false
+    @State private var showMCLDeviceManagement: Bool = false
     /// 顶部标题区点击入口：智能体名 → 灵魂设置；模型名 → 模型管理（与会话页完全一致）。
     @State private var showSoulSettings: Bool = false
     @State private var showModelManagement: Bool = false
@@ -375,6 +376,9 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showBrowserSheet) {
             BrowserView()
+        }
+        .sheet(isPresented: $showMCLDeviceManagement) {
+            MCLDeviceManagementView()
         }
         .task {
             // 会话持久层已由 App 启动时加载(SessionManager.load 仅在 MiniClawApp.init 执行一次)。
@@ -1030,6 +1034,14 @@ struct HomeView: View {
                             }
                         }
                     }
+                }
+            }
+            Section {
+                Button {
+                    showMCLDeviceManagement = true
+                } label: {
+                    Label(String(localized: "mcl_remote_device_management"),
+                          systemImage: "desktopcomputer")
                 }
             }
         } label: {

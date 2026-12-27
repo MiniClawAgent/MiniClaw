@@ -508,6 +508,43 @@ final class MCLRuntimeStateTests: XCTestCase {
         XCTAssertTrue(state.workspaces.isEmpty)
         XCTAssertFalse(state.removeComputer("missing"))
     }
+
+    func testHasActiveRemoteTaskFromRunningOrApprovalSessions() {
+        let state = MCLRuntimeState.shared
+        state.reset()
+        let idle = MCLSnapshot(
+            hostID: "h", hostName: "Mac", modelName: "M",
+            workspaces: [MCLWorkspaceGroup(id: "w", name: "W", sessions: [
+                MCLSessionSummary(id: "s1", title: "空闲", relativeTime: "1小时",
+                                  isRunning: false, needsApproval: false),
+            ])],
+            ungroupedSessions: []
+        )
+        state.apply(snapshot: idle, isOnline: true)
+        XCTAssertFalse(state.hasActiveRemoteTask)
+
+        let running = MCLSnapshot(
+            hostID: "h", hostName: "Mac", modelName: "M",
+            workspaces: [MCLWorkspaceGroup(id: "w", name: "W", sessions: [
+                MCLSessionSummary(id: "s2", title: "运行中", relativeTime: "1分钟",
+                                  isRunning: true, needsApproval: false),
+            ])],
+            ungroupedSessions: []
+        )
+        state.apply(snapshot: running, isOnline: true)
+        XCTAssertTrue(state.hasActiveRemoteTask)
+
+        let approval = MCLSnapshot(
+            hostID: "h", hostName: "Mac", modelName: "M",
+            workspaces: [],
+            ungroupedSessions: [
+                MCLSessionSummary(id: "s3", title: "待审批", relativeTime: "1分钟",
+                                  isRunning: false, needsApproval: true),
+            ]
+        )
+        state.apply(snapshot: approval, isOnline: true)
+        XCTAssertTrue(state.hasActiveRemoteTask)
+    }
 }
 
 final class MCLPairRecordStoreTests: XCTestCase {
@@ -598,6 +635,23 @@ final class MCLConnectionPolicyTests: XCTestCase {
         XCTAssertFalse(MCLConnectionPhase.reconnecting.isBusy)
         XCTAssertFalse(MCLConnectionPhase.offline.isBusy)
         XCTAssertFalse(MCLConnectionPhase.failed.isBusy)
+    }
+
+    func testRemoteConnectionDotStates() {
+        XCTAssertEqual(MCLRemoteConnectionDot.state(
+            phase: .idle, hasError: false, hasActiveTask: false), .disconnected)
+        XCTAssertEqual(MCLRemoteConnectionDot.state(
+            phase: .offline, hasError: false, hasActiveTask: false), .disconnected)
+        XCTAssertEqual(MCLRemoteConnectionDot.state(
+            phase: .reconnecting, hasError: false, hasActiveTask: false), .disconnected)
+        XCTAssertEqual(MCLRemoteConnectionDot.state(
+            phase: .connected, hasError: false, hasActiveTask: false), .idle)
+        XCTAssertEqual(MCLRemoteConnectionDot.state(
+            phase: .connected, hasError: false, hasActiveTask: true), .busy)
+        XCTAssertEqual(MCLRemoteConnectionDot.state(
+            phase: .failed, hasError: false, hasActiveTask: false), .error)
+        XCTAssertEqual(MCLRemoteConnectionDot.state(
+            phase: .connected, hasError: true, hasActiveTask: true), .error)
     }
 }
 

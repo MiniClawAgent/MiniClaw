@@ -86,12 +86,41 @@ struct MCLHomeDock: View {
 struct MCLRemoteHeaderPills: View {
     let deviceName: String
     let modelName: String
+    @ObservedObject private var connection = MCLConnectionController.shared
+    @ObservedObject private var state = MCLRuntimeState.shared
+
+    private var dot: MCLRemoteConnectionDot {
+        MCLRemoteConnectionDot.state(
+            phase: connection.phase,
+            hasError: connection.statusDetail != nil,
+            hasActiveTask: state.hasActiveRemoteTask
+        )
+    }
+
+    private var dotColor: Color {
+        switch dot {
+        case .disconnected: return .gray
+        case .idle: return .green
+        case .busy: return .yellow
+        case .error: return .red
+        }
+    }
+
+    private var dotAccessibility: String {
+        switch dot {
+        case .disconnected: return String(localized: "mcl_remote_connection_disconnected")
+        case .idle: return String(localized: "mcl_remote_connection_idle")
+        case .busy: return String(localized: "mcl_remote_connection_busy")
+        case .error: return String(localized: "mcl_remote_connection_error")
+        }
+    }
 
     var body: some View {
         VStack(spacing: 2) {
             pill(deviceName,
                  font: .system(size: 13, weight: .semibold),
-                 horizontalPadding: 10, verticalPadding: 4)
+                 horizontalPadding: 10, verticalPadding: 4,
+                 statusColor: dotColor, statusAccessibility: dotAccessibility)
             pill(modelName,
                  font: .system(size: 10, weight: .medium),
                  horizontalPadding: 8, verticalPadding: 2.5)
@@ -100,17 +129,27 @@ struct MCLRemoteHeaderPills: View {
     }
 
     private func pill(_ title: String, font: Font,
-                      horizontalPadding: CGFloat, verticalPadding: CGFloat) -> some View {
+                      horizontalPadding: CGFloat, verticalPadding: CGFloat,
+                      statusColor: Color? = nil, statusAccessibility: String? = nil) -> some View {
         ChatGlass.apply(
-            Text(title)
-                .font(font)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+            HStack(spacing: 6) {
+                if let statusColor {
+                    Circle()
+                        .fill(statusColor)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+                    .font(font)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, verticalPadding),
             cornerRadius: 14
         )
-        .accessibilityLabel(title)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(statusAccessibility.map { "\(title) · \($0)" } ?? title)
     }
 }
 

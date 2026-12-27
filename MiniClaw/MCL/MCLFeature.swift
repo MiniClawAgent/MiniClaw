@@ -37,6 +37,20 @@ struct MCLWorkspaceGroup: Identifiable, Equatable, Sendable, Codable {
     let sessions: [MCLSessionSummary]
 }
 
+/// [MCL] 远程顶栏连接/工作状态小圆点语义（gray=未连接，green=连接空闲，yellow=执行任务，red=错误）。
+enum MCLRemoteConnectionDot: Equatable {
+    case disconnected
+    case idle
+    case busy
+    case error
+
+    static func state(phase: MCLConnectionPhase, hasError: Bool, hasActiveTask: Bool) -> MCLRemoteConnectionDot {
+        if hasError || phase == .failed { return .error }
+        guard phase == .connected else { return .disconnected }
+        return hasActiveTask ? .busy : .idle
+    }
+}
+
 /// [MCL] M3 远程页搜索的纯数据结果（只按会话标题过滤，不改原快照/缓存）。
 struct MCLRemoteSearchResults: Equatable {
     let workspaces: [MCLWorkspaceGroup]
@@ -72,6 +86,13 @@ final class MCLRuntimeState: ObservableObject {
 
     var headerModelName: String? {
         selectedComputer?.modelName
+    }
+
+    /// [MCL] 当前电脑快照里是否有正在执行或等待审批的远程任务（顶栏黄点依据）。
+    var hasActiveRemoteTask: Bool {
+        let running: (MCLSessionSummary) -> Bool = { $0.isRunning || $0.needsApproval }
+        return workspaces.contains { $0.sessions.contains(where: running) }
+            || ungroupedSessions.contains(where: running)
     }
 
     /// [MCL] M3：把独立缓存快照装入远程首页（离线时 `isOnline=false`，仍可展示缓存）。
