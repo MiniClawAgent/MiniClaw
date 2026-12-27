@@ -83,6 +83,12 @@ final class MCLRuntimeState: ObservableObject {
         ungroupedSessions = snapshot.ungroupedSessions
     }
 
+    /// [MCL] M3：把一次成功同步的快照写入独立缓存并更新远程首页状态。
+    func apply(snapshot: MCLSnapshot, cacheStore: MCLCacheStore, isOnline: Bool = true) throws {
+        try cacheStore.save(snapshot)
+        apply(snapshot: snapshot, isOnline: isOnline)
+    }
+
     /// [MCL] 清空运行时数据（不删缓存文件；移除/退出登录时另行清理）。
     func reset() {
         computers = []

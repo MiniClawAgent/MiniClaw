@@ -11,6 +11,8 @@ enum MCLClientTransportError: Error, Equatable {
     case unexpectedHandshake(String)
     case invalidEnvelope
     case notConnected
+    case serverError(MCLProtocolErrorPayload)
+    case invalidSnapshotResponse
 }
 
 struct MCLPairingCompleteResponse: Codable, Equatable, Sendable {
@@ -78,7 +80,9 @@ final class MCLTLSPinDelegate: NSObject, URLSessionTaskDelegate, @unchecked Send
 /// M2 LAN client transport (pairing HTTP + paired WSS link).
 /// It is intentionally isolated from HomeView/SessionManager. Storage of the
 /// returned PairRecord and UI wiring remain the caller's responsibility.
-final class MCLClientTransport {
+/// Used from one logical task chain at a time; marking it Sendable lets the
+/// `@MainActor` snapshot sync await its network calls without blocking the UI.
+final class MCLClientTransport: @unchecked Sendable {
     private var session: URLSession?
     private var pinDelegate: MCLTLSPinDelegate?
     private var webSocketTask: URLSessionWebSocketTask?
@@ -197,6 +201,30 @@ final class MCLClientTransport {
             }
             if message.type == "res", message.id == id { return message }
         }
+    }
+
+    /// Ask the authenticated Host for its current read-only DSH snapshot and
+    /// map it through MCLDSHSnapshotDTO into the App's transport-independent
+    /// MCLSnapshot (workspaces / ungrouped / running / pendingApproval).
+    func fetchSnapshot(hostID: String, modelName: String,
+                       now: Date = Date()) async throws -> MCLSnapshot {
+        let response = try await request(method: "sessions.list")
+        return try Self.snapshot(from: response, hostID: hostID, modelName: modelName, now: now)
+    }
+
+    static func snapshot(from response: MCLEnvelope, hostID: String, modelName: String,
+                         now: Date = Date()) throws -> MCLSnapshot {
+        guard response.ok == true else {
+            throw MCLClientTransportError.serverError(
+                response.error ?? MCLProtocolErrorPayload(code: "snapshot-failed", message: "sessions.list failed")
+            )
+        }
+        guard let result = response.result else {
+            throw MCLClientTransportError.invalidSnapshotResponse
+        }
+        let data = try JSONEncoder().encode(result)
+        let dto = try JSONDecoder().decode(MCLDSHSnapshotDTO.self, from: data)
+        return try dto.makeSnapshot(hostID: hostID, modelName: modelName, now: now)
     }
 
     static func challengeMAC(nonce: String, pairKey: Data) -> String {

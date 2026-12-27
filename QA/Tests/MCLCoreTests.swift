@@ -565,4 +565,62 @@ final class MCLClientTransportTests: XCTestCase {
             XCTAssertEqual(error as? MCLClientTransportError, .missingTLSFingerprint)
         }
     }
+
+    func testSnapshotResponseMapsToSnapshot() throws {
+        let json = #"{"schemaVersion":1,"generatedAt":"2026-12-27T18:00:00.000Z","localName":"Remote Mac","protocolVersion":"v1","workspaces":[],"ungroupedSessions":[]}"#
+        let result = try JSONDecoder().decode(MCLJSONValue.self, from: Data(json.utf8))
+        let response = MCLEnvelope.response(id: "r", result: result)
+        let snapshot = try MCLClientTransport.snapshot(
+            from: response, hostID: "host-1", modelName: "DeepSeek-V4", now: now
+        )
+        XCTAssertEqual(snapshot.hostName, "Remote Mac")
+        XCTAssertEqual(snapshot.modelName, "DeepSeek-V4")
+        XCTAssertTrue(snapshot.workspaces.isEmpty)
+    }
+
+    func testSnapshotResponseFailureThrowsServerError() {
+        let response = MCLEnvelope.failure(
+            id: "r", error: MCLProtocolErrorPayload(code: "denied", message: "no")
+        )
+        XCTAssertThrowsError(try MCLClientTransport.snapshot(
+            from: response, hostID: "h", modelName: "m", now: now
+        )) { error in
+            XCTAssertEqual(error as? MCLClientTransportError,
+                           .serverError(MCLProtocolErrorPayload(code: "denied", message: "no")))
+        }
+    }
+}
+
+@MainActor
+final class MCLSnapshotCacheApplyTests: XCTestCase {
+    func testCacheApplyAndRestoreCachedOffline() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MCLSnapshotCacheApplyTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cache = MCLCacheStore(directory: dir)
+        let state = MCLRuntimeState.shared
+        state.reset()
+        defer { state.reset() }
+        let session = MCLSessionSummary(id: "s1", title: "任务", relativeTime: "2小时",
+                                        isRunning: false, needsApproval: true)
+        let snapshot = MCLSnapshot(
+            hostID: "host-1", hostName: "Remote Mac", modelName: "DeepSeek-V4",
+            syncedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            workspaces: [MCLWorkspaceGroup(id: "w1", name: "项目", sessions: [session])],
+            ungroupedSessions: []
+        )
+        try state.apply(snapshot: snapshot, cacheStore: cache, isOnline: true)
+        XCTAssertEqual(state.headerDeviceName, "Remote Mac")
+        XCTAssertEqual(state.headerModelName, "DeepSeek-V4")
+        XCTAssertEqual(cache.load(hostID: "host-1"), snapshot)
+        XCTAssertEqual(state.selectedComputer?.isOnline, true)
+
+        state.reset()
+        let sync = MCLSnapshotSync(transport: MCLClientTransport(), cacheStore: cache)
+        XCTAssertTrue(sync.restoreCached(hostID: "host-1"))
+        XCTAssertEqual(state.headerDeviceName, "Remote Mac")
+        XCTAssertEqual(state.workspaces, snapshot.workspaces)
+        XCTAssertEqual(state.selectedComputer?.isOnline, false)
+        XCTAssertFalse(sync.restoreCached(hostID: "other-host"))
+    }
 }
