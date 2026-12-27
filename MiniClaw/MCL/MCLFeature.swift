@@ -37,6 +37,14 @@ struct MCLWorkspaceGroup: Identifiable, Equatable, Sendable, Codable {
     let sessions: [MCLSessionSummary]
 }
 
+/// [MCL] M3 远程页搜索的纯数据结果（只按会话标题过滤，不改原快照/缓存）。
+struct MCLRemoteSearchResults: Equatable {
+    let workspaces: [MCLWorkspaceGroup]
+    let ungroupedSessions: [MCLSessionSummary]
+
+    var isEmpty: Bool { workspaces.isEmpty && ungroupedSessions.isEmpty }
+}
+
 /// [MCL] 远程首页的运行时数据（v1 先做空态；M2/M3 接入同步后填充）。
 /// 与本地 ChatSession 完全隔离；不写 SessionManager。
 @MainActor
@@ -47,6 +55,8 @@ final class MCLRuntimeState: ObservableObject {
     @Published var selectedComputerID: String?
     @Published var workspaces: [MCLWorkspaceGroup] = []
     @Published var ungroupedSessions: [MCLSessionSummary] = []
+    /// 已装入 runtime 的各电脑最近一份快照；切换电脑时恢复对应列表与在线态。
+    private var snapshotsByHost: [String: MCLSnapshot] = [:]
 
     var selectedComputer: MCLComputerSummary? {
         guard let selectedComputerID else { return computers.first }
@@ -79,8 +89,8 @@ final class MCLRuntimeState: ObservableObject {
             computers.append(computer)
         }
         selectedComputerID = snapshot.hostID
-        workspaces = snapshot.workspaces
-        ungroupedSessions = snapshot.ungroupedSessions
+        snapshotsByHost[snapshot.hostID] = snapshot
+        showSnapshot(for: snapshot.hostID)
     }
 
     /// [MCL] M3：把一次成功同步的快照写入独立缓存并更新远程首页状态。
@@ -89,11 +99,46 @@ final class MCLRuntimeState: ObservableObject {
         apply(snapshot: snapshot, isOnline: isOnline)
     }
 
+    /// [MCL] M3：多电脑切换。只切换 runtime 中已装入的快照；未知 id 保持原选择。
+    @discardableResult
+    func selectComputer(_ id: String) -> Bool {
+        guard computers.contains(where: { $0.id == id }) else { return false }
+        selectedComputerID = id
+        showSnapshot(for: id)
+        return true
+    }
+
+    /// [MCL] M3：在当前电脑快照内按标题过滤；空查询返回全部。工作区被过滤空则省略。
+    func searchRemote(_ query: String) -> MCLRemoteSearchResults {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return MCLRemoteSearchResults(workspaces: workspaces, ungroupedSessions: ungroupedSessions)
+        }
+        let matches: (MCLSessionSummary) -> Bool = { $0.title.localizedCaseInsensitiveContains(trimmed) }
+        let groups = workspaces.compactMap { workspace -> MCLWorkspaceGroup? in
+            let sessions = workspace.sessions.filter(matches)
+            guard !sessions.isEmpty else { return nil }
+            return MCLWorkspaceGroup(id: workspace.id, name: workspace.name, sessions: sessions)
+        }
+        return MCLRemoteSearchResults(workspaces: groups, ungroupedSessions: ungroupedSessions.filter(matches))
+    }
+
+    private func showSnapshot(for hostID: String) {
+        guard let snapshot = snapshotsByHost[hostID] else {
+            workspaces = []
+            ungroupedSessions = []
+            return
+        }
+        workspaces = snapshot.workspaces
+        ungroupedSessions = snapshot.ungroupedSessions
+    }
+
     /// [MCL] 清空运行时数据（不删缓存文件；移除/退出登录时另行清理）。
     func reset() {
         computers = []
         selectedComputerID = nil
         workspaces = []
         ungroupedSessions = []
+        snapshotsByHost = [:]
     }
 }

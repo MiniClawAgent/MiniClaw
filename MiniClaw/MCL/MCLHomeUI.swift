@@ -113,7 +113,7 @@ struct MCLRemoteHeaderPills: View {
     }
 }
 
-/// [MCL] 远程首页：仅工作区会话列表（M1 空态壳；工作区数据在 M2/M3 接入）。
+/// [MCL] 远程首页：工作区会话列表 = 当前电脑最近一次快照（在线或离线缓存）。
 struct MCLRemoteHomeView: View {
     @ObservedObject private var state = MCLRuntimeState.shared
 
@@ -131,8 +131,16 @@ struct MCLRemoteHomeView: View {
     private var workspaceList: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Text(String(localized: "mcl_remote_workspaces_title"))
-                    .font(.headline)
+                HStack(spacing: 8) {
+                    Text(String(localized: "mcl_remote_workspaces_title"))
+                        .font(.headline)
+                    Spacer(minLength: 8)
+                    if state.selectedComputer?.isOnline == false {
+                        Label(String(localized: "mcl_remote_offline_cache"), systemImage: "wifi.slash")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                     .padding(.top, 8)
                     .padding(.bottom, 6)
 
@@ -144,10 +152,10 @@ struct MCLRemoteHomeView: View {
                         .padding(.top, 48)
                 } else {
                     ForEach(state.workspaces) { workspace in
-                        workspaceGroup(workspace)
+                        MCLRemoteWorkspaceSection(workspace: workspace)
                     }
                     if !state.ungroupedSessions.isEmpty {
-                        workspaceGroup(MCLWorkspaceGroup(
+                        MCLRemoteWorkspaceSection(workspace: MCLWorkspaceGroup(
                             id: "mcl-ungrouped",
                             name: String(localized: "mcl_remote_ungrouped"),
                             sessions: state.ungroupedSessions
@@ -159,47 +167,6 @@ struct MCLRemoteHomeView: View {
             .padding(.bottom, 120)
         }
         .scrollDismissesKeyboard(.interactively)
-    }
-
-    private func workspaceGroup(_ workspace: MCLWorkspaceGroup) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "folder")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Text(workspace.name)
-                    .font(.system(size: 16, weight: .semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.top, 18)
-            .padding(.bottom, 6)
-
-            ForEach(workspace.sessions) { session in
-                sessionRow(session)
-                    .padding(.leading, 28)
-            }
-        }
-    }
-
-    private func sessionRow(_ session: MCLSessionSummary) -> some View {
-        HStack(spacing: 8) {
-            if session.isRunning || session.needsApproval {
-                Circle()
-                    .fill(session.needsApproval ? Color.orange : Color.green)
-                    .frame(width: 6, height: 6)
-            }
-            Text(session.title)
-                .font(.system(size: 15))
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text(session.relativeTime)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-        }
-        .frame(minHeight: 42)
-        .accessibilityElement(children: .combine)
     }
 
     private var unconnectedView: some View {
@@ -219,5 +186,122 @@ struct MCLRemoteHomeView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// [MCL] 远程页内联搜索：只在当前电脑快照的会话标题中过滤，不跳二级页。
+struct MCLRemoteSearchResultsView: View {
+    @ObservedObject private var state = MCLRuntimeState.shared
+    let query: String
+
+    private var results: MCLRemoteSearchResults { state.searchRemote(query) }
+
+    var body: some View {
+        Group {
+            if state.selectedComputer == nil {
+                VStack(spacing: 12) {
+                    Spacer()
+                    Image(systemName: "desktopcomputer")
+                        .font(.system(size: 40))
+                        .foregroundStyle(.secondary)
+                    Text(String(localized: "mcl_remote_unconnected_title")).font(.headline)
+                    Text(String(localized: "mcl_remote_unconnected_desc"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if results.isEmpty {
+                VStack(spacing: 12) {
+                    Spacer()
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 34))
+                        .foregroundStyle(.secondary)
+                    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty {
+                        Text(String(localized: "mcl_remote_empty_sessions"))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(String(format: String(localized: "no_results_for"), trimmed))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(results.workspaces) { workspace in
+                            MCLRemoteWorkspaceSection(workspace: workspace)
+                        }
+                        if !results.ungroupedSessions.isEmpty {
+                            MCLRemoteWorkspaceSection(workspace: MCLWorkspaceGroup(
+                                id: "mcl-ungrouped",
+                                name: String(localized: "mcl_remote_ungrouped"),
+                                sessions: results.ungroupedSessions
+                            ))
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 120)
+                }
+                .scrollDismissesKeyboard(.interactively)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct MCLRemoteWorkspaceSection: View {
+    let workspace: MCLWorkspaceGroup
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "folder")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(workspace.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 18)
+            .padding(.bottom, 6)
+
+            ForEach(workspace.sessions) { session in
+                MCLRemoteSessionRow(session: session)
+                    .padding(.leading, 28)
+            }
+        }
+    }
+}
+
+private struct MCLRemoteSessionRow: View {
+    let session: MCLSessionSummary
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if session.isRunning || session.needsApproval {
+                Circle()
+                    .fill(session.needsApproval ? Color.orange : Color.green)
+                    .frame(width: 6, height: 6)
+            }
+            Text(session.title)
+                .font(.system(size: 15))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(session.relativeTime)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .frame(minHeight: 42)
+        .accessibilityElement(children: .combine)
     }
 }

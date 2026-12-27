@@ -368,6 +368,81 @@ final class MCLRuntimeStateTests: XCTestCase {
         XCTAssertEqual(state.selectedComputer?.modelName, "B")
         XCTAssertEqual(state.selectedComputer?.isOnline, true)
     }
+
+    func testSelectComputerRestoresEachSnapshotAndOnlineState() {
+        let state = MCLRuntimeState.shared
+        state.reset()
+        let a = MCLSnapshot(
+            hostID: "host-a", hostName: "A Mac", modelName: "M-A",
+            workspaces: [MCLWorkspaceGroup(id: "wa", name: "WA", sessions: [
+                MCLSessionSummary(id: "sa", title: "A任务", relativeTime: "1小时",
+                                  isRunning: false, needsApproval: false),
+            ])],
+            ungroupedSessions: []
+        )
+        let b = MCLSnapshot(
+            hostID: "host-b", hostName: "B Mac", modelName: "M-B",
+            workspaces: [MCLWorkspaceGroup(id: "wb", name: "WB", sessions: [])],
+            ungroupedSessions: [
+                MCLSessionSummary(id: "ub", title: "B任务", relativeTime: "2小时",
+                                  isRunning: true, needsApproval: false),
+            ]
+        )
+        state.apply(snapshot: a, isOnline: true)
+        state.apply(snapshot: b, isOnline: false)
+        XCTAssertEqual(state.computers.count, 2)
+        XCTAssertEqual(state.selectedComputerID, "host-b")
+        XCTAssertEqual(state.ungroupedSessions.map(\.id), ["ub"])
+
+        XCTAssertTrue(state.selectComputer("host-a"))
+        XCTAssertEqual(state.selectedComputerID, "host-a")
+        XCTAssertEqual(state.workspaces.map(\.id), ["wa"])
+        XCTAssertTrue(state.ungroupedSessions.isEmpty)
+        XCTAssertEqual(state.selectedComputer?.isOnline, true)
+
+        XCTAssertTrue(state.selectComputer("host-b"))
+        XCTAssertEqual(state.selectedComputer?.isOnline, false)
+        XCTAssertEqual(state.ungroupedSessions.map(\.id), ["ub"])
+        XCTAssertFalse(state.selectComputer("missing"))
+        XCTAssertEqual(state.selectedComputerID, "host-b")
+    }
+
+    func testSearchRemoteFiltersTitlesAcrossGroupsAndUngrouped() {
+        let state = MCLRuntimeState.shared
+        state.reset()
+        let snapshot = MCLSnapshot(
+            hostID: "host", hostName: "Mac", modelName: "M",
+            workspaces: [
+                MCLWorkspaceGroup(id: "w1", name: "项目", sessions: [
+                    MCLSessionSummary(id: "s1", title: "Alpha 修复", relativeTime: "1小时",
+                                      isRunning: false, needsApproval: false),
+                    MCLSessionSummary(id: "s2", title: "Beta 清理", relativeTime: "2小时",
+                                      isRunning: false, needsApproval: false),
+                ]),
+                MCLWorkspaceGroup(id: "w2", name: "其他", sessions: [
+                    MCLSessionSummary(id: "s4", title: "Gamma", relativeTime: "3小时",
+                                      isRunning: false, needsApproval: false),
+                ]),
+            ],
+            ungroupedSessions: [
+                MCLSessionSummary(id: "s3", title: "ALPHA note", relativeTime: "4小时",
+                                  isRunning: false, needsApproval: true),
+            ]
+        )
+        state.apply(snapshot: snapshot, isOnline: true)
+
+        let all = state.searchRemote("   ")
+        XCTAssertEqual(all.workspaces.count, 2)
+        XCTAssertEqual(all.ungroupedSessions.count, 1)
+
+        let alpha = state.searchRemote("alpha")
+        XCTAssertEqual(alpha.workspaces.map(\.id), ["w1"])
+        XCTAssertEqual(alpha.workspaces.first?.sessions.map(\.id), ["s1"])
+        XCTAssertEqual(alpha.ungroupedSessions.map(\.id), ["s3"])
+
+        XCTAssertTrue(state.searchRemote("zzz").isEmpty)
+        XCTAssertEqual(state.workspaces.count, 2)
+    }
 }
 
 final class MCLPairRecordStoreTests: XCTestCase {

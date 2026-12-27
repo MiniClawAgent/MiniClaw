@@ -1021,7 +1021,7 @@ struct HomeView: View {
                 } else {
                     ForEach(mclState.computers) { computer in
                         Button {
-                            mclState.selectedComputerID = computer.id
+                            mclState.selectComputer(computer.id)
                         } label: {
                             if computer.id == mclState.selectedComputer?.id {
                                 Label(computer.name, systemImage: "checkmark")
@@ -1095,26 +1095,7 @@ struct HomeView: View {
     }
 
     private var mclRemoteSearchInline: some View {
-        VStack(spacing: 12) {
-            Spacer()
-            Image(systemName: "desktopcomputer")
-                .font(.system(size: 40))
-                .foregroundStyle(.secondary)
-            if mclState.selectedComputer == nil {
-                Text(String(localized: "mcl_remote_unconnected_title")).font(.headline)
-                Text(String(localized: "mcl_remote_unconnected_desc"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-            } else {
-                Text(String(localized: "mcl_remote_search_pending"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        MCLRemoteSearchResultsView(query: mclSearchQuery)
     }
 
     private var mclSearchBottomBar: some View {
