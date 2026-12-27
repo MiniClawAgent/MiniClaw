@@ -34,6 +34,8 @@ final class MCLConnectionController: ObservableObject {
     private let backoffPolicy: MCLBackoffPolicy
     private let refreshEveryHeartbeats: Int
     private var autoTask: Task<Void, Never>?
+    private var eventTracker = MCLSequenceTracker()
+    private var eventRefreshPending = false
 
     init(cacheStore: MCLCacheStore = MCLCacheStore(),
          recordStore: MCLPairRecordStore = MCLPairRecordStore(),
@@ -87,6 +89,7 @@ final class MCLConnectionController: ObservableObject {
         )
         let nextTransport = MCLClientTransport()
         transport = nextTransport
+        configureEvents(for: nextTransport)
         do {
             let record = try await nextTransport.completePairing(
                 invitation: invitation, client: client, now: now
@@ -100,6 +103,7 @@ final class MCLConnectionController: ObservableObject {
             try await MCLSnapshotSync(
                 transport: nextTransport, cacheStore: cacheStore, runtime: runtime
             ).refresh(hostID: record.hostID, modelName: modelName, now: now)
+            resetEventTracking()
             phase = .connected
             startAutoLoop()
             return true
@@ -180,6 +184,7 @@ final class MCLConnectionController: ObservableObject {
     }
 
     private func closeTransport() {
+        transport?.onEvent = nil
         transport?.close()
         transport = nil
     }
@@ -236,13 +241,25 @@ final class MCLConnectionController: ObservableObject {
                 if alive {
                     missedPongs = 0
                     attempt = 0
-                    beatsSinceRefresh += 1
-                    if beatsSinceRefresh >= refreshEveryHeartbeats {
-                        beatsSinceRefresh = 0
+                    var eventSyncOK = true
+                    if eventRefreshPending {
+                        eventRefreshPending = false
                         let synced = await backgroundSync(current, record: record)
                         guard !Task.isCancelled else { return }
+                        eventSyncOK = synced
                         if !synced, phase == .connected, transport === current {
                             enterReconnecting(hostID: record.hostID)
+                        }
+                    }
+                    if eventSyncOK {
+                        beatsSinceRefresh += 1
+                        if beatsSinceRefresh >= refreshEveryHeartbeats {
+                            beatsSinceRefresh = 0
+                            let synced = await backgroundSync(current, record: record)
+                            guard !Task.isCancelled else { return }
+                            if !synced, phase == .connected, transport === current {
+                                enterReconnecting(hostID: record.hostID)
+                            }
                         }
                     }
                 } else {
@@ -286,6 +303,39 @@ final class MCLConnectionController: ObservableObject {
         }
     }
 
+    private func configureEvents(for transport: MCLClientTransport) {
+        transport.onEvent = { [weak self] envelope in
+            guard envelope.v == MCLProtocol.version,
+                  envelope.type == "event",
+                  envelope.event == "sessions.changed" else { return }
+            Task { @MainActor [weak self] in
+                self?.handleEvent(envelope)
+            }
+        }
+    }
+
+    private func handleEvent(_ envelope: MCLEnvelope) {
+        guard phase == .connected || phase == .reconnecting else { return }
+        guard let seq = envelope.seq else {
+            eventRefreshPending = true
+            return
+        }
+        switch eventTracker.consume(seq) {
+        case .accepted:
+            eventRefreshPending = true
+        case .gap:
+            eventTracker.reset(to: seq)
+            eventRefreshPending = true
+        case .duplicate:
+            break
+        }
+    }
+
+    private func resetEventTracking() {
+        eventTracker.reset()
+        eventRefreshPending = false
+    }
+
     private func backgroundSync(_ transport: MCLClientTransport,
                                 record: MCLPairRecord) async -> Bool {
         do {
@@ -323,6 +373,7 @@ final class MCLConnectionController: ObservableObject {
         closeTransport()
         let nextTransport = MCLClientTransport()
         transport = nextTransport
+        configureEvents(for: nextTransport)
         try await nextTransport.openLink(
             endpoint: endpoint,
             tlsFingerprint: record.transportHints.tlsFingerprint,
@@ -332,6 +383,7 @@ final class MCLConnectionController: ObservableObject {
         try await MCLSnapshotSync(
             transport: nextTransport, cacheStore: cacheStore, runtime: runtime
         ).refresh(hostID: record.hostID, modelName: modelName, now: now)
+        resetEventTracking()
     }
 
     private static func message(for error: Error) -> String {

@@ -89,6 +89,8 @@ final class MCLClientTransport: @unchecked Sendable {
     private var webSocketTask: URLSessionWebSocketTask?
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
+    /// Interleaved Host events encountered while awaiting a request response.
+    var onEvent: (@Sendable (MCLEnvelope) -> Void)?
 
     deinit { close() }
 
@@ -210,6 +212,10 @@ final class MCLClientTransport: @unchecked Sendable {
             let raw = try await receiveText()
             guard let message = try? decoder.decode(MCLEnvelope.self, from: Data(raw.utf8)) else {
                 throw MCLClientTransportError.invalidEnvelope
+            }
+            if message.type == "event" {
+                onEvent?(message)
+                continue
             }
             if message.type == "res", message.id == id { return message }
         }
