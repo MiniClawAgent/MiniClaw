@@ -421,3 +421,32 @@ final class MCLPairRecordStoreTests: XCTestCase {
         XCTAssertEqual(loaded.map(\.hostID), ["h2", "h1"])
     }
 }
+
+final class MCLConnectionPolicyTests: XCTestCase {
+    func testBackoffGrowsAndCaps() {
+        let policy = MCLBackoffPolicy(initialDelay: 0.5, multiplier: 2, maximumDelay: 30, jitterFraction: 0.2)
+        XCTAssertEqual(policy.delay(forAttempt: 0), 0)
+        XCTAssertEqual(policy.delay(forAttempt: 1), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(policy.delay(forAttempt: 2), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(policy.delay(forAttempt: 3), 2.0, accuracy: 0.0001)
+        XCTAssertEqual(policy.delay(forAttempt: 7), 30.0, accuracy: 0.0001)
+        XCTAssertEqual(policy.delay(forAttempt: 100), 30.0, accuracy: 0.0001)
+    }
+
+    func testBackoffJitterStaysInBand() {
+        let policy = MCLBackoffPolicy(initialDelay: 1, multiplier: 2, maximumDelay: 30, jitterFraction: 0.2)
+        XCTAssertEqual(policy.delay(forAttempt: 1, randomUnit: 0), 0.8, accuracy: 0.0001)
+        XCTAssertEqual(policy.delay(forAttempt: 1, randomUnit: 1), 1.2, accuracy: 0.0001)
+        XCTAssertEqual(policy.delay(forAttempt: 1, randomUnit: -5), 0.8, accuracy: 0.0001)
+        XCTAssertEqual(policy.delay(forAttempt: 1, randomUnit: 5), 1.2, accuracy: 0.0001)
+    }
+
+    func testHeartbeatMissesMarkOffline() {
+        let policy = MCLHeartbeatPolicy(interval: 15, missedPongLimit: 2)
+        XCTAssertFalse(policy.isOffline(afterMissedPongs: 0))
+        XCTAssertFalse(policy.isOffline(afterMissedPongs: 1))
+        XCTAssertTrue(policy.isOffline(afterMissedPongs: 2))
+        XCTAssertEqual(MCLConnectionState.reconnecting(attempt: 3), .reconnecting(attempt: 3))
+        XCTAssertNotEqual(MCLConnectionState.connected, .offline)
+    }
+}
