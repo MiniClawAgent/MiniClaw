@@ -37,6 +37,9 @@ struct HomeView: View {
     @State private var mclHomeTab: MCLHomeTab = .local
     @ObservedObject private var mclState = MCLRuntimeState.shared
     @State private var mclNotice: String?
+    /// [MCL] 底部官方样式搜索：从下方展开，输入框在底部，搜索按钮变为关闭按钮。
+    @State private var mclSearchActive = false
+    @State private var mclSearchQuery = ""
 #if targetEnvironment(simulator) && DEBUG
     /// 模拟器 UI 实证专用：自动造会话只跑一次（验证后删除）。
     @State private var didSeedDebugSessions: Bool = false
@@ -55,6 +58,7 @@ struct HomeView: View {
     /// Alpine/iSH 运行时是否已启动：控制「终端」菜单项是否可点击（未启动则灰色禁用）。
     @State private var alpineReady: Bool = false
     @FocusState private var searchFocused: Bool
+    @FocusState private var mclSearchFocused: Bool
 
     // 多选 / 长按操作相关状态
     @State private var isSelectionMode: Bool = false
@@ -80,6 +84,21 @@ struct HomeView: View {
             session.title.localizedCaseInsensitiveContains(searchText) ||
             session.messages.contains { $0.content.localizedCaseInsensitiveContains(searchText) }
         }
+    }
+
+    /// [MCL] 搜索面板结果：空查询显示当前本地会话，非空按标题/正文过滤。
+    private var mclSearchResultSessions: [ChatSession] {
+        let query = mclSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base: [ChatSession]
+        if query.isEmpty {
+            base = sessions
+        } else {
+            base = sessions.filter { session in
+                session.title.localizedCaseInsensitiveContains(query) ||
+                session.messages.contains { $0.content.localizedCaseInsensitiveContains(query) }
+            }
+        }
+        return base.sorted { $0.updatedAt > $1.updatedAt }
     }
 
     private var isMCLRemote: Bool { mclEnabled && mclHomeTab == .remote }
@@ -274,6 +293,15 @@ struct HomeView: View {
         .onChange(of: isSearching) { searching in
             // 进入搜索：自动聚焦内联输入框；退出：失焦
             searchFocused = searching
+        }
+        .onChange(of: mclSearchActive) { active in
+            if !active {
+                mclSearchFocused = false
+                mclSearchQuery = ""
+            }
+        }
+        .fullScreenCover(isPresented: $mclSearchActive) {
+            mclSearchSheet
         }
         .fullScreenCover(isPresented: $showTerminal) {
             #if ISH_ENABLED
@@ -507,10 +535,10 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func sessionRow(_ session: ChatSession) -> some View {
+    private func sessionRow(_ session: ChatSession, searchHighlight: String? = nil) -> some View {
         let base = SessionRowView(
             session: session,
-            highlight: isSearching ? searchText : "",
+            highlight: searchHighlight ?? (isSearching ? searchText : ""),
             selectionMode: isSelectionMode,
             isSelected: selectedSessionIDs.contains(session.id),
             isIncomplete: incompleteSessionIDs.contains(session.id),
@@ -1012,13 +1040,134 @@ struct HomeView: View {
     }
 
     private func handleMCLSearch() {
-        if isMCLRemote {
-            mclNotice = mclState.selectedComputer == nil
-                ? String(localized: "mcl_remote_connect_first")
-                : String(localized: "mcl_remote_search_pending")
-        } else {
-            isSearching = true
+        mclSearchQuery = ""
+        mclSearchActive = true
+    }
+
+    // MARK: - [MCL] 底部展开搜索面板（官方式）
+
+    private var mclSearchSheet: some View {
+        ZStack {
+            ThemeBackground(slot: .home).ignoresSafeArea()
+            VStack(spacing: 0) {
+                mclSearchBody
+                mclSearchInputBar
+            }
         }
+        .task {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled else { return }
+            mclSearchFocused = true
+        }
+    }
+
+    @ViewBuilder
+    private var mclSearchBody: some View {
+        if isMCLRemote {
+            VStack(spacing: 12) {
+                Spacer()
+                Image(systemName: "desktopcomputer")
+                    .font(.system(size: 40))
+                    .foregroundStyle(.secondary)
+                if mclState.selectedComputer == nil {
+                    Text(String(localized: "mcl_remote_unconnected_title")).font(.headline)
+                    Text(String(localized: "mcl_remote_unconnected_desc"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                } else {
+                    Text(String(localized: "mcl_remote_search_pending"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if mclSearchResultSessions.isEmpty {
+            VStack(spacing: 12) {
+                Spacer()
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 34))
+                    .foregroundStyle(.secondary)
+                let trimmed = mclSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    Text(String(localized: "search_sessions"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(String(format: String(localized: "no_results_for"), trimmed))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            List {
+                ForEach(mclSearchResultSessions) { session in
+                    sessionRow(session, searchHighlight: mclSearchQuery)
+                        .sessionCardListRow()
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    private var mclSearchInputBar: some View {
+        HStack(spacing: 10) {
+            ChatGlass.apply(
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                    TextField(String(localized: "search_sessions"), text: $mclSearchQuery)
+                        .textFieldStyle(.plain)
+                        .submitLabel(.search)
+                        .focused($mclSearchFocused)
+                        .autocorrectionDisabled()
+                    if !mclSearchQuery.isEmpty {
+                        Button {
+                            mclSearchQuery = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 17))
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityLabel(String(localized: "clear"))
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
+                .contentShape(Capsule()),
+                cornerRadius: 24
+            )
+
+            Button(action: closeMCLSearch) {
+                ChatGlass.apply(
+                    Image(systemName: "xmark")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Circle()),
+                    cornerRadius: 24
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "close"))
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+    }
+
+    private func closeMCLSearch() {
+        mclSearchFocused = false
+        mclSearchActive = false
+        mclSearchQuery = ""
     }
 
     private func selectMCLHomeTab(_ tab: MCLHomeTab) {
