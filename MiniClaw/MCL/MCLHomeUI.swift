@@ -2,7 +2,8 @@ import SwiftUI
 
 /// [MCL] 开发者选项总开关打开后的首页底部 Dock：
 /// 四个按钮 = 创建会话｜本机、远程｜搜索。整体复用 `ChatGlass` 单一玻璃源。
-/// 唐唐 2026-12-27 要求：四个按钮放在一整行玻璃条内，并下移到接近系统底栏高度。
+/// 唐唐 2026-12-27 要求：按 1-2-1 摆放（左创建、中本机/远程、右搜索，不要连在一起），
+/// 整体下移到接近系统底栏高度。
 struct MCLHomeDock: View {
     let activeTab: MCLHomeTab
     let onNewSession: () -> Void
@@ -12,37 +13,46 @@ struct MCLHomeDock: View {
     var body: some View {
         VStack {
             Spacer()
-            ChatGlass.apply(
-                HStack(spacing: 0) {
-                    sideButton(systemImage: "plus",
-                               label: String(localized: "mcl_new_session_button"),
-                               action: onNewSession)
-                    tabButton(.local, title: String(localized: "mcl_home_tab_local"))
-                    tabButton(.remote, title: String(localized: "mcl_home_tab_remote"))
-                    sideButton(systemImage: "magnifyingglass",
-                               label: String(localized: "mcl_search_button"),
-                               action: onSearch)
-                }
-                .padding(.horizontal, 6)
-                .frame(height: 56),
-                cornerRadius: 28
-            )
-            .padding(.horizontal, 16)
+            HStack(spacing: 10) {
+                sideButton(systemImage: "plus",
+                           label: String(localized: "mcl_new_session_button"),
+                           action: onNewSession)
+                modeSwitch
+                sideButton(systemImage: "magnifyingglass",
+                           label: String(localized: "mcl_search_button"),
+                           action: onSearch)
+            }
+            .padding(.horizontal, 20)
             .padding(.bottom, 8)
         }
     }
 
     private func sideButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .contentShape(Rectangle())
+            ChatGlass.apply(
+                Image(systemName: systemImage)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 56, height: 56)
+                    .contentShape(Circle()),
+                cornerRadius: 28
+            )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityAddTraits(.isButton)
+    }
+
+    private var modeSwitch: some View {
+        ChatGlass.apply(
+            HStack(spacing: 0) {
+                tabButton(.local, title: String(localized: "mcl_home_tab_local"))
+                tabButton(.remote, title: String(localized: "mcl_home_tab_remote"))
+            }
+            .padding(4),
+            cornerRadius: 28
+        )
+        .frame(height: 56)
     }
 
     private func tabButton(_ tab: MCLHomeTab, title: String) -> some View {
@@ -53,7 +63,7 @@ struct MCLHomeDock: View {
             Text(title)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(selected ? .primary : .secondary)
-                .frame(maxWidth: .infinity, minHeight: 48)
+                .frame(width: 68, height: 48)
                 .background {
                     if selected {
                         Capsule().fill(Color.primary.opacity(0.12))
