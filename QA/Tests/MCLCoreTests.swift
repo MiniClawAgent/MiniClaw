@@ -1053,6 +1053,8 @@ final class MCLDiscoveryTests: XCTestCase {
             "protocolVersion": "v1",
             "hostName": "附近 Mac",
             "endpoint": "wss://192.168.1.9:42800/mcl/v1/link",
+            "hostModel": "MacBook Air",
+            "harnessName": "DeepSeek Harness",
             "hostPublicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
             "tlsFingerprint": String(repeating: "a", count: 64),
             "pairingNonce": "pair-nonce",
@@ -1074,6 +1076,9 @@ final class MCLDiscoveryTests: XCTestCase {
         XCTAssertEqual(host.pairingNonce, "pair-nonce")
         XCTAssertEqual(host.expiresAt, now.addingTimeInterval(60))
         XCTAssertEqual(host.tlsFingerprint, String(repeating: "a", count: 64))
+        XCTAssertEqual(host.hostModel, "MacBook Air")
+        XCTAssertEqual(host.harnessName, "DeepSeek Harness")
+        XCTAssertEqual(host.iconSymbol, "macbook")
         XCTAssertTrue(host.canOneClickPair)
         let invitation = try XCTUnwrap(host.invitation)
         XCTAssertEqual(invitation.hostID, host.hostID)
@@ -1136,5 +1141,41 @@ final class MCLDiscoveryTests: XCTestCase {
         )
         let alive = MCLDiscovery.activeHosts(from: [active, expired], now: now)
         XCTAssertEqual(alive.map(\.hostID), ["active"])
+    }
+
+    func testDeviceIconMappingUsesHardwareThenFallsBackToPC() {
+        XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: "MacBook Air", hostName: "x"), "macbook")
+        XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: "MacBook Pro", hostName: "x"), "macbook.gen2")
+        XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: nil, hostName: "MacBook-Air-1221.local"), "macbook")
+        XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: nil, hostName: "Macmini9,1"), "macmini")
+        XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: "Mac mini", hostName: "x"), "macmini")
+        XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: "Mac Studio", hostName: "x"), "macstudio")
+        XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: "Mac Pro", hostName: "x"), "macpro.gen3")
+        XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: "iMac", hostName: "x"), "desktopcomputer")
+        XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: "Mac", hostName: "x"), "desktopcomputer")
+        XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: "Windows PC", hostName: "x"), "pc")
+        XCTAssertEqual(MCLDiscoveredHost.deviceIconSymbol(model: nil, hostName: "unknown-host"), "pc")
+    }
+
+    func testPairingDismissalSuppressesHostForTenMinutesAndPersists() {
+        let suite = "MCLDismissalTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = MCLPairingDismissalStore(defaults: defaults)
+        XCTAssertFalse(store.isDismissed(hostID: "host", now: now))
+        XCTAssertNil(store.nextExpiry(now: now))
+
+        store.dismiss(hostID: "host", now: now)
+        XCTAssertTrue(store.isDismissed(hostID: "host", now: now.addingTimeInterval(599)))
+        XCTAssertEqual(store.nextExpiry(now: now), now.addingTimeInterval(600))
+        XCTAssertFalse(store.isDismissed(hostID: "host", now: now.addingTimeInterval(600)))
+        XCTAssertNil(store.nextExpiry(now: now.addingTimeInterval(600)))
+
+        store.dismiss(hostID: "a", now: now)
+        store.dismiss(hostID: "b", now: now.addingTimeInterval(10))
+        let reloaded = MCLPairingDismissalStore(defaults: defaults)
+        XCTAssertTrue(reloaded.isDismissed(hostID: "a", now: now.addingTimeInterval(100)))
+        XCTAssertTrue(reloaded.isDismissed(hostID: "b", now: now.addingTimeInterval(100)))
+        XCTAssertEqual(reloaded.nextExpiry(now: now.addingTimeInterval(100)), now.addingTimeInterval(600))
     }
 }

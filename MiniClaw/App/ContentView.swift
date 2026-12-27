@@ -19,6 +19,11 @@ struct ContentView: View {
                     }
                 }
         }
+        // [MCL] 全局配对卡片：独立透明覆盖窗口，覆盖首页/设置等任意页面；授权弹窗优先。
+        .background(
+            MCLPairingOverlayWindowAnchor()
+                .allowsHitTesting(false)
+        )
         .onChange(of: appState.selectedSession) { newValue in
             if let session = newValue {
                 // [S152] 若在会话页内直接切换到另一会话，先为旧会话走离开编排。

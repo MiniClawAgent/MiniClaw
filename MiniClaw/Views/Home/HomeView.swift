@@ -36,11 +36,7 @@ struct HomeView: View {
     @AppStorage(MCLFeature.enabledKey) private var mclEnabled = MCLFeature.defaultEnabled
     @State private var mclHomeTab: MCLHomeTab = .local
     @ObservedObject private var mclState = MCLRuntimeState.shared
-    @ObservedObject private var mclConnection = MCLConnectionController.shared
-    @ObservedObject private var mclDiscovery = MCLDiscovery.shared
     @State private var mclNotice: String?
-    @State private var mclAutoPairHost: MCLDiscoveredHost?
-    @State private var mclDismissedPairingNonces: Set<String> = []
     /// [MCL] 底部官方样式搜索：从下方展开，输入框在底部，搜索按钮变为关闭按钮。
     @State private var mclSearchActive = false
     @State private var mclSearchQuery = ""
@@ -244,10 +240,7 @@ struct HomeView: View {
                 isSearching = false
                 mclNotice = nil
                 mclSearchActive = false
-            } else {
-                mclConnection.refreshPairedDevices()
             }
-            syncMCLAutoDiscovery()
         }
         .alert(Text(String(localized: "mcl_plan_title")),
                isPresented: Binding(get: { mclNotice != nil },
@@ -386,24 +379,6 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showMCLDeviceManagement) {
             MCLDeviceManagementView()
-        }
-        .task {
-            if mclEnabled { mclConnection.refreshPairedDevices() }
-            syncMCLAutoDiscovery()
-        }
-        .onChange(of: mclConnection.pairedDevices) { _ in
-            syncMCLAutoDiscovery()
-        }
-        .onChange(of: mclDiscovery.hosts) { _ in
-            considerMCLAutoPair()
-        }
-        .sheet(item: $mclAutoPairHost) { host in
-            MCLEasyPairSheet(host: host, onCancel: {
-                mclDismissedPairingNonces.insert(host.pairingNonce)
-                mclAutoPairHost = nil
-            }, onConnected: {
-                mclAutoPairHost = nil
-            })
         }
         .task {
             // 会话持久层已由 App 启动时加载(SessionManager.load 仅在 MiniClawApp.init 执行一次)。
@@ -1083,32 +1058,6 @@ struct HomeView: View {
         } else {
             createNewSession()
         }
-    }
-
-    /// [MCL] 总开关开启且本机没有已配对设备时，自动浏览附近处于配对窗口的电脑；
-    /// 已配对/关闭总开关时释放自动发现租约（不影响开发者页的手动浏览租约）。
-    private func syncMCLAutoDiscovery() {
-        let automatic = mclEnabled && mclConnection.pairedDevices.isEmpty
-        mclDiscovery.setAutoDiscovery(automatic)
-        if !automatic { mclAutoPairHost = nil }
-        considerMCLAutoPair()
-    }
-
-    private func considerMCLAutoPair() {
-        guard mclEnabled, mclConnection.pairedDevices.isEmpty else {
-            mclAutoPairHost = nil
-            return
-        }
-        if let current = mclAutoPairHost {
-            if mclDiscovery.hosts.contains(where: { $0.pairingNonce == current.pairingNonce }) {
-                return
-            }
-            mclAutoPairHost = nil
-        }
-        guard let candidate = mclDiscovery.hosts.first(where: {
-            $0.canOneClickPair && !mclDismissedPairingNonces.contains($0.pairingNonce)
-        }) else { return }
-        mclAutoPairHost = candidate
     }
 
     private func handleMCLSearch() {

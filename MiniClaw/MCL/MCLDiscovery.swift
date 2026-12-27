@@ -15,10 +15,13 @@ struct MCLDiscoveredHost: Identifiable, Equatable, Sendable {
     let version: Int
     let hostPublicKey: String?
     let secret: String?
+    let hostModel: String?
+    let harnessName: String?
 
     init(hostID: String, hostName: String, endpoint: String, tlsFingerprint: String?,
          protocolVersion: String, pairingNonce: String, expiresAt: Date,
-         version: Int = 1, hostPublicKey: String? = nil, secret: String? = nil) {
+         version: Int = 1, hostPublicKey: String? = nil, secret: String? = nil,
+         hostModel: String? = nil, harnessName: String? = nil) {
         self.hostID = hostID
         self.hostName = hostName
         self.endpoint = endpoint
@@ -29,6 +32,8 @@ struct MCLDiscoveredHost: Identifiable, Equatable, Sendable {
         self.version = version
         self.hostPublicKey = hostPublicKey
         self.secret = secret
+        self.hostModel = hostModel
+        self.harnessName = harnessName
     }
 
     var canOneClickPair: Bool {
@@ -45,6 +50,84 @@ struct MCLDiscoveredHost: Identifiable, Equatable, Sendable {
             hostPublicKey: hostPublicKey, endpoint: endpoint, secret: secret,
             expiresAt: expiresAt, tlsFingerprint: tlsFingerprint, version: version
         )
+    }
+
+    /// Apple SF Symbol for the Mac hardware, derived from the broadcast model/name.
+    var iconSymbol: String {
+        Self.deviceIconSymbol(model: hostModel, hostName: hostName)
+    }
+
+    nonisolated static func deviceIconSymbol(model: String?, hostName: String) -> String {
+        let source = [model, hostName]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+            .lowercased()
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "-", with: "")
+            .replacingOccurrences(of: "_", with: "")
+        if source.contains("macbookair") { return "macbook" }
+        if source.contains("macbookpro") { return "macbook.gen2" }
+        if source.contains("macbook") { return "macbook.gen1" }
+        if source.contains("imac") { return "desktopcomputer" }
+        if source.contains("macmini") { return "macmini" }
+        if source.contains("macstudio") { return "macstudio" }
+        if source.contains("macpro") { return "macpro.gen3" }
+        if source.contains("mac") { return "desktopcomputer" }
+        return "pc"
+    }
+}
+
+/// [MCL] 手机端关闭/下拉忽略配对请求的 10 分钟抑制记录（按 Host 持久化）。
+struct MCLPairingDismissalStore {
+    static let defaultsKey = "mcl.easyPair.dismissedUntil"
+    static let duration: TimeInterval = 10 * 60
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    func isDismissed(hostID: String, now: Date = Date()) -> Bool {
+        dismissedUntil(hostID: hostID, now: now) != nil
+    }
+
+    func dismissedUntil(hostID: String, now: Date = Date()) -> Date? {
+        let map = activeMap(now: now)
+        guard let until = map[hostID], until > now.timeIntervalSince1970 else { return nil }
+        return Date(timeIntervalSince1970: until)
+    }
+
+    func dismiss(hostID: String, now: Date = Date(), duration: TimeInterval = Self.duration) {
+        var map = activeMap(now: now)
+        map[hostID] = now.addingTimeInterval(duration).timeIntervalSince1970
+        defaults.set(map, forKey: Self.defaultsKey)
+    }
+
+    func nextExpiry(now: Date = Date()) -> Date? {
+        let map = activeMap(now: now)
+        guard let next = map.values.min() else { return nil }
+        return Date(timeIntervalSince1970: next)
+    }
+
+    private func activeMap(now: Date) -> [String: TimeInterval] {
+        guard let raw = defaults.dictionary(forKey: Self.defaultsKey) else { return [:] }
+        let threshold = now.timeIntervalSince1970
+        var result: [String: TimeInterval] = [:]
+        for (hostID, value) in raw {
+            let until: TimeInterval?
+            if let number = value as? NSNumber {
+                until = number.doubleValue
+            } else {
+                until = value as? TimeInterval
+            }
+            if let until, until > threshold { result[hostID] = until }
+        }
+        if result.count != raw.count {
+            defaults.set(result, forKey: Self.defaultsKey)
+        }
+        return result
     }
 }
 
@@ -202,7 +285,9 @@ final class MCLDiscovery: ObservableObject {
             expiresAt: expiresAt,
             version: invitationVersion,
             hostPublicKey: value("hostPublicKey"),
-            secret: value("secret")
+            secret: value("secret"),
+            hostModel: value("hostModel"),
+            harnessName: value("harnessName")
         )
     }
 

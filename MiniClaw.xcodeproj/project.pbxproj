@@ -234,6 +234,7 @@
 		A5E0EC4CE7FD9A802B4F18372A30DB2C /* AgentEngineTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ABF3B9B6F9579E6F7FF2F98FC6C6855 /* AgentEngineTypes.swift */; };
 		A62A5BB6212AC33B4D2EA70DFFFA2C8C /* MiniClawApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2602773AB5A5F4ABBCEB2DEA5DE4D8D1 /* MiniClawApp.swift */; };
 		A67F87586C9A3864888FA89E5A1D6956 /* SQLiteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09142C93CD35FCE44BDE9D03710B2A99 /* SQLiteStore.swift */; };
+		A7C82B6F8D7FBA15D38B1EF4 /* MCLGlobalPairingOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60987A399BBB7D1F24B49FF2 /* MCLGlobalPairingOverlay.swift */; };
 		A8AEC1C97F189DEC768F3C39EC43C627 /* ScenePhaseMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 330221C4BDE012084F833D3E54445800 /* ScenePhaseMonitor.swift */; };
 		AB5B839AF6E711BAB0F53E2F4C794423 /* TaskPipController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 855C12373D4AF12A82BA697795F94FE5 /* TaskPipController.swift */; };
 		ACC1D353C5AEBD3551374668361C4D1B /* LinuxShellRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 446FDEFFEE82F2F70BCDD2FC659415F3 /* LinuxShellRuntime.swift */; };
@@ -605,6 +606,7 @@
 		5F7818C2B69F5946411184D19286A410 /* AnthropicOAuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnthropicOAuthManager.swift; sourceTree = "<group>"; };
 		5FF567BC53DFA24886146E9463531B53 /* xml.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = xml.c; sourceTree = "<group>"; };
 		6029D723E634E468D128AC8EA192F333 /* EnvVarsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnvVarsSettingsView.swift; sourceTree = "<group>"; };
+		60987A399BBB7D1F24B49FF2 /* MCLGlobalPairingOverlay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MCLGlobalPairingOverlay.swift; sourceTree = "<group>"; };
 		6126C727330C11B38EFF23AD361D93B2 /* MTMathAtomFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MTMathAtomFactory.swift; sourceTree = "<group>"; };
 		61752417A4675A607393B59C5391C685 /* GeminiProviderAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeminiProviderAdapter.swift; sourceTree = "<group>"; };
 		626FB442193034ED801055DAEED6306C /* AppleDeviceTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleDeviceTools.swift; sourceTree = "<group>"; };
@@ -1305,6 +1307,7 @@
 				9CAFDAD998A6E65B9ABEF2CB /* MCLQRScanner.swift */,
 				D26A2436E4C5BF872B30C009 /* MCLDeviceManagementView.swift */,
 				5AB18392EC55D500372F1E77 /* MCLEasyPairSheet.swift */,
+				60987A399BBB7D1F24B49FF2 /* MCLGlobalPairingOverlay.swift */,
 			);
 			path = MCL;
 			sourceTree = "<group>";
@@ -2297,6 +2300,7 @@
 				06C9D136DC7F80639E45BB8B /* MCLQRScanner.swift in Sources */,
 				3A3AD1EE1878C1C00BC2E3A1 /* MCLDeviceManagementView.swift in Sources */,
 				52D7BA484EECB9DB7B7D8A36 /* MCLEasyPairSheet.swift in Sources */,
+				A7C82B6F8D7FBA15D38B1EF4 /* MCLGlobalPairingOverlay.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
