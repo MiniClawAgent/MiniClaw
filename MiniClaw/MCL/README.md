@@ -36,6 +36,7 @@
 - `MCLRemoteSession.swift` 的远程消息语义依赖 Host 新 DTO：真实用户消息只来自 `source.kind == "user"` 的 append 事件；harness 注入（runtime-context/agent-instructions/skill-catalog/time-context 等）映射为 `context:<label>` 过程工具；工具/思考按 turn 过程组合并，避免每 step 重复气泡。
 - `MCLRemoteInteractions.swift`：M5 远程工具审批与 `ask_user` DTO、根视图全局审批/提问浮层。审批只提供「允许一次/拒绝」；提问支持选项（含多选）和自定义回答。连接控制器每 0.9s 轮询 Host 待处理交互；Host 在手机不在线/15 秒未响应时回落电脑端。
 - `MCLRemoteHeaderPills`：远程首页顶部第一行显示状态圆点（任一当前电脑会话运行/待审批，或存在待处理审批/提问时显示忙碌色）+ harness/agent 名（如 DeepSeek）；第二行显示设备名（如 MacBook Air）。`MCLConnectionController` 收到 `sessions.changed` 后立即合并刷新快照（约 150ms 防抖），不再等 15 秒心跳。
+- 配对端点自愈：`MCLConnectionController` 在有已配对记录时浏览 Host 常驻的 `_mcl._tcp` discovery-only presence（TXT `discoveryOnly=1`，无 secret），只接受 `hostID` 与已存 TLS 指纹都匹配的记录；地址变化时用 `MCLPairRecord.updatingLanEndpoint` 仅更新 Keychain 中的 LAN endpoint 并立即重连。新配对优先存 Host 的稳定 `*.local` 地址。
 - `MCL/README.md`：本文件（移除清单/维护入口）。
 
 ## 现有主工程触点（可移除范围）
