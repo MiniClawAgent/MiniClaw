@@ -111,7 +111,7 @@ final class MCLRemoteSessionDTOTests: XCTestCase {
           "agentName": "DeepSeek", "deviceName": "MacBook Air",
           "workspaces": [{
             "workspaceId": "ws-1", "name": "MiniClawDevelopment", "sessions": [],
-            "hiddenCount": 18, "hiddenReasons": {"archived": 14, "forked": 4}
+            "hiddenCount": 15, "hiddenReasons": {"archived": 15}
           }],
           "ungroupedSessions": []
         }
@@ -120,9 +120,9 @@ final class MCLRemoteSessionDTOTests: XCTestCase {
         let snapshot = try dto.makeSnapshot(hostID: "host-1", modelName: "—")
         XCTAssertEqual(snapshot.agentName, "DeepSeek")
         XCTAssertEqual(snapshot.deviceName, "MacBook Air")
-        XCTAssertEqual(snapshot.workspaces[0].hiddenCount, 18)
-        XCTAssertEqual(snapshot.workspaces[0].hiddenReasons?["archived"], 14)
-        XCTAssertEqual(snapshot.workspaces[0].hiddenReasons?["forked"], 4)
+        XCTAssertEqual(snapshot.workspaces[0].hiddenCount, 15)
+        XCTAssertEqual(snapshot.workspaces[0].hiddenReasons?["archived"], 15)
+        XCTAssertNil(snapshot.workspaces[0].hiddenReasons?["forked"])
     }
 }
 

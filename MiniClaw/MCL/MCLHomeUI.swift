@@ -173,47 +173,14 @@ struct MCLRemoteHomeView: View {
     }
 
     private var workspaceList: some View {
-        Group {
-            if state.workspaces.isEmpty && state.ungroupedSessions.isEmpty {
-                Text(String(localized: "mcl_remote_empty_sessions"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 16)
-            } else {
-                VStack(spacing: 0) {
-                    if let detail = connection.statusDetail, !detail.isEmpty {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                            Text(String(format: String(localized: "mcl_remote_sync_error_format"), detail))
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 6)
-                    }
-                    if state.selectedComputer?.isOnline == false {
-                        HStack {
-                            Spacer()
-                            Label(String(localized: "mcl_remote_offline_cache"), systemImage: "wifi.slash")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-                    }
-                    MCLRemoteSessionList(
-                        hostID: state.selectedComputer?.id ?? "",
-                        workspaces: state.workspaces,
-                        ungroupedSessions: state.ungroupedSessions,
-                        bottomSpacerHeight: 96
-                    )
-                }
-            }
-        }
+        MCLRemoteSessionList(
+            hostID: state.selectedComputer?.id ?? "",
+            workspaces: state.workspaces,
+            ungroupedSessions: state.ungroupedSessions,
+            bottomSpacerHeight: 96,
+            syncErrorDetail: connection.statusDetail,
+            isOffline: state.selectedComputer?.isOnline == false
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -302,33 +269,48 @@ private struct MCLRemoteSessionList: View {
     let workspaces: [MCLWorkspaceGroup]
     let ungroupedSessions: [MCLSessionSummary]
     let bottomSpacerHeight: CGFloat
+    var syncErrorDetail: String? = nil
+    var isOffline: Bool = false
     @State private var openedSession: MCLSessionSummary?
+
+    private var hasSyncError: Bool {
+        guard let syncErrorDetail else { return false }
+        return !syncErrorDetail.isEmpty
+    }
 
     var body: some View {
         List {
+            if let detail = syncErrorDetail, hasSyncError {
+                Section {
+                    MCLRemoteDiagnosticRow(
+                        symbol: "exclamationmark.triangle.fill",
+                        symbolColor: .white,
+                        symbolBackground: .red,
+                        title: String(localized: "mcl_remote_sync_failed_title"),
+                        subtitle: detail
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .mclRemoteSessionCardListRow()
+                }
+            } else if isOffline {
+                Section {
+                    MCLRemoteDiagnosticRow(
+                        symbol: "wifi.slash",
+                        symbolColor: .secondary,
+                        symbolBackground: Color.gray.opacity(0.2),
+                        title: String(localized: "mcl_remote_offline_title"),
+                        subtitle: String(localized: "mcl_remote_offline_detail")
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .mclRemoteSessionCardListRow()
+                }
+            }
             ForEach(workspaces) { workspace in
                 Section {
                     if workspace.sessions.isEmpty {
-                        Text(workspaceEmptyMessage(workspace))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
+                        workspaceEmptyRow(workspace)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(.regularMaterial)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
-                            )
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .listRowInsets(EdgeInsets())
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
+                            .mclRemoteSessionCardListRow()
                     } else {
                         ForEach(workspace.sessions) { session in
                             Button {
@@ -363,6 +345,20 @@ private struct MCLRemoteSessionList: View {
                     MCLRemoteSectionHeader(title: String(localized: "mcl_remote_ungrouped"))
                 }
             }
+            if workspaces.isEmpty && ungroupedSessions.isEmpty
+                && !hasSyncError && !isOffline {
+                Section {
+                    MCLRemoteDiagnosticRow(
+                        symbol: "tray",
+                        symbolColor: .secondary,
+                        symbolBackground: Color.gray.opacity(0.2),
+                        title: String(localized: "mcl_remote_empty_sessions"),
+                        subtitle: String(localized: "mcl_remote_empty_sessions_subtitle")
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .mclRemoteSessionCardListRow()
+                }
+            }
             if bottomSpacerHeight > 0 {
                 Section {
                     Color.clear
@@ -394,12 +390,31 @@ private struct MCLRemoteSessionList: View {
         }
     }
 
-    private func workspaceEmptyMessage(_ workspace: MCLWorkspaceGroup) -> String {
+    private func workspaceEmptyRow(_ workspace: MCLWorkspaceGroup) -> some View {
         let reasons = workspace.hiddenReasons ?? [:]
         let total = workspace.hiddenCount ?? reasons.values.reduce(0, +)
-        guard total > 0 else {
-            return String(localized: "mcl_remote_workspace_empty")
+        let title: String
+        let subtitle: String
+        if total > 0 {
+            title = String(
+                format: String(localized: "mcl_remote_workspace_hidden_title_format"),
+                total
+            )
+            subtitle = hiddenReasonsDetail(reasons)
+        } else {
+            title = String(localized: "mcl_remote_workspace_empty")
+            subtitle = String(localized: "mcl_remote_workspace_empty_subtitle")
         }
+        return MCLRemoteDiagnosticRow(
+            symbol: total > 0 ? "line.3.horizontal.decrease.circle.fill" : "folder",
+            symbolColor: .secondary,
+            symbolBackground: Color.gray.opacity(0.2),
+            title: title,
+            subtitle: subtitle
+        )
+    }
+
+    private func hiddenReasonsDetail(_ reasons: [String: Int]) -> String {
         let order = [
             "archived", "forked", "subagent", "side", "rewind",
             "parented", "blank", "forkMetadataUnavailable", "notListed", "otherOrigin",
@@ -408,8 +423,7 @@ private struct MCLRemoteSessionList: View {
             guard let count = reasons[key], count > 0 else { return nil }
             return "\(reasonLabel(key)) \(count)"
         }
-        let detail = parts.isEmpty ? reasonLabel("otherOrigin") : parts.joined(separator: ", ")
-        return String(format: String(localized: "mcl_remote_workspace_hidden_format"), total, detail)
+        return parts.isEmpty ? reasonLabel("otherOrigin") : parts.joined(separator: ", ")
     }
 
     private func reasonLabel(_ key: String) -> String {
@@ -437,6 +451,55 @@ private struct MCLRemoteSectionHeader: View {
             .fontWeight(.semibold)
             .foregroundStyle(.secondary)
             .textCase(nil)
+    }
+}
+
+/// [MCL] Sync/offline/filter diagnostics use the exact same row geometry as a
+/// normal session: 38pt icon circle, title line, subtitle line, and the same
+/// card padding/width. Only the sync-failure row uses a red circle with the
+/// white triangle/exclamation SF Symbol.
+private struct MCLRemoteDiagnosticRow: View {
+    let symbol: String
+    let symbolColor: Color
+    let symbolBackground: Color
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle()
+                .fill(symbolBackground)
+                .frame(width: 38, height: 38)
+                .overlay {
+                    Image(systemName: symbol)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(symbolColor)
+                }
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(title)
+                        .font(.body)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+
+                HStack(spacing: 8) {
+                    Text(subtitle)
+                        .font(.system(size: UIFontMetrics.default.scaledValue(for: 14)))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .accessibilityElement(children: .combine)
     }
 }
 
