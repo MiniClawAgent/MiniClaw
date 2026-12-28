@@ -56,6 +56,22 @@ struct MCLPairRecord: Codable, Equatable, Sendable {
             throw MCLPairRecordError.invalid
         }
     }
+
+    /// [MCL] Refresh only the mutable transport endpoint; identity/PairKey stay intact.
+    func updatingLanEndpoint(_ endpoint: String, tlsFingerprint: String? = nil) -> MCLPairRecord {
+        var hints = transportHints
+        hints.lanEndpoints = [endpoint]
+        if let tlsFingerprint, !tlsFingerprint.isEmpty {
+            hints.tlsFingerprint = tlsFingerprint
+        }
+        return MCLPairRecord(
+            pairID: pairID, hostID: hostID, hostName: hostName,
+            hostPublicKey: hostPublicKey, deviceID: deviceID,
+            devicePublicKey: devicePublicKey, pairKey: pairKey,
+            scopes: scopes, transportHints: hints,
+            createdAt: createdAt, lastUsedAt: Date()
+        )
+    }
 }
 
 enum MCLPairRecordError: Error, Equatable {

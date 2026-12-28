@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import UIKit
+import Network
 
 /// [MCL] 配对/连接控制状态。只在开发者选项的 MCL 页使用；不触碰本地会话库。
 enum MCLConnectionPhase: Equatable {
@@ -59,6 +60,8 @@ final class MCLConnectionController: ObservableObject {
     private var interactionTask: Task<Void, Never>?
     private var immediateSyncTask: Task<Void, Never>?
     private var immediateSyncGeneration = 0
+    private var presenceBrowser: NWBrowser?
+    private var presenceGeneration = 0
 
     init(cacheStore: MCLCacheStore = MCLCacheStore(),
          recordStore: MCLPairRecordStore = MCLPairRecordStore(),
@@ -145,6 +148,7 @@ final class MCLConnectionController: ObservableObject {
             resetEventTracking()
             phase = .connected
             startAutoLoop()
+            startEndpointDiscovery(restart: true)
             return true
         } catch {
             fail(error)
@@ -228,6 +232,7 @@ final class MCLConnectionController: ObservableObject {
         restoreCachedComputers()
         reconnectIfOffline()
         refreshPairedDevices()
+        startEndpointDiscovery(restart: true)
     }
 
     /// [MCL] M4: read one display-safe history page for an ordinary session.
@@ -431,6 +436,7 @@ final class MCLConnectionController: ObservableObject {
         try? cacheStore.remove(hostID: id)
         runtime.removeComputer(id)
         refreshPairedDevices()
+        if activeRecord == nil { stopEndpointDiscovery() }
     }
 
     private func closeTransport() {
@@ -663,6 +669,86 @@ final class MCLConnectionController: ObservableObject {
     private func resetEventTracking() {
         eventTracker.reset()
         eventRefreshPending = false
+    }
+
+    // MARK: - [MCL] Stable endpoint refresh for already-paired phones
+
+    /// Browse the Host's discovery-only `_mcl._tcp` presence record. When the
+    /// Mac gets a new DHCP address, the phone replaces only its stored LAN
+    /// endpoint (keeping hostID + TLS fingerprint as trust anchors) and
+    /// immediately reconnects. Pairing windows are ignored here.
+    private func startEndpointDiscovery(restart: Bool = false) {
+        guard activeRecord != nil else {
+            stopEndpointDiscovery()
+            return
+        }
+        if presenceBrowser != nil && !restart { return }
+        stopEndpointDiscovery()
+        presenceGeneration &+= 1
+        let generation = presenceGeneration
+        let browser = NWBrowser(
+            for: .bonjourWithTXTRecord(type: "_mcl._tcp", domain: nil),
+            using: .tcp
+        )
+        presenceBrowser = browser
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            let advertisements = results.compactMap { MCLDiscovery.presence(from: $0) }
+            Task { @MainActor [weak self] in
+                guard let self, self.presenceGeneration == generation else { return }
+                self.handlePresenceAdvertisements(advertisements)
+            }
+        }
+        browser.stateUpdateHandler = { [weak self] state in
+            if case .failed = state {
+                Task { @MainActor [weak self] in
+                    guard let self, self.presenceGeneration == generation else { return }
+                    self.presenceBrowser?.cancel()
+                    self.presenceBrowser = nil
+                }
+            }
+        }
+        browser.start(queue: .main)
+    }
+
+    private func stopEndpointDiscovery() {
+        presenceGeneration &+= 1
+        presenceBrowser?.cancel()
+        presenceBrowser = nil
+    }
+
+    private func handlePresenceAdvertisements(_ advertisements: [MCLPresenceAdvertisement]) {
+        guard let record = activeRecord else { return }
+        guard let advertisement = advertisements.first(where: { $0.hostID == record.hostID }) else {
+            return
+        }
+        let storedFingerprint = record.transportHints.tlsFingerprint?.lowercased() ?? ""
+        let advertisedFingerprint = advertisement.tlsFingerprint.lowercased()
+        if !storedFingerprint.isEmpty, storedFingerprint != advertisedFingerprint {
+            return
+        }
+        if record.transportHints.lanEndpoints.first == advertisement.endpoint,
+           storedFingerprint == advertisedFingerprint {
+            return
+        }
+        let updated = record.updatingLanEndpoint(
+            advertisement.endpoint, tlsFingerprint: advertisement.tlsFingerprint
+        )
+        do {
+            try recordStore.save(updated)
+        } catch {
+            return
+        }
+        activeRecord = updated
+        activeHostID = updated.hostID
+        switch phase {
+        case .reconnecting:
+            // Reset the current backoff sleep with the fresh endpoint.
+            startAutoLoop()
+        case .failed:
+            reconnectIfOffline()
+        default:
+            break
+        }
     }
 
     private func backgroundSync(_ transport: MCLClientTransport,

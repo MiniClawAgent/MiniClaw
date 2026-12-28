@@ -599,6 +599,21 @@ final class MCLPairRecordStoreTests: XCTestCase {
         let loaded = try store.loadAll()
         XCTAssertEqual(loaded.map(\.hostID), ["h2", "h1"])
     }
+
+    func testUpdatingLanEndpointKeepsPairIdentityAndPairKey() throws {
+        let base = try record(hostID: "h", createdAt: 1_800_000_000)
+        let updated = base.updatingLanEndpoint(
+            "wss://MacBook-Air-1221.local:42800/mcl/v1/link",
+            tlsFingerprint: String(repeating: "b", count: 64)
+        )
+        XCTAssertEqual(updated.transportHints.lanEndpoints,
+                       ["wss://MacBook-Air-1221.local:42800/mcl/v1/link"])
+        XCTAssertEqual(updated.transportHints.tlsFingerprint, String(repeating: "b", count: 64))
+        XCTAssertEqual(updated.pairID, base.pairID)
+        XCTAssertEqual(updated.hostID, base.hostID)
+        XCTAssertEqual(updated.pairKey, base.pairKey)
+        XCTAssertEqual(updated.devicePublicKey, base.devicePublicKey)
+    }
 }
 
 final class MCLConnectionPolicyTests: XCTestCase {
@@ -1154,6 +1169,33 @@ final class MCLDiscoveryTests: XCTestCase {
         XCTAssertEqual(invitation.hostPublicKey, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
         XCTAssertEqual(invitation.tlsFingerprint, host.tlsFingerprint)
         XCTAssertEqual(invitation.pairingID, host.pairingNonce)
+    }
+
+    func testParseDiscoveryOnlyPresenceTXT() throws {
+        let fingerprint = String(repeating: "b", count: 64)
+        let presence = try XCTUnwrap(MCLDiscovery.presence(from: NWTXTRecord([
+            "discoveryOnly": "1",
+            "hostId": "host-presence",
+            "protocolVersion": "v1",
+            "endpoint": "wss://MacBook-Air-1221.local:42800/mcl/v1/link",
+            "tlsFingerprint": fingerprint,
+        ])))
+        XCTAssertEqual(presence.hostID, "host-presence")
+        XCTAssertEqual(presence.endpoint, "wss://MacBook-Air-1221.local:42800/mcl/v1/link")
+        XCTAssertEqual(presence.tlsFingerprint, fingerprint)
+        XCTAssertNil(MCLDiscovery.presence(from: NWTXTRecord([
+            "hostId": "host-presence",
+            "protocolVersion": "v1",
+            "endpoint": "wss://MacBook-Air-1221.local:42800/mcl/v1/link",
+            "tlsFingerprint": fingerprint,
+        ])))
+        XCTAssertNil(MCLDiscovery.presence(from: NWTXTRecord([
+            "discoveryOnly": "1",
+            "hostId": "host-presence",
+            "protocolVersion": "v1",
+            "endpoint": "wss://MacBook-Air-1221.local:42800/mcl/v1/link",
+            "tlsFingerprint": "short",
+        ])))
     }
 
     func testParseDiscoveryFallsBackToServiceNameWhenHostNameMissing() throws {

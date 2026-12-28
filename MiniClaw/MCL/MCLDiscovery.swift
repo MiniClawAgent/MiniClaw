@@ -103,6 +103,15 @@ struct MCLDiscoveredHost: Identifiable, Equatable, Sendable {
     }
 }
 
+/// [MCL] Stable discovery-only record advertised by an already-paired Host.
+/// No pairing secret is present; it only lets the phone refresh a changed LAN
+/// endpoint while keeping the stored hostID/TLS fingerprint as trust anchors.
+struct MCLPresenceAdvertisement: Equatable, Sendable {
+    let hostID: String
+    let endpoint: String
+    let tlsFingerprint: String
+}
+
 /// [MCL] 手机端关闭/下拉忽略配对请求的 10 分钟抑制记录（按 Host 持久化）。
 /// TEMP(2026-12-27)：全局浮层暂时停用该忽略机制，仅保留存储结构供后期恢复。
 struct MCLPairingDismissalStore {
@@ -284,6 +293,28 @@ final class MCLDiscovery: ObservableObject {
         }
         guard case let .bonjour(txt) = result.metadata else { return nil }
         return host(serviceName: serviceName, txt: txt, now: now)
+    }
+
+    /// Parse a discovery-only presence service (no pairing window/secret).
+    nonisolated static func presence(from result: NWBrowser.Result) -> MCLPresenceAdvertisement? {
+        guard case let .bonjour(txt) = result.metadata else { return nil }
+        return presence(from: txt)
+    }
+
+    nonisolated static func presence(from txt: NWTXTRecord) -> MCLPresenceAdvertisement? {
+        func value(_ key: String) -> String? {
+            guard case let .string(raw)? = txt.getEntry(for: key) else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        guard value("discoveryOnly") == "1",
+              let hostID = value("hostId"),
+              let endpoint = value("endpoint"), endpoint.hasPrefix("wss://"),
+              value("protocolVersion") == "v1",
+              let fingerprint = value("tlsFingerprint"), fingerprint.count == 64 else {
+            return nil
+        }
+        return MCLPresenceAdvertisement(hostID: hostID, endpoint: endpoint, tlsFingerprint: fingerprint)
     }
 
     /// Pure TXT parser used by tests and NWBrowser results.
