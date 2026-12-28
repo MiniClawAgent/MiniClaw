@@ -59,6 +59,7 @@
 		23D9710A07F15E3C6A0AAF6CCAF2F3A9 /* MountPathBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 131451AE5A983985E9D449BB899707BC /* MountPathBridge.swift */; };
 		266DF25645A2906A2DB1098FF8805CDF /* UserQuestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E422B561C5883DD26336709DFE2FD24B /* UserQuestions.swift */; };
 		267BBE46AE2967B1402458DE8218F907 /* ToolLoopBreaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38AECAEC35878A9E1C0F05B5E534E321 /* ToolLoopBreaker.swift */; };
+		26BA6D9D5593DF7DA08DD528 /* MCLRemoteLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22C97EF6761488FEAB823F30 /* MCLRemoteLog.swift */; };
 		29503CBCD90039D5DDA15A3FDE6E4568 /* SubagentLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01F89B75425ACE5DA25D5AD72AFDC984 /* SubagentLifecycle.swift */; };
 		2A425C48D4B4557DD5BF877374622309 /* RWLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7573B9194B9F1B7EC718E072C86D322 /* RWLock.swift */; };
 		2A8AF0A46A1A0220E8A797BE97149F38 /* ProviderSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE22A2E0DB7C9A9681A17273C7F661FF /* ProviderSettingsView.swift */; };
@@ -527,6 +528,7 @@
 		208025688B257E60634572797EF445A6 /* OpenAIOAuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIOAuthManager.swift; sourceTree = "<group>"; };
 		2199633966B57839F0F34C91D9466876 /* FileSystemManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSystemManager.swift; sourceTree = "<group>"; };
 		224FF9027BF5834326F8E650024B0DF5 /* MCPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPClient.swift; sourceTree = "<group>"; };
+		22C97EF6761488FEAB823F30 /* MCLRemoteLog.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MCLRemoteLog.swift; sourceTree = "<group>"; };
 		22F2D055460414F2BE1CD23E69F67D00 /* tagfilter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = tagfilter.h; sourceTree = "<group>"; };
 		23AB5A8C8902593080859810D0E35C0C /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		23C95B8BDCEDE7D7F4C399C232512B8E /* CloseSubagentTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloseSubagentTool.swift; sourceTree = "<group>"; };
@@ -1320,6 +1322,7 @@
 				B18371F039C9FCA0B2D89E1C /* MCLRemoteConversationView.swift */,
 				1210BC18E8356BF94D18FB16 /* MCLRemoteSessionStore.swift */,
 				C33E0AAB1093C4006A3C4162 /* MCLRemoteInteractions.swift */,
+				22C97EF6761488FEAB823F30 /* MCLRemoteLog.swift */,
 			);
 			path = MCL;
 			sourceTree = "<group>";
@@ -2317,6 +2320,7 @@
 				626E588E11DCDD0687AF700E /* MCLRemoteConversationView.swift in Sources */,
 				9363A44A9A2A72A70F000AB5 /* MCLRemoteSessionStore.swift in Sources */,
 				596679127F77AAA199C1E7B6 /* MCLRemoteInteractions.swift in Sources */,
+				26BA6D9D5593DF7DA08DD528 /* MCLRemoteLog.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -17,10 +17,13 @@ struct MCLHistoryMessage: Codable, Equatable, Sendable {
     let usage: MCLTurnUsage?
     let modelName: String?
     let finishedAt: Double?
+    /// True only for the closing visible reply of a completed turn.
+    let finalReply: Bool?
 
     init(id: String, seq: Int?, role: String, text: String,
          reasoning: [String], tools: [MCLHistoryTool], createdAt: Double?,
-         usage: MCLTurnUsage? = nil, modelName: String? = nil, finishedAt: Double? = nil) {
+         usage: MCLTurnUsage? = nil, modelName: String? = nil, finishedAt: Double? = nil,
+         finalReply: Bool? = nil) {
         self.id = id
         self.seq = seq
         self.role = role
@@ -31,6 +34,7 @@ struct MCLHistoryMessage: Codable, Equatable, Sendable {
         self.usage = usage
         self.modelName = modelName
         self.finishedAt = finishedAt
+        self.finalReply = finalReply
     }
 }
 
@@ -152,9 +156,19 @@ enum MCLRemoteSessionSupport {
         let displayAgent = normalizedAgentName.isEmpty ? "Agent" : normalizedAgentName
         chatMessage.headerNameOverride = displayAgent
         chatMessage.headerAvatarOverride = MCLRuntimeState.agentAvatar(forName: displayAgent)
-        chatMessage.suppressesStatusIndicator =
+        let isProcessGroup =
             message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (!message.reasoning.isEmpty || !message.tools.isEmpty)
+        // Only the closing reply of a completed turn may show "completed".
+        // Process groups and intermediate replies stay status-less; the live
+        // streaming bubble itself still shows "replying".
+        chatMessage.suppressesStatusIndicator = isProcessGroup || message.finalReply != true
+        chatMessage.replyFinishedAt = message.finishedAt.map {
+            Date(timeIntervalSince1970: $0 / 1000)
+        }
+        if let modelName = message.modelName, !modelName.isEmpty {
+            chatMessage.replyModelName = modelName
+        }
         if let usage = message.usage {
             let cachedRead = max(0, usage.cacheReadTokens ?? 0)
             let cachedWrite = max(0, usage.cacheWriteTokens ?? 0)
@@ -171,9 +185,6 @@ enum MCLRemoteSessionSupport {
             let routes = usage.routes?.map { "\($0.provider)/\($0.model)" }.joined(separator: ", ")
             chatMessage.replyModelName = message.modelName
                 ?? (routes?.isEmpty == false ? routes : nil)
-            chatMessage.replyFinishedAt = message.finishedAt.map {
-                Date(timeIntervalSince1970: $0 / 1000)
-            }
         }
         chatMessage.setPhase(.finished)
         return chatMessage
@@ -351,9 +362,11 @@ final class MCLRemoteConversationModel: ObservableObject {
             isLoading = false
             didLoadInitial = true
             applyHistoryPage(page, replacing: true)
+            MCLRemoteLog.info("History", "initial load session=\(summary.id) messages=\(page.messages.count) hasMore=\(page.hasMore) running=\(page.state?.running ?? false) bg=\(usingBackground)")
         } catch {
             isLoading = false
             errorText = String(localized: "mcl_remote_history_error")
+            MCLRemoteLog.warn("History", "initial load failed session=\(summary.id) bg=\(usingBackground) error=\(MCLRemoteSessionSupport.localizedMessage(for: error))")
         }
     }
 
@@ -369,9 +382,11 @@ final class MCLRemoteConversationModel: ObservableObject {
             isLoadingOlder = false
             errorText = nil
             applyHistoryPage(page)
+            MCLRemoteLog.info("History", "older load session=\(summary.id) before=\(beforeSeq) messages=\(page.messages.count) hasMore=\(page.hasMore)")
         } catch {
             isLoadingOlder = false
             errorText = String(localized: "mcl_remote_history_error")
+            MCLRemoteLog.warn("History", "older load failed session=\(summary.id) before=\(beforeSeq) error=\(MCLRemoteSessionSupport.localizedMessage(for: error))")
         }
     }
 
@@ -402,10 +417,12 @@ final class MCLRemoteConversationModel: ObservableObject {
             isSending = false
             isRunning = true
             scheduleRefresh()
+            MCLRemoteLog.info("Session", "prompt accepted session=\(summary.id) chars=\(text.count)")
             return true
         } catch {
             isSending = false
             errorText = String(localized: "mcl_remote_send_error")
+            MCLRemoteLog.warn("Session", "prompt failed session=\(summary.id) error=\(MCLRemoteSessionSupport.localizedMessage(for: error))")
             return false
         }
     }
@@ -422,10 +439,12 @@ final class MCLRemoteConversationModel: ObservableObject {
             _ = try await connection.cancelRemoteTurn(sessionID: summary.id)
             isStopping = false
             scheduleRefresh()
+            MCLRemoteLog.info("Session", "cancel accepted session=\(summary.id)")
         } catch {
             isStopping = false
             let message = MCLRemoteSessionSupport.localizedMessage(for: error)
             errorText = message
+            MCLRemoteLog.warn("Session", "cancel failed session=\(summary.id) error=\(message)")
             if message == String(localized: "mcl_remote_no_active_turn") {
                 isRunning = false
             }
@@ -451,9 +470,11 @@ final class MCLRemoteConversationModel: ObservableObject {
             }
             guard attempt == followAttempt else { return }
             isFollowing = active
+            MCLRemoteLog.info("Follow", "follow started session=\(summary.id) active=\(active)")
         } catch {
             guard attempt == followAttempt else { return }
             isFollowing = false
+            MCLRemoteLog.warn("Follow", "follow failed session=\(summary.id) error=\(MCLRemoteSessionSupport.localizedMessage(for: error))")
         }
     }
 
@@ -488,6 +509,7 @@ final class MCLRemoteConversationModel: ObservableObject {
             liveAfterSeq = frame.startedAfterSeq
             liveStreamActive = true
             syncChatSession()
+            MCLRemoteLog.debug("Follow", "stream_start session=\(summary.id) after=\(frame.startedAfterSeq.map(String.init) ?? "nil")")
         case "delta":
             guard let kind = frame.kind, let text = frame.text, !text.isEmpty else { return }
             if !liveStreamActive {
@@ -521,11 +543,15 @@ final class MCLRemoteConversationModel: ObservableObject {
                 // `finished` here showed a premature "已完成" before the reply
                 // was actually complete.
                 scheduleRefresh()
+                MCLRemoteLog.debug("Follow", "stream_end committed session=\(summary.id)")
             }
         case "refresh":
             scheduleRefresh()
         case "error":
-            if let message = frame.message, !message.isEmpty { errorText = message }
+            if let message = frame.message, !message.isEmpty {
+                errorText = message
+                MCLRemoteLog.warn("Follow", "follow frame error session=\(summary.id) error=\(message)")
+            }
         default:
             break
         }
@@ -581,6 +607,7 @@ final class MCLRemoteConversationModel: ObservableObject {
             clearLiveIfFinalized()
         } catch {
             // Keep the already visible history; the next event/reconnect retries.
+            MCLRemoteLog.warn("History", "refresh failed session=\(summary.id) bg=\(usingBackground) error=\(MCLRemoteSessionSupport.localizedMessage(for: error))")
             if messages.isEmpty { errorText = String(localized: "mcl_remote_history_error") }
         }
     }
@@ -619,6 +646,8 @@ final class MCLRemoteConversationModel: ObservableObject {
             let live = ChatMessage(
                 id: id, role: .assistant, content: liveText, isStreaming: liveStreamActive
             )
+            live.headerNameOverride = agentName
+            live.headerAvatarOverride = MCLRuntimeState.agentAvatar(forName: agentName)
             if !liveReasoning.isEmpty {
                 live.reasoningSegments = liveReasoning.enumerated().map { index, text in
                     ReasoningSegment(index: index + 1, text: text, position: 0, timelineOrder: index)

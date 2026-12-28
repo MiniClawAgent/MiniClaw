@@ -158,6 +158,7 @@ struct MCLRemoteHeaderPills: View {
 /// [MCL] 远程首页：工作区会话列表 = 当前电脑最近一次快照（在线或离线缓存）。
 struct MCLRemoteHomeView: View {
     @ObservedObject private var state = MCLRuntimeState.shared
+    @ObservedObject private var connection = MCLConnectionController.shared
 
     var body: some View {
         Group {
@@ -181,6 +182,19 @@ struct MCLRemoteHomeView: View {
                     .padding(.horizontal, 16)
             } else {
                 VStack(spacing: 0) {
+                    if let detail = connection.statusDetail, !detail.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text(String(format: String(localized: "mcl_remote_sync_error_format"), detail))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 6)
+                    }
                     if state.selectedComputer?.isOnline == false {
                         HStack {
                             Spacer()
@@ -294,16 +308,39 @@ private struct MCLRemoteSessionList: View {
         List {
             ForEach(workspaces) { workspace in
                 Section {
-                    ForEach(workspace.sessions) { session in
-                        Button {
-                            openedSession = session
-                        } label: {
-                            MCLRemoteSessionRow(session: session)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
+                    if workspace.sessions.isEmpty {
+                        Text(workspaceEmptyMessage(workspace))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(.regularMaterial)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
+                            )
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    } else {
+                        ForEach(workspace.sessions) { session in
+                            Button {
+                                openedSession = session
+                            } label: {
+                                MCLRemoteSessionRow(session: session)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                                .mclRemoteSessionCardListRow()
                         }
-                        .buttonStyle(.plain)
-                            .mclRemoteSessionCardListRow()
                     }
                 } header: {
                     MCLRemoteSectionHeader(title: workspace.name)
@@ -354,6 +391,39 @@ private struct MCLRemoteSessionList: View {
             if let session = openedSession {
                 MCLRemoteConversationView(hostID: hostID, summary: session)
             }
+        }
+    }
+
+    private func workspaceEmptyMessage(_ workspace: MCLWorkspaceGroup) -> String {
+        let reasons = workspace.hiddenReasons ?? [:]
+        let total = workspace.hiddenCount ?? reasons.values.reduce(0, +)
+        guard total > 0 else {
+            return String(localized: "mcl_remote_workspace_empty")
+        }
+        let order = [
+            "archived", "forked", "subagent", "side", "rewind",
+            "parented", "blank", "forkMetadataUnavailable", "notListed", "otherOrigin",
+        ]
+        let parts: [String] = order.compactMap { key in
+            guard let count = reasons[key], count > 0 else { return nil }
+            return "\(reasonLabel(key)) \(count)"
+        }
+        let detail = parts.isEmpty ? reasonLabel("otherOrigin") : parts.joined(separator: ", ")
+        return String(format: String(localized: "mcl_remote_workspace_hidden_format"), total, detail)
+    }
+
+    private func reasonLabel(_ key: String) -> String {
+        switch key {
+        case "archived": return String(localized: "mcl_remote_filter_archived")
+        case "forked": return String(localized: "mcl_remote_filter_forked")
+        case "subagent": return String(localized: "mcl_remote_filter_subagent")
+        case "side": return String(localized: "mcl_remote_filter_side")
+        case "rewind": return String(localized: "mcl_remote_filter_rewind")
+        case "parented": return String(localized: "mcl_remote_filter_parented")
+        case "blank": return String(localized: "mcl_remote_filter_blank")
+        case "forkMetadataUnavailable": return String(localized: "mcl_remote_filter_metadata")
+        case "notListed": return String(localized: "mcl_remote_filter_not_listed")
+        default: return String(localized: "mcl_remote_filter_other_origin")
         }
     }
 }

@@ -35,6 +35,19 @@ struct MCLWorkspaceGroup: Identifiable, Equatable, Sendable, Codable {
     let id: String
     let name: String
     let sessions: [MCLSessionSummary]
+    /// [MCL] Host-side filter diagnostics for sessions in this workspace that
+    /// are not visible in MCL (archived/fork/subagent/blank/...).
+    let hiddenCount: Int?
+    let hiddenReasons: [String: Int]?
+
+    init(id: String, name: String, sessions: [MCLSessionSummary],
+         hiddenCount: Int? = nil, hiddenReasons: [String: Int]? = nil) {
+        self.id = id
+        self.name = name
+        self.sessions = sessions
+        self.hiddenCount = hiddenCount
+        self.hiddenReasons = hiddenReasons
+    }
 }
 
 /// [MCL] 远程顶栏连接/工作状态小圆点语义（gray=未连接，green=连接空闲，yellow=执行任务，red=错误）。

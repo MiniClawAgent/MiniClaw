@@ -6,6 +6,7 @@ import UIKit
 /// 统一「日志」页：运行日志（按天调试日志，含启用开关）与崩溃日志直接列表展示。
 struct LogsView: View {
     @State private var runtimeFiles: [AppLogger.LogFileEntry] = []
+    @State private var remoteFiles: [AppLogger.LogFileEntry] = []
     @State private var crashFiles: [AppLogger.LogFileEntry] = []
     @State private var loggingEnabled: Bool = AppLogger.shared.isEnabled
 
@@ -18,12 +19,13 @@ struct LogsView: View {
 
     /// 导出全部日志（运行日志 + 崩溃日志）的 URL 集合。
     private var allLogURLs: [URL] {
-        runtimeFiles.map(\.url) + crashFiles.map(\.url)
+        runtimeFiles.map(\.url) + remoteFiles.map(\.url) + crashFiles.map(\.url)
     }
 
     var body: some View {
         List {
             runtimeSection
+            remoteSection
             crashSection
         }
         .scrollContentBackground(.hidden)
@@ -93,6 +95,46 @@ struct LogsView: View {
         }
     }
 
+    // MARK: - [MCL] 远程日志
+
+    private var remoteSection: some View {
+        Section {
+            if remoteFiles.isEmpty {
+                Text(String(localized: "mcl_remote_logs_empty"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(remoteFiles) { file in
+                    NavigationLink {
+                        LogDetailView(url: file.url)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "network")
+                                .foregroundStyle(.teal)
+                            Text(file.url.lastPathComponent)
+                                .font(.system(.subheadline, design: .monospaced))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer(minLength: 4)
+                            Text(Self.byteFormatter.string(fromByteCount: file.size))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                .onDelete { offsets in
+                    for i in offsets { try? FileManager.default.removeItem(at: remoteFiles[i].url) }
+                    reload()
+                }
+            }
+        } header: {
+            Text(String(localized: "mcl_remote_logs_title"))
+        } footer: {
+            Text(String(localized: "mcl_remote_logs_footer"))
+        }
+    }
+
     // MARK: - 崩溃日志
 
     private var crashSection: some View {
@@ -136,6 +178,7 @@ struct LogsView: View {
     private func reload() {
         loggingEnabled = AppLogger.shared.isEnabled
         runtimeFiles = AppLogger.shared.listLogFiles()
+        remoteFiles = AppLogger.shared.listRemoteLogFiles()
         crashFiles = AppLogger.shared.listCrashLogFiles()
     }
 }

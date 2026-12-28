@@ -102,6 +102,28 @@ final class MCLRemoteSessionDTOTests: XCTestCase {
         XCTAssertEqual(MCLRemoteSessionSupport.localizedDisplayReason(["en": "English", "zh-Hans": "中文"]),
                        Locale.current.language.languageCode?.identifier == "zh" ? "中文" : "English")
     }
+
+    func testWorkspaceFilterDiagnosticsDecodeIntoSnapshot() throws {
+        let json = """
+        {
+          "schemaVersion": 1, "generatedAt": "2026-12-28T02:00:00Z",
+          "localName": "MacBook-Air- DeepSeek Harness", "harnessName": "DeepSeek Harness",
+          "agentName": "DeepSeek", "deviceName": "MacBook Air",
+          "workspaces": [{
+            "workspaceId": "ws-1", "name": "MiniClawDevelopment", "sessions": [],
+            "hiddenCount": 18, "hiddenReasons": {"archived": 14, "forked": 4}
+          }],
+          "ungroupedSessions": []
+        }
+        """
+        let dto = try JSONDecoder().decode(MCLDSHSnapshotDTO.self, from: Data(json.utf8))
+        let snapshot = try dto.makeSnapshot(hostID: "host-1", modelName: "—")
+        XCTAssertEqual(snapshot.agentName, "DeepSeek")
+        XCTAssertEqual(snapshot.deviceName, "MacBook Air")
+        XCTAssertEqual(snapshot.workspaces[0].hiddenCount, 18)
+        XCTAssertEqual(snapshot.workspaces[0].hiddenReasons?["archived"], 14)
+        XCTAssertEqual(snapshot.workspaces[0].hiddenReasons?["forked"], 4)
+    }
 }
 
 final class MCLRemoteSessionSupportTests: XCTestCase {
@@ -185,7 +207,8 @@ final class MCLRemoteSessionSupportTests: XCTestCase {
                 routes: [MCLTurnUsageRoute(provider: "tokenrhythm", model: "deepseek-v4.1-flash-1017")]
             ),
             modelName: "tokenrhythm/deepseek-v4.1-flash-1017",
-            finishedAt: 1_000
+            finishedAt: 1_000,
+            finalReply: true
         )
         let chat = MCLRemoteSessionSupport.chatMessage(
             from: dto, hostID: "host-1", sessionID: "s-1", agentName: "DeepSeek"
@@ -216,6 +239,19 @@ final class MCLRemoteSessionSupportTests: XCTestCase {
         XCTAssertTrue(chat.suppressesStatusIndicator)
         let rows = RowProjection.rows(from: [RowSource.make(from: chat)])
         XCTAssertTrue(rows.contains { if case .remoteHeader(let name, _) = $0.kind { return name == "DeepSeek" }; return false })
+        XCTAssertFalse(rows.contains { if case .status = $0.kind { return true }; return false })
+    }
+
+    func testIntermediateReplyHidesStatusRow() {
+        let dto = MCLHistoryMessage(
+            id: "assistant-5", seq: 5, role: "assistant", text: "中间回复",
+            reasoning: [], tools: [], createdAt: 1_005, finalReply: false
+        )
+        let chat = MCLRemoteSessionSupport.chatMessage(
+            from: dto, hostID: "host-1", sessionID: "s-1", agentName: "DeepSeek"
+        )
+        XCTAssertTrue(chat.suppressesStatusIndicator)
+        let rows = RowProjection.rows(from: [RowSource.make(from: chat)])
         XCTAssertFalse(rows.contains { if case .status = $0.kind { return true }; return false })
     }
 

@@ -123,6 +123,7 @@ final class MCLConnectionController: ObservableObject {
             markOffline(previous.hostID)
         }
         phase = .pairing
+        MCLRemoteLog.info("Connection", "pairing start host=\(invitation.hostID) endpoint=\(invitation.endpoint)")
         closeTransport()
         let client = MCLPairingClient(
             deviceID: "ios-\(UUID().uuidString)",
@@ -149,6 +150,7 @@ final class MCLConnectionController: ObservableObject {
             phase = .connected
             startAutoLoop()
             startEndpointDiscovery(restart: true)
+            MCLRemoteLog.info("Connection", "pairing success host=\(record.hostID) device=\(record.deviceID)")
             return true
         } catch {
             fail(error)
@@ -169,10 +171,12 @@ final class MCLConnectionController: ObservableObject {
         stopAutoLoop()
         phase = .refreshing
         statusDetail = nil
+        MCLRemoteLog.info("Connection", "manual refresh start host=\(record.hostID)")
         do {
             try await connectAndSync(record: record, now: now)
             phase = .connected
             startAutoLoop()
+            MCLRemoteLog.info("Connection", "manual refresh success host=\(record.hostID)")
             return true
         } catch {
             fail(error)
@@ -184,6 +188,7 @@ final class MCLConnectionController: ObservableObject {
     func disconnect() {
         guard !isBusy else { return }
         stopAutoLoop()
+        MCLRemoteLog.info("Connection", "manual disconnect host=\(activeRecord?.hostID ?? "none")")
         closeTransport()
         statusDetail = nil
         if let record = activeRecord {
@@ -198,6 +203,7 @@ final class MCLConnectionController: ObservableObject {
     func restoreCachedComputers() {
         guard phase == .idle, activeRecord == nil else { return }
         let records = (try? recordStore.loadAll()) ?? []
+        MCLRemoteLog.info("Connection", "restore paired records=\(records.count)")
         guard !records.isEmpty else { return }
         var newestCached: MCLPairRecord?
         for record in records.reversed() {
@@ -223,6 +229,7 @@ final class MCLConnectionController: ObservableObject {
         guard phase == .offline || phase == .idle || phase == .failed else { return }
         phase = .reconnecting
         statusDetail = nil
+        MCLRemoteLog.info("Connection", "auto reconnect scheduled host=\(activeRecord?.hostID ?? "none")")
         startAutoLoop()
     }
 
@@ -304,6 +311,7 @@ final class MCLConnectionController: ObservableObject {
         }
         _ = try await transport.answerSessionApproval(id: id, decision: decision)
         pendingApprovals.removeAll { $0.id == id }
+        MCLRemoteLog.info("Approval", "approval answered decision=\(decision)")
     }
 
     /// [MCL] M5: settle a pending remote ask_user question batch.
@@ -313,6 +321,7 @@ final class MCLConnectionController: ObservableObject {
         }
         _ = try await transport.answerSessionQuestion(id: id, answers: answers)
         pendingQuestions.removeAll { $0.id == id }
+        MCLRemoteLog.info("Approval", "question answered count=\(answers.count)")
     }
 
     func dismissPendingApproval(id: String) {
@@ -459,6 +468,7 @@ final class MCLConnectionController: ObservableObject {
     }
 
     private func fail(_ error: Error) {
+        MCLRemoteLog.error("Connection", "failed host=\(activeRecord?.hostID ?? "none") error=\(Self.message(for: error))")
         stopAutoLoop()
         closeTransport()
         if let record = activeRecord { markOffline(record.hostID) }
@@ -699,9 +709,11 @@ final class MCLConnectionController: ObservableObject {
             }
         }
         browser.stateUpdateHandler = { [weak self] state in
-            if case .failed = state {
+            if case .failed(let error) = state {
+                let message = error.localizedDescription
                 Task { @MainActor [weak self] in
                     guard let self, self.presenceGeneration == generation else { return }
+                    MCLRemoteLog.warn("Discovery", "presence browser failed: \(message)")
                     self.presenceBrowser?.cancel()
                     self.presenceBrowser = nil
                 }
@@ -736,8 +748,11 @@ final class MCLConnectionController: ObservableObject {
         do {
             try recordStore.save(updated)
         } catch {
+            MCLRemoteLog.warn("Discovery", "presence endpoint update failed host=\(record.hostID)")
             return
         }
+        let oldEndpoint = record.transportHints.lanEndpoints.first ?? "none"
+        MCLRemoteLog.info("Discovery", "endpoint updated host=\(record.hostID) old=\(oldEndpoint) new=\(advertisement.endpoint)")
         activeRecord = updated
         activeHostID = updated.hostID
         switch phase {
@@ -759,11 +774,13 @@ final class MCLConnectionController: ObservableObject {
             ).refresh(hostID: record.hostID, modelName: modelName, now: Date())
             return true
         } catch {
+            MCLRemoteLog.warn("Connection", "background snapshot sync failed host=\(record.hostID) error=\(Self.message(for: error))")
             return false
         }
     }
 
     private func enterReconnecting(hostID: String) {
+        MCLRemoteLog.warn("Connection", "enter reconnecting host=\(hostID)")
         closeTransport()
         markOffline(hostID)
         statusDetail = nil
@@ -774,8 +791,10 @@ final class MCLConnectionController: ObservableObject {
         guard let record = activeRecord else { return false }
         do {
             try await connectAndSync(record: record, now: Date())
+            MCLRemoteLog.info("Connection", "reconnect success host=\(record.hostID)")
             return true
         } catch {
+            MCLRemoteLog.warn("Connection", "reconnect attempt failed host=\(record.hostID) error=\(Self.message(for: error))")
             closeTransport()
             return false
         }
@@ -785,6 +804,7 @@ final class MCLConnectionController: ObservableObject {
         guard let endpoint = record.transportHints.lanEndpoints.first else {
             throw MCLClientTransportError.invalidEndpoint
         }
+        MCLRemoteLog.info("Connection", "connect start host=\(record.hostID) endpoint=\(endpoint)")
         closeTransport()
         let nextTransport = MCLClientTransport()
         transport = nextTransport
@@ -799,6 +819,7 @@ final class MCLConnectionController: ObservableObject {
             transport: nextTransport, cacheStore: cacheStore, runtime: runtime
         ).refresh(hostID: record.hostID, modelName: modelName, now: now)
         resetEventTracking()
+        MCLRemoteLog.info("Connection", "connect success host=\(record.hostID) endpoint=\(endpoint)")
     }
 
     private static func message(for error: Error) -> String {

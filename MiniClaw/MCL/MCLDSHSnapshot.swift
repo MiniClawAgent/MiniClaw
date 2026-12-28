@@ -16,6 +16,8 @@ struct MCLDSHWorkspaceDTO: Codable, Equatable, Sendable {
     let workspaceId: String
     let name: String
     let sessions: [MCLDSHSessionDTO]
+    let hiddenCount: Int?
+    let hiddenReasons: [String: Int]?
 }
 
 struct MCLDSHSnapshotDTO: Codable, Equatable, Sendable {
@@ -42,7 +44,9 @@ struct MCLDSHSnapshotDTO: Codable, Equatable, Sendable {
             MCLWorkspaceGroup(
                 id: workspace.workspaceId,
                 name: workspace.name,
-                sessions: workspace.sessions.map { Self.sessionSummary($0, now: now) }
+                sessions: workspace.sessions.map { Self.sessionSummary($0, now: now) },
+                hiddenCount: workspace.hiddenCount,
+                hiddenReasons: workspace.hiddenReasons
             )
         }
         return MCLSnapshot(

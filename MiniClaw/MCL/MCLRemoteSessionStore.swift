@@ -34,6 +34,7 @@ final class MCLRemoteSessionStore: ObservableObject {
     func activate() {
         guard !started else { return }
         started = true
+        MCLRemoteLog.info("Store", "remote session store activated")
         let runtimePulse = runtime.$computers.combineLatest(
             runtime.$workspaces, runtime.$ungroupedSessions, runtime.$selectedComputerID
         )
@@ -73,6 +74,7 @@ final class MCLRemoteSessionStore: ObservableObject {
 
     /// Called when the conversation view is popped (not when a sheet covers it).
     func sessionClosed(hostID: String, sessionID: String) {
+        MCLRemoteLog.debug("Store", "session closed host=\(hostID) session=\(sessionID)")
         models[modelKey(hostID: hostID, sessionID: sessionID)]?.leave()
     }
 
@@ -128,6 +130,9 @@ final class MCLRemoteSessionStore: ObservableObject {
         if refreshAll {
             // Newest-first order comes from the snapshot (sessions are already
             // ordered by recent activity), so the first page is visible first.
+            if forceRefreshAll {
+                MCLRemoteLog.info("Store", "prefetch all host=\(hostID) sessions=\(sessions.count)")
+            }
             for summary in sessions {
                 guard connection.phase == .connected,
                       connection.activeHostID == hostID else { return }

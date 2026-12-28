@@ -35,7 +35,9 @@ final class AppLogger: @unchecked Sendable {
     }
 
     private let queue = DispatchQueue(label: "com.neartop.miniclaw.applogger")
+    private let remoteQueue = DispatchQueue(label: "com.neartop.miniclaw.applogger.remote")
     private let fileManager = FileManager.default
+    private let remoteFileLock = NSLock()
 
     // MARK: - 批量落盘（2026-09-08 性能修复）
     //
@@ -59,6 +61,9 @@ final class AppLogger: @unchecked Sendable {
         let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
             ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         return documents.appendingPathComponent("MiniClaw/logs", isDirectory: true)
+    }
+    private var remoteLogsDir: URL {
+        logsDir.appendingPathComponent("Remote", isDirectory: true)
     }
 
     private let dateFormatter: DateFormatter = {
@@ -105,6 +110,7 @@ final class AppLogger: @unchecked Sendable {
     init(category: String = "App") {
         self.defaultCategory = category
         try? fileManager.createDirectory(at: logsDir, withIntermediateDirectories: true)
+        try? fileManager.createDirectory(at: remoteLogsDir, withIntermediateDirectories: true)
     }
 
     // MARK: - Enable switch（设置页开关，关闭后停止记录）
@@ -268,6 +274,43 @@ final class AppLogger: @unchecked Sendable {
         // 不用 `queue.sync`——那会排在业务日志队列的所有积压 async 之后，
         // 让调用线程（可能是主线程）被日志系统反噬，本身变成新的卡死源。
         append(line)
+    }
+
+    // MARK: - [MCL] Remote log (same line format, separate per-day files)
+
+    /// Writes MCL remote diagnostics to `logs/Remote/Remote-YYYY-MM-DD.log`
+    /// using the exact same line format as the runtime log. Keeping it in a
+    /// subdirectory lets the phone export/pull remote diagnostics separately.
+    func remoteLog(_ message: String, category: String = "MCL",
+                   subsystem: String = "Remote", level: LogLevel = .info) {
+        guard appLoggerEnabledFlag else { return }
+        let line = formatLine(category: category, subsystem: subsystem, level: level, message: message)
+        if level == .warn || level == .error || level == .fault {
+            print("[\(level.rawValue)] [\(category)] \(message)")
+        }
+        remoteQueue.async { [weak self] in
+            self?.appendRemote(line)
+        }
+    }
+
+    private func currentRemoteLogFileURL(date: Date = Date()) -> URL {
+        remoteLogsDir.appendingPathComponent("Remote-\(dateFormatter.string(from: date)).log")
+    }
+
+    private func appendRemote(_ line: String) {
+        let url = currentRemoteLogFileURL()
+        guard let data = (line + "\n").data(using: .utf8) else { return }
+        remoteFileLock.lock()
+        defer { remoteFileLock.unlock() }
+        try? fileManager.createDirectory(at: remoteLogsDir, withIntermediateDirectories: true)
+        do {
+            let handle = try FileHandle(forWritingTo: url)
+            handle.seekToEndOfFile()
+            handle.write(data)
+            handle.closeFile()
+        } catch {
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     /// 危机定位标记：在**调用线程**立即落盘，用于关键路径疑似卡死时保留「最后执行点」。
@@ -591,6 +634,7 @@ final class AppLogger: @unchecked Sendable {
     // MARK: - Listing（供设置页）
 
     var logsDirectory: URL { logsDir }
+    var remoteLogsDirectory: URL { remoteLogsDir }
 
     /// 返回所有 `MiniClaw-YYYY-MM-DD.log`，按日期倒序。
     func listLogFiles() -> [LogFileEntry] {
@@ -610,6 +654,24 @@ final class AppLogger: @unchecked Sendable {
                 let size = Int64(vals?.fileSize ?? 0)
                 let date = url.deletingPathExtension().lastPathComponent
                     .replacingOccurrences(of: "MiniClaw-", with: "")
+                return LogFileEntry(url: url, date: date, size: size)
+            }
+            .sorted { $0.date > $1.date }
+    }
+
+    /// [MCL] 远程日志：`Remote/Remote-YYYY-MM-DD.log`，按日期倒序。
+    func listRemoteLogFiles() -> [LogFileEntry] {
+        guard let urls = try? fileManager.contentsOfDirectory(
+            at: remoteLogsDir,
+            includingPropertiesForKeys: [.fileSizeKey]
+        ) else { return [] }
+        return urls
+            .filter { $0.pathExtension.lowercased() == "log" }
+            .compactMap { url in
+                let vals = try? url.resourceValues(forKeys: [.fileSizeKey])
+                let size = Int64(vals?.fileSize ?? 0)
+                let date = url.deletingPathExtension().lastPathComponent
+                    .replacingOccurrences(of: "Remote-", with: "")
                 return LogFileEntry(url: url, date: date, size: size)
             }
             .sorted { $0.date > $1.date }

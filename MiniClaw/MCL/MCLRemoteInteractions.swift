@@ -170,8 +170,10 @@ private struct MCLRemoteApprovalCard: View {
         Task { @MainActor in
             do {
                 try await connection.answerRemoteApproval(id: request.id, decision: decision)
+                MCLRemoteLog.info("Approval", "approval answered tool=\(request.toolName) decision=\(decision)")
             } catch {
                 let message = MCLRemoteSessionSupport.localizedMessage(for: error)
+                MCLRemoteLog.warn("Approval", "approval answer failed tool=\(request.toolName) error=\(message)")
                 errorText = message
                 if message == String(localized: "mcl_remote_interaction_expired") {
                     connection.dismissPendingApproval(id: request.id)
@@ -339,8 +341,10 @@ private struct MCLRemoteQuestionCard: View {
         Task { @MainActor in
             do {
                 try await connection.answerRemoteQuestion(id: request.id, answers: answers)
+                MCLRemoteLog.info("Approval", "question answered count=\(answers.count)")
             } catch {
                 let message = MCLRemoteSessionSupport.localizedMessage(for: error)
+                MCLRemoteLog.warn("Approval", "question answer failed error=\(message)")
                 errorText = message
                 if message == String(localized: "mcl_remote_interaction_expired") {
                     connection.dismissPendingQuestion(id: request.id)
